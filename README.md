@@ -1,0 +1,130 @@
+# 🔮 조지 관상철학 — AI 관상 · 사주 무료 체험 웹앱
+
+얼굴 사진 한 장과 생년월일로 **AI 관상(삼정·이목구비·동물상)** 과 **사주 팔자**를 함께 읽어
+재물운·연애운·직장·사업운·올해 대운을 무료로 풀어주는 모바일 우선 Next.js 웹앱입니다.
+
+- 프레임워크: **Next.js 16 (App Router) + React 19 + Tailwind CSS v4 + TypeScript**
+- 배포: Vercel (Next.js 제로 설정)
+- 저장소: `GeorgeSSong/george-gwansang-app` (private)
+
+---
+
+## ✨ 주요 기능
+
+| 구분 | 내용 |
+| --- | --- |
+| 얼굴 사진 업로드 | 📱 모바일 카메라 셀카 바로 찍기(`capture="user"`) + 🖼️ 앨범 선택 둘 다 지원 |
+| 자동 리사이즈·압축 | 업로드 전 브라우저 canvas에서 **최대 변 768px 이하 · 300KB 이하 JPEG** 로 자동 압축 (EXIF 위치·촬영정보 제거) |
+| 입력 정보 | 이름(닉네임), 성별, 생년월일(양력/음력 + 윤달), 태어난 시간(모름 선택 가능), 관심 분야(재물운/연애운/직장·사업운/총운) |
+| 사진 처리 동의 | *"업로드된 얼굴 사진은 AI 관상 분석 직후 서버에서 즉시 폐기되며, 어디에도 저장되지 않습니다."* 명시 + 필수 체크 |
+| AI 분석 API | `POST /api/analyze` — OpenAI Vision(`gpt-4o-mini` 기본, `OPENAI_API_KEY`)으로 사진 + 사주를 함께 분석해 구조화된 JSON 반환 |
+| 사주 계산 | 한국천문연구원 음양력 데이터(`korean-lunar-calendar`)로 음력→양력 변환, 절기 기준 사주 팔자·오행 분포(`lunar-javascript`) 계산 후 AI 프롬프트에 반영 |
+| 결과 리포트 | 한 줄 관상 타이틀, 관상 조화 지수, 동물상·기운·키워드, 이목구비 3대 포인트(눈·코·입·턱선), 삼정(상정·중정·하정) 균형, 사주 팔자·오행 분포, 재물운·연애운·직장·사업운·올해 대운·총운, 행운 팁 |
+| 유료 전환 훅 | **프리미엄 정밀 관상·대운 전체 리포트** 잠금 카드 미리보기 + "출시 알림 신청" 모달 |
+| 바이럴 공유 | 1080×1350 결과 카드 이미지 저장/공유(Web Share API → 미지원 시 다운로드), 공유 링크 복사(요약만 URL에 인코딩), 카카오톡 채널·고객센터 안내 자리(config) |
+| 데모 모드 | `OPENAI_API_KEY` 미설정 또는 `/reading?demo=1` 이면 입력값 기반 샘플 리포트를 반환해 UI/UX 즉시 체험 가능. 키가 있으면 실제 OpenAI Vision 호출 |
+| 개인정보 | 사진·결과를 서버에 저장하지 않음. 결과는 브라우저 탭 `sessionStorage` 에만 임시 보관 |
+
+---
+
+## 🗂 프로젝트 구조
+
+```
+george-gwansang-app/
+├─ src/
+│  ├─ app/
+│  │  ├─ page.tsx                 # 랜딩 (/, 히어로·3단계·특징·개인정보·FAQ)
+│  │  ├─ reading/page.tsx         # 입력 폼 (/reading, ?demo=1 데모 체험)
+│  │  ├─ result/page.tsx          # 결과 화면 (/result, ?d=공유요약)
+│  │  ├─ privacy/page.tsx         # 사진·개인정보 처리 안내 (/privacy)
+│  │  ├─ api/analyze/route.ts     # AI 분석 API (POST /api/analyze)
+│  │  ├─ layout.tsx / globals.css # 메타데이터·폰트(NanumSquareNeo·NanumMyeongjo)·테마
+│  │  └─ icon.svg / not-found.tsx
+│  ├─ components/
+│  │  ├─ ReadingForm.tsx          # 사진 업로드·입력 폼·로딩 오버레이
+│  │  ├─ ResultClient.tsx         # 결과/공유요약/빈 화면
+│  │  ├─ result/ScoreRing.tsx     # 점수 링
+│  │  ├─ result/PremiumLockCard.tsx # 프리미엄 잠금 카드 + 알림 신청 모달
+│  │  └─ SiteHeader / SiteFooter / BrandMark
+│  ├─ config/site.ts              # 🔧 브랜드명·연락처·프리미엄·문구 설정 (한 곳에서 변경)
+│  ├─ lib/
+│  │  ├─ saju.ts                  # 음력 변환 + 사주 팔자·오행 계산 (서버)
+│  │  ├─ openai.ts                # OpenAI Vision 호출 + 프롬프트
+│  │  ├─ analysis-normalize.ts    # AI 응답 → AnalysisResult 보정
+│  │  ├─ demo-analysis.ts         # 데모 리포트 생성기
+│  │  ├─ image.ts                 # 클라이언트 768px·300KB 압축
+│  │  ├─ share.ts / share-card.ts # 공유 링크 페이로드 · 결과 카드 canvas 렌더
+│  │  ├─ storage.ts               # sessionStorage 임시 보관
+│  │  └─ validation.ts / rate-limit.ts
+│  └─ types/lunar-javascript.d.ts
+├─ .env.example
+├─ vercel.json
+└─ README.md
+```
+
+---
+
+## 🚀 로컬 실행
+
+```bash
+npm install
+cp .env.example .env.local   # OPENAI_API_KEY 입력 (없으면 데모 모드로 동작)
+npm run dev                  # http://localhost:3000
+```
+
+```bash
+npm run typecheck            # TypeScript 검사
+npm run build                # 프로덕션 빌드 (타입·빌드 에러 0건 검증)
+npm run start                # 프로덕션 서버
+```
+
+---
+
+## 🔧 환경변수
+
+| 변수 | 필수 | 설명 |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | 운영 필수 | OpenAI API 키. 비어 있으면 데모 모드로 동작 |
+| `OPENAI_MODEL` | 선택 | 기본 `gpt-4o-mini` |
+| `OPENAI_TIMEOUT_MS` | 선택 | 기본 `45000` |
+| `OPENAI_BASE_URL` | 선택 | 기본 `https://api.openai.com/v1` (프록시·게이트웨이 사용 시에만 변경) |
+| `NEXT_PUBLIC_SITE_URL` | 배포 시 권장 | 예: `https://george-gwansang-app.vercel.app` (공유 링크·OG 태그) |
+| `NEXT_PUBLIC_BRAND_NAME` | 선택 | 기본 `조지 관상철학` — 이름 변경 시 이 값만 수정 |
+| `NEXT_PUBLIC_BRAND_NAME_EN` | 선택 | 기본 `GEORGE GWANSANG` |
+| `NEXT_PUBLIC_KAKAO_CHANNEL_URL` | 선택 | 카카오톡 채널 URL (비우면 "준비 중" 표시) |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | 선택 | 고객센터 이메일 |
+| `NEXT_PUBLIC_PREMIUM_ALERT_URL` | 선택 | 프리미엄 출시 알림 신청 폼(구글폼 등) URL |
+
+> 브랜드명·문구·프리미엄 카피는 `src/config/site.ts` 에 모여 있어 코드 수정 없이 바꿀 수 있습니다.
+
+---
+
+## ☁️ Vercel 배포 준비
+
+1. Vercel 대시보드 → **Add New Project** → `GeorgeSSong/george-gwansang-app` 저장소 Import
+2. **Environment Variables** 에 아래 등록
+   - `OPENAI_API_KEY` (필수)
+   - `NEXT_PUBLIC_SITE_URL` (예: `https://george-gwansang-app.vercel.app`)
+   - 선택: `NEXT_PUBLIC_KAKAO_CHANNEL_URL`, `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_PREMIUM_ALERT_URL`
+3. Deploy — Next.js 프로젝트로 자동 인식됩니다. (`vercel.json` 최소 설정 포함)
+
+CLI로 배포할 경우:
+
+```bash
+npx vercel login
+npx vercel --prod
+```
+
+---
+
+## 🔒 개인정보 처리 원칙
+
+- 얼굴 사진은 브라우저에서 768px·300KB 이하 JPEG로 재인코딩(EXIF 제거) 후 분석 요청 시에만 전송
+- 서버는 사진을 파일·DB·로그 어디에도 저장하지 않으며, 응답 후 메모리에서 폐기
+- 분석 결과는 서버에 저장하지 않고 브라우저 탭 `sessionStorage` 에만 임시 보관
+- 공유 링크에는 한 줄 관상·점수·동물상·기운 요약만 포함 (사진·생년월일 등 미포함)
+- 자세한 내용: `/privacy`
+
+## ⚠️ 고지
+
+관상·사주 해석은 전통 철학과 상징을 바탕으로 한 **재미·참고용 콘텐츠**이며, 의학적·법률적·재정적 의사결정의 근거가 아닙니다.

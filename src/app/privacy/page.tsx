@@ -1,0 +1,100 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SITE_CONFIG } from "@/config/site";
+
+export const metadata: Metadata = {
+  title: "사진·개인정보 처리 안내",
+  description: "관상·사주 무료 체험 서비스에서 얼굴 사진과 개인정보를 어떻게 다루는지 안내합니다.",
+};
+
+const SECTIONS = [
+  {
+    title: "1. 얼굴 사진은 어떻게 처리되나요?",
+    body: [
+      "업로드한 얼굴 사진은 브라우저(모바일 기기) 안에서 최대 변 768px, 300KB 이하의 JPEG로 자동 리사이즈·압축되며, 이 과정에서 위치정보·촬영정보(EXIF)가 제거됩니다.",
+      "압축된 사진은 분석 요청 시에만 서버로 전송되고, AI 관상 분석이 끝나는 즉시 서버 메모리에서 폐기됩니다. 서버·데이터베이스·스토리지 어디에도 저장되지 않으며, 로그에도 남기지 않습니다.",
+      "운영 환경에서 실제 분석은 OpenAI API를 호출해 이뤄지며, 요청 시점에만 사진이 전송됩니다.",
+    ],
+  },
+  {
+    title: "2. 함께 입력한 정보는 어떻게 쓰이나요?",
+    body: [
+      "이름(닉네임), 성별, 생년월일(양력·음력), 태어난 시간(모름 가능), 관심 분야는 관상·사주 리포트를 만들기 위한 용도로만 사용됩니다.",
+      "분석 결과는 서버에 저장되지 않고, 사용 중인 브라우저 탭의 임시 저장소(sessionStorage)에만 보관됩니다. 탭을 닫으면 결과도 사라집니다.",
+      "공유 링크(결과 페이지 주소)에는 한 줄 관상 타이틀, 점수, 동물상, 기운 요약만 담기며 사진·생년월일·성별 등은 포함되지 않습니다.",
+    ],
+  },
+  {
+    title: "3. 누구와 공유되나요?",
+    body: [
+      "입력하신 정보는 관상·사주 분석을 위한 AI 처리(OpenAI API) 외의 제3자에게 제공되지 않습니다. 구매·결제·광고 목적의 정보 판매도 하지 않습니다.",
+    ],
+  },
+  {
+    title: "4. 결과는 참고용이에요",
+    body: [SITE_CONFIG.legal.disclaimer],
+  },
+  {
+    title: "5. 문의처",
+    body: [
+      SITE_CONFIG.contact.email
+        ? `이메일: ${SITE_CONFIG.contact.email} (${SITE_CONFIG.contact.hours})`
+        : `고객센터 이메일을 준비 중입니다. (${SITE_CONFIG.contact.hours})`,
+      SITE_CONFIG.contact.kakaoChannelUrl
+        ? `카카오톡 채널: ${SITE_CONFIG.contact.kakaoChannelLabel}`
+        : "카카오톡 채널은 준비 중입니다.",
+    ],
+  },
+];
+
+export default function PrivacyPage() {
+  return (
+    <div className="app-shell">
+      <SiteHeader
+        right={
+          <Link
+            href="/"
+            className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
+          >
+            ← 홈
+          </Link>
+        }
+      />
+
+      <div className="mt-6 fade-up">
+        <span className="label-eyebrow">PRIVACY</span>
+        <h1 className="section-title mt-2 text-[25px] leading-snug">
+          사진·개인정보
+          <br />
+          처리 안내
+        </h1>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
+          {SITE_CONFIG.brand.name}는 얼굴 사진을 최소한으로만 다루고, 저장하지 않습니다.
+        </p>
+      </div>
+
+      <div className="mt-5 space-y-3">
+        {SECTIONS.map((section) => (
+          <section key={section.title} className="glass p-4">
+            <h2 className="text-[13.5px] font-extrabold text-gold-soft">{section.title}</h2>
+            <div className="mt-2 space-y-2">
+              {section.body.map((paragraph) => (
+                <p key={paragraph} className="text-[12.5px] leading-relaxed text-white/70">
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <Link href="/reading" className="btn-primary mt-6">
+        ✦ 무료로 내 관상 보기
+      </Link>
+
+      <SiteFooter />
+    </div>
+  );
+}

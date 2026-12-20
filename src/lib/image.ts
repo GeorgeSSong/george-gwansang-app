@@ -1,0 +1,143 @@
+/**
+ * 클라이언트 전용 얼굴 사진 준비 유틸.
+ * - 브라우저 canvas에서 최대 변 768px 이하로 리사이즈
+ * - JPEG 품질을 조절해 300KB 이하로 압축
+ * - canvas 재인코딩 과정에서 EXIF(위치·촬영정보) 메타데이터가 자동 제거됩니다.
+ */
+
+export class ImagePrepError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ImagePrepError";
+  }
+}
+
+export interface PreparedImage {
+  dataUrl: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+export const MAX_SIDE = 768;
+export const MAX_BYTES = 300 * 1024;
+const MAX_INPUT_BYTES = 25 * 1024 * 1024;
+
+interface LoadedImage {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}
+
+async function loadImage(file: File): Promise<LoadedImage> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // 일부 브라우저(구형 Safari 등)는 옵션을 지원하지 않을 수 있어 img 태그로 재시도
+    }
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요."));
+      el.src = url;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      cleanup: () => URL.revokeObjectURL(url),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+function base64Bytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(",");
+  const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  let padding = 0;
+  if (b64.endsWith("==")) padding = 2;
+  else if (b64.endsWith("=")) padding = 1;
+  return Math.floor((b64.length * 3) / 4) - padding;
+}
+
+export async function prepareFaceImage(file: File): Promise<PreparedImage> {
+  if (!file.type.startsWith("image/")) {
+    throw new ImagePrepError("사진 파일(jpg, png, webp 등)만 업로드할 수 있어요.");
+  }
+  if (file.size > MAX_INPUT_BYTES) {
+    throw new ImagePrepError("사진 파일이 너무 커요. 25MB 이하의 사진을 선택해 주세요.");
+  }
+
+  const loaded = await loadImage(file);
+  try {
+    if (!loaded.width || !loaded.height) {
+      throw new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요.");
+    }
+
+    let scale = Math.min(1, MAX_SIDE / Math.max(loaded.width, loaded.height));
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const width = Math.max(1, Math.round(loaded.width * scale));
+      const height = Math.max(1, Math.round(loaded.height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new ImagePrepError("이 브라우저에서는 사진을 처리할 수 없어요.");
+
+      // 투명 PNG도 JPEG로 변환 시 배경이 검게 변하지 않도록 흰색 배경
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(loaded.source, 0, 0, width, height);
+
+      let smallest = "";
+      let smallestBytes = Number.POSITIVE_INFINITY;
+
+      for (const quality of [0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54]) {
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const bytes = base64Bytes(dataUrl);
+        if (bytes < smallestBytes) {
+          smallest = dataUrl;
+          smallestBytes = bytes;
+        }
+        if (bytes <= MAX_BYTES) {
+          return { dataUrl, width, height, bytes };
+        }
+      }
+
+      // 품질을 최소까지 낮춰도 300KB를 넘으면 한 단계 더 축소
+      if (smallestBytes <= MAX_BYTES) {
+        return { dataUrl: smallest, width, height, bytes: smallestBytes };
+      }
+      scale *= 0.82;
+    }
+
+    throw new ImagePrepError(
+      "사진을 300KB 이하로 압축하지 못했어요. 다른 사진을 선택해 주세요.",
+    );
+  } finally {
+    loaded.cleanup();
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}

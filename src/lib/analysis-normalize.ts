@@ -1,0 +1,146 @@
+import type {
+  AnalysisResult,
+  FaceFeature,
+  FortuneItem,
+  FortuneKey,
+} from "./types";
+
+/**
+ * OpenAI Vision 응답(JSON)을 앱의 AnalysisResult 형태로 안전하게 정리합니다.
+ * 모델이 일부 필드를 빠뜨리거나 범위를 벗어난 값을 줘도 화면이 깨지지 않도록 보정합니다.
+ */
+
+const FEATURE_PARTS: Array<{ part: FaceFeature["part"]; label: string }> = [
+  { part: "eyes", label: "눈·눈썹" },
+  { part: "noseMouth", label: "코·입" },
+  { part: "jawBalance", label: "턱선·삼정 균형" },
+];
+
+const FORTUNE_KEYS: FortuneKey[] = ["wealth", "love", "career", "yearly", "overall"];
+
+const FORTUNE_LABELS: Record<FortuneKey, string> = {
+  wealth: "재물운",
+  love: "연애운",
+  career: "직장·사업운",
+  yearly: "올해 대운",
+  overall: "총운",
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function asString(v: unknown, fallback: string, max = 400): string {
+  if (typeof v === "string" && v.trim()) return v.trim().slice(0, max);
+  if (typeof v === "number" && Number.isFinite(v)) return String(v).slice(0, max);
+  return fallback;
+}
+
+function asScore(v: unknown, fallback: number): number {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function asStringArray(v: unknown, fallback: string[], maxItems = 5): string[] {
+  if (!Array.isArray(v)) return fallback;
+  const arr = v
+    .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+    .map((x) => x.trim().slice(0, 24))
+    .slice(0, maxItems);
+  return arr.length > 0 ? arr : fallback;
+}
+
+/**
+ * @param raw OpenAI가 반환한 JSON 객체
+ * @param base 사주·프로필·meta 등 서버가 직접 채우는 부분을 제외한 기본 결과
+ */
+export function normalizeAiAnalysis(
+  raw: unknown,
+  base: Omit<AnalysisResult, "title" | "summary" | "score" | "animal" | "energy" | "keywords" | "features" | "threeZones" | "fortunes" | "sajuInsight" | "luckyTip">,
+): AnalysisResult {
+  const obj = isRecord(raw) ? raw : {};
+
+  // features: part 기준 매칭 → 없으면 순서대로
+  const rawFeatures = Array.isArray(obj.features) ? obj.features : [];
+  const features: FaceFeature[] = FEATURE_PARTS.map(({ part, label }, index) => {
+    const matched =
+      rawFeatures.find((f) => isRecord(f) && f.part === part) ??
+      rawFeatures[index] ??
+      {};
+    const f = isRecord(matched) ? matched : {};
+    return {
+      part,
+      label: asString(f.label, label, 20),
+      headline: asString(f.headline, `${label} 포인트`, 40),
+      description: asString(f.description, "관상에서 읽히는 인상 포인트를 정리했어요.", 300),
+    };
+  });
+
+  // threeZones
+  const rawZones = isRecord(obj.threeZones) ? obj.threeZones : {};
+  const threeZones = {
+    upper: asScore(rawZones.upper, 78),
+    middle: asScore(rawZones.middle, 78),
+    lower: asScore(rawZones.lower, 78),
+    comment: asString(
+      rawZones.comment,
+      "상정·중정·하정이 고르게 균형을 이루고 있어요.",
+      250,
+    ),
+  };
+
+  // fortunes
+  const rawFortunes = isRecord(obj.fortunes) ? obj.fortunes : {};
+  const fortunes = FORTUNE_KEYS.reduce(
+    (acc, key) => {
+      const rf = isRecord(rawFortunes[key]) ? rawFortunes[key] : {};
+      acc[key] = {
+        score: asScore(rf.score, 80),
+        headline: asString(rf.headline, `${FORTUNE_LABELS[key]}의 흐름`, 60),
+        advice: asString(
+          rf.advice,
+          "서두르지 않고 자신의 리듬을 지킬 때 좋은 흐름이 이어집니다.",
+          300,
+        ),
+      };
+      return acc;
+    },
+    {} as Record<FortuneKey, FortuneItem>,
+  );
+
+  // animal
+  const rawAnimal = isRecord(obj.animal)
+    ? obj.animal
+    : typeof obj.animal === "string"
+      ? { name: obj.animal }
+      : {};
+  const animal = {
+    name: asString(rawAnimal.name, "고양이상", 24),
+    emoji: asString(rawAnimal.emoji, "🐱", 8),
+    reason: asString(rawAnimal.reason, "이목구비의 인상이 또렷한 편이에요.", 200),
+  };
+
+  return {
+    ...base,
+    title: asString(obj.title, "빛나는 기운이 흐르는 인상", 40),
+    summary: asString(obj.summary, "관상과 사주에서 읽히는 기운을 정리해 드렸어요.", 500),
+    score: asScore(obj.score, 82),
+    animal,
+    energy: asString(obj.energy, "맑은 별빛의 기운", 30),
+    keywords: asStringArray(obj.keywords, ["직관", "품격", "안정", "성장"], 5),
+    features,
+    threeZones,
+    fortunes,
+    sajuInsight: asString(
+      obj.sajuInsight,
+      "사주와 관상의 흐름을 함께 보면, 타고난 성향을 살리면서 서두르지 않을 때 좋은 기운이 열립니다.",
+      400,
+    ),
+    luckyTip: asString(
+      obj.luckyTip,
+      "오늘은 물 한 잔을 천천히 마시며 하루의 우선순위를 정해보세요.",
+      160,
+    ),
+  };
+}

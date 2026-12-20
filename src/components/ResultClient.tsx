@@ -1,0 +1,620 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PremiumLockCard } from "@/components/result/PremiumLockCard";
+import { ScoreRing } from "@/components/result/ScoreRing";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel } from "@/config/site";
+import { ELEMENT_HANJA, ELEMENT_ORDER } from "@/lib/elements";
+import { decodeSharePayload, encodeSharePayload, copyText, type SharePayload } from "@/lib/share";
+import { saveOrShareCard } from "@/lib/share-card";
+import { loadLastResult } from "@/lib/storage";
+import type { AnalysisResult, FortuneKey } from "@/lib/types";
+
+type ViewState =
+  | { kind: "loading" }
+  | { kind: "empty" }
+  | { kind: "shared"; payload: SharePayload }
+  | { kind: "ready"; result: AnalysisResult };
+
+const FORTUNE_META: Record<FortuneKey, { label: string; emoji: string }> = {
+  wealth: { label: "재물운", emoji: "💰" },
+  love: { label: "연애운", emoji: "💘" },
+  career: { label: "직장·사업운", emoji: "🚀" },
+  yearly: { label: "올해 대운", emoji: "🌟" },
+  overall: { label: "총운", emoji: "✨" },
+};
+
+const FORTUNE_ORDER: FortuneKey[] = ["wealth", "love", "career", "yearly", "overall"];
+
+export function ResultClient({ shareParam }: { shareParam: string | null }) {
+  const [state, setState] = useState<ViewState>({ kind: "loading" });
+
+  useEffect(() => {
+    if (shareParam) {
+      const payload = decodeSharePayload(shareParam);
+      setState(payload ? { kind: "shared", payload } : { kind: "empty" });
+      return;
+    }
+    const stored = loadLastResult();
+    setState(stored ? { kind: "ready", result: stored } : { kind: "empty" });
+  }, [shareParam]);
+
+  if (state.kind === "loading") return <LoadingView />;
+  if (state.kind === "shared") return <SharedView payload={state.payload} />;
+  if (state.kind === "empty") return <EmptyView />;
+  return <ReportView result={state.result} />;
+}
+
+/* ------------------------------------------------------------------ */
+/* 공통 레이아웃                                                        */
+/* ------------------------------------------------------------------ */
+
+function LoadingView() {
+  return (
+    <div className="app-shell">
+      <SiteHeader />
+      <div className="mt-24 flex flex-col items-center text-center">
+        <div
+          className="h-12 w-12 animate-spin-slow rounded-full border-2 border-white/10 border-t-gold"
+          aria-hidden="true"
+        />
+        <p className="mt-4 text-[13px] font-semibold text-white/60">
+          리포트를 불러오는 중이에요…
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function EmptyView() {
+  return (
+    <div className="app-shell">
+      <SiteHeader
+        right={
+          <Link
+            href="/"
+            className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
+          >
+            ← 홈
+          </Link>
+        }
+      />
+      <div className="glass-strong mt-14 p-6 text-center fade-up">
+        <span className="text-[34px]" aria-hidden="true">
+          🔮
+        </span>
+        <h1 className="section-title mt-3 text-[22px]">아직 불러올 리포트가 없어요</h1>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
+          관상과 사주는 서버에 저장되지 않아요. 얼굴 사진 한 장과 생년월일로 지금 바로 무료로
+          확인해 보세요.
+        </p>
+        <Link href="/reading" className="btn-primary mt-5">
+          ✦ 내 관상·사주 무료로 보기
+        </Link>
+        <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
+          사진 없이 데모로 체험하기
+        </Link>
+      </div>
+      <SiteFooter />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 공유 링크로 열린 요약 화면                                            */
+/* ------------------------------------------------------------------ */
+
+function SharedView({ payload }: { payload: SharePayload }) {
+  return (
+    <div className="app-shell">
+      <SiteHeader
+        right={
+          <Link
+            href="/"
+            className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
+          >
+            ← 홈
+          </Link>
+        }
+      />
+
+      <div className="mt-8 fade-up">
+        <span className="label-eyebrow">SHARED READING</span>
+        <h1 className="section-title mt-2 text-[24px] leading-snug">
+          {payload.n}님의 관상 요약이
+          <br />
+          도착했어요 ✦
+        </h1>
+      </div>
+
+      <section className="glass-strong mt-5 p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-gold-soft/90">{payload.n}님의 한 줄 관상</p>
+            <h2 className="section-title mt-1.5 text-[22px] leading-snug">{payload.t}</h2>
+          </div>
+          <ScoreRing score={payload.s} size={96} />
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="chip">🐾 동물상 · {payload.a}</span>
+          <span className="chip">✦ 기운 · {payload.e}</span>
+        </div>
+
+        <p className="mt-4 text-[12px] leading-relaxed text-white/55">
+          이 링크에는 공유용 요약만 담겨 있어요. 얼굴 사진과 생년월일 등 개인 정보는 포함되지
+          않습니다.
+        </p>
+      </section>
+
+      <section className="glass mt-4 p-5 text-center">
+        <h2 className="section-title text-[18px]">나도 궁금하지 않으세요?</h2>
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/65">
+          얼굴 사진 한 장과 생년월일로 이목구비 3대 포인트, 사주와 결합한 재물운·연애운·올해
+          대운까지 무료로 확인해 보세요.
+        </p>
+        <Link href="/reading" className="btn-primary mt-4">
+          ✦ 나도 내 관상·사주 무료로 보기
+        </Link>
+        <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
+          사진 없이 데모로 체험하기
+        </Link>
+      </section>
+
+      <SiteFooter />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 전체 리포트                                                          */
+/* ------------------------------------------------------------------ */
+
+function ReportView({ result }: { result: AnalysisResult }) {
+  const [toast, setToast] = useState<string | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const orderedFortunes = useMemo(() => {
+    const focus = result.profile.focus;
+    const rest = FORTUNE_ORDER.filter((key) => key !== focus);
+    return [focus, ...rest];
+  }, [result.profile.focus]);
+
+  const elementMax = useMemo(
+    () => Math.max(1, ...ELEMENT_ORDER.map((k) => result.saju.elements[k])),
+    [result.saju.elements],
+  );
+
+  async function handleSaveCard() {
+    if (cardBusy) return;
+    setCardBusy(true);
+    try {
+      const outcome = await saveOrShareCard(result);
+      if (outcome === "shared") showToast("공유 시트를 열었어요");
+      else if (outcome === "downloaded") showToast("결과 카드 이미지를 저장했어요");
+      else if (outcome === "failed") showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+    } catch {
+      showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+    } finally {
+      setCardBusy(false);
+    }
+  }
+
+  async function handleCopyLink() {
+    if (linkBusy) return;
+    setLinkBusy(true);
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : SITE_CONFIG.url;
+      const url = `${origin}/result?d=${encodeSharePayload(result)}`;
+      const ok = await copyText(url);
+      if (ok) showToast("공유 링크를 복사했어요");
+      else showToast("복사에 실패했어요. 잠시 후 다시 시도해 주세요");
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  const pillars: Array<{ key: string; label: string; value: string | null; sub?: string }> = [
+    { key: "year", label: "년주", value: result.saju.pillars.year, sub: "타고난 뿌리" },
+    { key: "month", label: "월주", value: result.saju.pillars.month, sub: "성장의 환경" },
+    { key: "day", label: "일주", value: result.saju.pillars.day, sub: "나 자신 · 배우자" },
+    { key: "hour", label: "시주", value: result.saju.pillars.hour, sub: "후반 운 · 자식" },
+  ];
+
+  const calendarText =
+    result.profile.calendarType === "lunar" ? "음력 입력" : "양력 입력";
+
+  return (
+    <div className="app-shell">
+      <SiteHeader
+        right={
+          <Link
+            href="/reading"
+            className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
+          >
+            다시 보기
+          </Link>
+        }
+      />
+
+      {result.meta.mode === "demo" ? (
+        <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[11.5px] leading-relaxed text-gold-soft">
+          <strong className="font-extrabold">데모 모드</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
+        </div>
+      ) : null}
+
+      {/* HERO */}
+      <section className="glass-strong relative mt-4 overflow-hidden p-5 fade-up">
+        <div
+          className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-violet-500/25 blur-3xl"
+          aria-hidden="true"
+        />
+        <div className="relative">
+          <div className="flex items-center justify-between gap-2">
+            <span className="label-eyebrow">
+              {result.profile.name}님의 관상 리포트
+            </span>
+            <span className="rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white/55">
+              {focusLabel(result.profile.focus)} 관심
+            </span>
+          </div>
+
+          <h1 className="section-title mt-3 text-[25px] leading-[1.35] text-shadow-glow">
+            {result.title}
+          </h1>
+          <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-white/75">
+            {result.summary}
+          </p>
+
+          <div className="mt-5 flex items-center gap-4">
+            <ScoreRing score={result.score} size={112} label="관상 조화 지수" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
+                <p className="text-[10px] font-bold tracking-wide text-white/45">동물상</p>
+                <p className="mt-0.5 text-[14px] font-extrabold text-white">
+                  <span aria-hidden="true">{result.animal.emoji} </span>
+                  {result.animal.name}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
+                <p className="text-[10px] font-bold tracking-wide text-white/45">타고난 기운</p>
+                <p className="mt-0.5 text-[14px] font-extrabold text-lilac">{result.energy}</p>
+              </div>
+            </div>
+          </div>
+          <p className="mt-4 text-[11.5px] leading-relaxed text-white/50">
+            {result.animal.reason}
+          </p>
+
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {result.keywords.map((keyword) => (
+              <span key={keyword} className="chip">
+                ✦ {keyword}
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 이목구비 3대 포인트 */}
+      <section className="mt-8">
+        <div className="star-divider">FACE READING</div>
+        <h2 className="section-title mt-4 text-center text-[20px]">
+          이목구비 3대 포인트
+        </h2>
+        <div className="mt-4 space-y-2.5">
+          {result.features.map((feature, index) => (
+            <article key={feature.part} className="glass p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-lilac/20 text-[11px] font-extrabold text-lilac">
+                  {index + 1}
+                </span>
+                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10.5px] font-bold text-white/65">
+                  {feature.label}
+                </span>
+              </div>
+              <h3 className="mt-2.5 text-[15px] font-extrabold text-white">
+                {feature.headline}
+              </h3>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/68">
+                {feature.description}
+              </p>
+            </article>
+          ))}
+        </div>
+
+        {/* 삼정 균형 */}
+        <article className="glass mt-3 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[14px] font-extrabold text-white">삼정(三停) 균형</h3>
+            <span className="text-[10px] text-white/40">상정 · 중정 · 하정</span>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {(
+              [
+                { key: "upper", label: "상정", desc: "이마 ~ 눈썹 · 초년운", value: result.threeZones.upper },
+                { key: "middle", label: "중정", desc: "눈 ~ 코끝 · 중년운", value: result.threeZones.middle },
+                { key: "lower", label: "하정", desc: "코끝 ~ 턱 · 말년운", value: result.threeZones.lower },
+              ] as const
+            ).map((zone) => (
+              <div key={zone.key}>
+                <div className="flex items-baseline justify-between text-[11.5px]">
+                  <span className="font-bold text-white/80">
+                    {zone.label}{" "}
+                    <span className="font-medium text-white/40">{zone.desc}</span>
+                  </span>
+                  <span className="font-extrabold text-gold-soft">{zone.value}</span>
+                </div>
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-linear-to-r from-lilac to-gold"
+                    style={{ width: `${Math.max(0, Math.min(100, zone.value))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-[12px] leading-relaxed text-white/60">
+            {result.threeZones.comment}
+          </p>
+        </article>
+      </section>
+
+      {/* 사주 요약 */}
+      <section className="mt-8">
+        <div className="star-divider">SAJU</div>
+        <h2 className="section-title mt-4 text-center text-[20px]">
+          사주 팔자 한눈에 보기
+        </h2>
+
+        <div className="glass-strong mt-4 p-4">
+          <div className="grid grid-cols-4 gap-2">
+            {pillars.map((pillar) => (
+              <div
+                key={pillar.key}
+                className={`rounded-2xl border p-2.5 text-center ${
+                  pillar.key === "day"
+                    ? "border-gold/45 bg-gold/10"
+                    : "border-white/10 bg-white/5"
+                }`}
+              >
+                <p className="text-[10px] font-bold tracking-wide text-white/45">{pillar.label}</p>
+                {pillar.value ? (
+                  <p className="mt-1 font-serif text-[19px] font-extrabold leading-none tracking-tight">
+                    <span className="text-gold-soft">{pillar.value.charAt(0)}</span>
+                    <span className="text-white">{pillar.value.charAt(1)}</span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[13px] font-bold leading-[19px] text-white/40">모름</p>
+                )}
+                <p className="mt-1.5 text-[9px] leading-tight text-white/35">{pillar.sub}</p>
+              </div>
+            ))}
+          </div>
+
+          <dl className="mt-4 space-y-1.5 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-[11.5px]">
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-white/45">일간(나의 중심)</dt>
+              <dd className="text-right font-bold text-white">{result.saju.dayMaster}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-white/45">생년월일</dt>
+              <dd className="text-right font-semibold text-white/80">
+                {calendarText} {result.profile.birthDate} → 양력 {result.saju.solarDate}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-white/45">음력 환산</dt>
+              <dd className="text-right font-semibold text-white/80">{result.saju.lunarDate}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-white/45">띠 · 나이</dt>
+              <dd className="text-right font-semibold text-white/80">
+                {result.saju.zodiac}띠 · 만 {result.saju.age}세
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0 text-white/45">올해</dt>
+              <dd className="text-right font-semibold text-white/80">
+                {result.saju.thisYear.label}
+              </dd>
+            </div>
+          </dl>
+
+          {/* 오행 분포 */}
+          <div className="mt-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[13px] font-extrabold text-white">오행 분포</h3>
+              <span className="text-[10px] text-white/40">사진이 아닌 사주 기준</span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+              {ELEMENT_ORDER.map((key) => {
+                const count = result.saju.elements[key];
+                const heightPct = Math.round((count / elementMax) * 100);
+                return (
+                  <div key={key} className="flex flex-col items-center gap-1">
+                    <span className="text-[11px] font-extrabold text-white/80">{count}</span>
+                    <div className="flex h-14 w-full items-end overflow-hidden rounded-lg bg-white/5">
+                      <div
+                        className="w-full rounded-lg bg-linear-to-t from-violet-500/70 to-gold/90"
+                        style={{ height: `${count === 0 ? 4 : Math.max(12, heightPct)}%` }}
+                      />
+                    </div>
+                    <span className="text-[10.5px] font-bold text-white/55">
+                      {ELEMENT_HANJA[key]}
+                      <span className="ml-0.5 text-white/35">{["목", "화", "토", "금", "수"][ELEMENT_ORDER.indexOf(key)]}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[11px] text-white/50">
+              가장 강한 기운은 <strong className="text-gold-soft">{result.saju.dominantElement}</strong>
+              {result.saju.lackingElements.length > 0
+                ? `, 상대적으로 옅은 기운은 ${result.saju.lackingElements.join("·")}이에요.`
+                : " — 다섯 기운이 고르게 자리했어요."}
+            </p>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-lilac/25 bg-violet-500/10 p-3.5">
+            <p className="text-[11px] font-extrabold tracking-wide text-lilac">사주 × 관상 인사이트</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/78">
+              {result.sajuInsight}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 운세 풀이 */}
+      <section className="mt-8">
+        <div className="star-divider">FORTUNE</div>
+        <h2 className="section-title mt-4 text-center text-[20px]">
+          관상 × 사주 운세 풀이
+        </h2>
+
+        <div className="mt-4 space-y-2.5">
+          {orderedFortunes.map((key) => {
+            const item = result.fortunes[key];
+            const meta = FORTUNE_META[key];
+            const isFocus = result.profile.focus === key;
+            return (
+              <article
+                key={key}
+                className={isFocus ? "gold-frame p-4" : "glass p-4"}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[15px]" aria-hidden="true">
+                      {meta.emoji}
+                    </span>
+                    <h3 className="text-[13.5px] font-extrabold text-white">
+                      {meta.label}
+                      {key === "yearly" ? ` · ${result.saju.thisYear.label}` : ""}
+                    </h3>
+                    {isFocus ? (
+                      <span className="rounded-full border border-gold/50 bg-gold/15 px-2 py-0.5 text-[9.5px] font-extrabold text-gold-soft">
+                        관심 분야
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="text-[20px] font-extrabold leading-none text-gold-soft">
+                    {item.score}
+                    <span className="text-[10px] font-bold text-white/40"> /100</span>
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-linear-to-r from-lilac to-gold"
+                    style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
+                  />
+                </div>
+                <p className="mt-2.5 text-[13.5px] font-extrabold text-white">{item.headline}</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-white/68">{item.advice}</p>
+              </article>
+            );
+          })}
+        </div>
+
+        {/* 행운 팁 */}
+        <article className="gold-frame mt-3 p-4">
+          <span className="label-eyebrow">LUCKY TIP</span>
+          <p className="mt-2 text-[13px] font-semibold leading-relaxed text-gold-soft">
+            🍀 {result.luckyTip}
+          </p>
+        </article>
+      </section>
+
+      {/* 프리미엄 잠금 카드 */}
+      <div className="mt-8">
+        <PremiumLockCard />
+      </div>
+
+      {/* 공유 */}
+      <section className="mt-8">
+        <div className="star-divider">SHARE</div>
+        <h2 className="section-title mt-4 text-center text-[20px]">친구에게 공유하기</h2>
+        <div className="glass mt-4 space-y-2.5 p-4">
+          <button
+            type="button"
+            onClick={handleSaveCard}
+            disabled={cardBusy}
+            className="btn-primary"
+          >
+            {cardBusy ? "카드 만드는 중…" : "📸 결과 카드 저장 · 공유"}
+          </button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              disabled={linkBusy}
+              className="btn-ghost"
+            >
+              🔗 링크 복사
+            </button>
+            {SITE_CONFIG.contact.kakaoChannelUrl ? (
+              <a
+                href={SITE_CONFIG.contact.kakaoChannelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-ghost"
+              >
+                💬 카카오톡 채널
+              </a>
+            ) : (
+              <span
+                className="btn-ghost cursor-default opacity-50"
+                aria-disabled="true"
+                title="카카오톡 채널 준비 중"
+              >
+                💬 채널 준비 중
+              </span>
+            )}
+          </div>
+          <Link href="/reading" className="btn-ghost w-full">
+            🔮 다른 사람 관상도 보기
+          </Link>
+          <p className="pt-1 text-center text-[10.5px] leading-relaxed text-white/40">
+            링크에는 한 줄 관상·점수·동물상·기운 요약만 담기며, 사진과 생년월일은 포함되지
+            않아요.
+          </p>
+        </div>
+      </section>
+
+      <p className="mt-8 text-center text-[10.5px] leading-relaxed text-white/35">
+        {SITE_CONFIG.legal.disclaimer}
+      </p>
+
+      <SiteFooter />
+
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-[12px] font-extrabold text-[#140b26] shadow-[0_10px_30px_-8px_rgba(0,0,0,0.6)] fade-up"
+        >
+          {toast}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 결과 페이지에서 자주 쓰는 관심 분야 라벨을 재수출 (다른 컴포넌트 편의용) */
+export { FOCUS_OPTIONS };

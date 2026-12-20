@@ -1,0 +1,68 @@
+/**
+ * 서비스 전역 설정 — 브랜드명·연락처·프리미엄 훅·문구를 한 곳에서 바꿀 수 있습니다.
+ * 브랜드명은 .env의 NEXT_PUBLIC_BRAND_NAME 으로도 덮어쓸 수 있어요.
+ */
+export const SITE_CONFIG = {
+  brand: {
+    name: process.env.NEXT_PUBLIC_BRAND_NAME ?? "조지 관상철학",
+    nameEn: process.env.NEXT_PUBLIC_BRAND_NAME_EN ?? "GEORGE GWANSANG",
+    /** 로고·공유 카드에 쓰는 한자 표식 */
+    mark: "相",
+    tagline: "얼굴 한 장과 생년월일로 읽는 나의 관상과 사주",
+    description:
+      "AI가 얼굴 사진으로 관상(삼정·이목구비·동물상)을 읽고, 생년월일 사주와 결합해 재물운·연애운·올해 대운을 무료로 풀어드려요.",
+  },
+  /** 배포 도메인. Vercel 배포 시 NEXT_PUBLIC_SITE_URL 을 설정하세요. (끝에 / 없이) */
+  url: (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
+  contact: {
+    /** 카카오톡 채널 URL 예: https://pf.kakao.com/_xxxxxxxx — 비어 있으면 "준비 중"으로 표시 */
+    kakaoChannelUrl: process.env.NEXT_PUBLIC_KAKAO_CHANNEL_URL ?? "",
+    kakaoChannelLabel: "카카오톡 채널",
+    /** 고객센터 이메일 — 비어 있으면 안내 문구만 표시 */
+    email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
+    hours: "평일 10:00 – 18:00 (KST)",
+  },
+  premium: {
+    name: "프리미엄 정밀 관상·대운 전체 리포트",
+    priceLabel: "출시 준비 중",
+    /** 출시 알림 신청 외부 폼(구글폼 등) URL. 비어 있으면 카카오톡 채널/이메일로 안내 */
+    alertFormUrl: process.env.NEXT_PUBLIC_PREMIUM_ALERT_URL ?? "",
+    highlights: [
+      { title: "평생 대운 흐름", desc: "10년 단위 대운과 시기별 전환점" },
+      { title: "관상 40포인트 정밀 해부", desc: "이마·눈썹·눈·코·입·귀·턱선까지 세밀하게" },
+      { title: "사주 십신·격국 심층 풀이", desc: "일간·오행·십신 구조를 관상과 교차 분석" },
+      { title: "재물·연애 캘린더", desc: "올해와 내년 월별 흐름과 행운 행동 가이드" },
+    ],
+  },
+  legal: {
+    disclaimer:
+      "이 서비스는 자기 이해와 즐거움을 위한 오락·참고용 콘텐츠이며, 의학적·법률적·재정적 의사결정의 근거가 아닙니다. 결과는 개인의 노력과 선택에 따라 얼마든지 달라질 수 있어요.",
+    photoNotice:
+      "업로드된 얼굴 사진은 AI 관상 분석 직후 서버에서 즉시 폐기되며, 어디에도 저장되지 않습니다.",
+  },
+  demo: {
+    notice:
+      "지금은 데모 모드로 보여드리고 있어요. 운영 환경에 OPENAI_API_KEY를 설정하면 실제 AI가 사진을 읽어 맞춤 분석을 제공합니다.",
+  },
+} as const;
+
+export const FOCUS_OPTIONS = [
+  { id: "wealth", label: "재물운", emoji: "💰", desc: "돈의 그릇과 재물의 흐름" },
+  { id: "love", label: "연애운", emoji: "💘", desc: "인연과 관계의 결" },
+  { id: "career", label: "직장·사업운", emoji: "🚀", desc: "일과 성취의 방향" },
+  { id: "overall", label: "총운", emoji: "✨", desc: "전체적인 흐름과 균형" },
+] as const;
+
+export const GENDER_OPTIONS = [
+  { id: "female", label: "여성" },
+  { id: "male", label: "남성" },
+  { id: "unspecified", label: "선택 안 함" },
+] as const;
+
+export function focusLabel(id: string): string {
+  return FOCUS_OPTIONS.find((o) => o.id === id)?.label ?? "총운";
+}
+
+export function genderLabel(id: string): string {
+  return GENDER_OPTIONS.find((o) => o.id === id)?.label ?? "선택 안 함";
+}

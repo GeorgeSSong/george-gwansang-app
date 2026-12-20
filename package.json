@@ -1,0 +1,31 @@
+{
+  "name": "george-gwansang-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 관상철학 + 사주 무료 체험 웹앱 (Next.js App Router + Tailwind CSS)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "korean-lunar-calendar": "^0.4.0",
+    "lunar-javascript": "^1.7.9",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
