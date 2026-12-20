@@ -13,9 +13,55 @@ import {
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
+import {
+  BEAUTY_PRESETS,
+  beautyPreset,
+  defaultBeautyModeForGender,
+  renderBeautifiedPreview,
+  type BeautyMode,
+} from "@/lib/beautify";
 import { gaEvent } from "@/lib/ga";
-import { clearLastPhoto, saveLastPhoto, saveLastResult } from "@/lib/storage";
+import {
+  clearLastPhoto,
+  loadLastBeautyMode,
+  saveLastBeautyMode,
+  saveLastPhoto,
+  saveLastResult,
+} from "@/lib/storage";
 import type { AnalysisResult, CalendarType, FocusId, Gender } from "@/lib/types";
+
+type ProcessedBeautyMode = Exclude<BeautyMode, "original">;
+
+/** 같은 사진에 대한 프리셋별 보정 결과 캐시 (모드 전환 시 즉시 비교용) */
+interface BeautyCache {
+  photoDataUrl: string;
+  outputs: Partial<Record<BeautyMode, string>>;
+  pending: Partial<Record<ProcessedBeautyMode, Promise<string>>>;
+}
+
+function getBeautyCache(prev: BeautyCache | null, photoDataUrl: string): BeautyCache {
+  if (prev && prev.photoDataUrl === photoDataUrl) return prev;
+  return { photoDataUrl, outputs: {}, pending: {} };
+}
+
+function ensureBeautified(cache: BeautyCache, mode: ProcessedBeautyMode): Promise<string> {
+  const done = cache.outputs[mode];
+  if (done) return Promise.resolve(done);
+  const inflight = cache.pending[mode];
+  if (inflight) return inflight;
+  const job = renderBeautifiedPreview(cache.photoDataUrl, mode)
+    .then((out) => {
+      cache.outputs[mode] = out;
+      delete cache.pending[mode];
+      return out;
+    })
+    .catch((error: unknown) => {
+      delete cache.pending[mode];
+      throw error;
+    });
+  cache.pending[mode] = job;
+  return job;
+}
 
 const LOADING_MESSAGES = [
   "얼굴의 삼정과 이목구비를 읽고 있어요",
@@ -41,7 +87,10 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [beautify, setBeautify] = useState(true);
+  const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
+  const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
+  const [beautyBusy, setBeautyBusy] = useState(false);
+  const beautyCacheRef = useRef<BeautyCache | null>(null);
   const [shutterRing, setShutterRing] = useState(false);
 
   const [name, setName] = useState("");
@@ -77,6 +126,87 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     return () => clearInterval(timer);
   }, [submitting]);
 
+  useEffect(() => {
+    const saved = loadLastBeautyMode();
+    if (saved) setBeautyMode(saved);
+  }, []);
+
+  // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
+  // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
+  useEffect(() => {
+    if (!photo) {
+      beautyCacheRef.current = null;
+      setBeautyPreview(null);
+      setBeautyBusy(false);
+      return;
+    }
+    const cache = getBeautyCache(beautyCacheRef.current, photo.dataUrl);
+    beautyCacheRef.current = cache;
+    if (beautyMode === "original") {
+      setBeautyPreview(photo.dataUrl);
+      setBeautyBusy(false);
+      return;
+    }
+    const cached = cache.outputs[beautyMode];
+    if (cached) {
+      setBeautyPreview(cached);
+      setBeautyBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setBeautyBusy(true);
+    // 같은 사진의 다른 프리셋 미리보기가 있으면 유지해 깜빡임을 줄이고, 없으면 원본을 먼저 표시
+    setBeautyPreview((prev) => prev ?? photo.dataUrl);
+    void (async () => {
+      try {
+        await new Promise<void>((resolve) => {
+          if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(resolve, 0);
+          }
+        });
+        const out = await ensureBeautified(cache, beautyMode);
+        if (!cancelled) {
+          setBeautyPreview(out);
+          setBeautyBusy(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setBeautyPreview(photo.dataUrl);
+          setBeautyBusy(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [photo, beautyMode]);
+
+  // 사진이 올라오면 나머지 프리셋도 미리 계산해 두어 칩 전환이 즉시 이뤄지게 함
+  useEffect(() => {
+    if (!photo) return;
+    const dataUrl = photo.dataUrl;
+    let cancelled = false;
+    const modes: ProcessedBeautyMode[] = ["natural", "radiant", "sharp"];
+    void (async () => {
+      for (const m of modes) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 40));
+        if (cancelled) return;
+        const cache = beautyCacheRef.current;
+        if (!cache || cache.photoDataUrl !== dataUrl || cache.outputs[m]) continue;
+        try {
+          await ensureBeautified(cache, m);
+        } catch {
+          // 미리 계산 실패는 해당 모드를 누를 때 다시 시도
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [photo]);
+
   async function handleFile(file: File | undefined | null) {
     if (!file) return;
     setPhotoError(null);
@@ -100,6 +230,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         window.setTimeout(done, 120);
       });
       const prepared = await prepareFaceImage(file);
+      beautyCacheRef.current = null;
+      setBeautyPreview(prepared.dataUrl);
       setPhoto(prepared);
     } catch (error) {
       setPhotoError(
@@ -177,6 +309,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       }
 
       // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
+      saveLastBeautyMode(beautyMode);
       if (photo) saveLastPhoto(photo.dataUrl);
       else clearLastPhoto();
       saveLastResult(data.result);
@@ -279,32 +412,46 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           {photo ? (
             <div className="mt-3">
               <div
-                className={`relative overflow-hidden rounded-2xl border border-white/12 bg-night-950 ${
-                  beautify ? "beauty-glow" : ""
+                className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
+                  beautyMode === "original"
+                    ? ""
+                    : beautyMode === "sharp"
+                      ? "beauty-glow-sharp"
+                      : "beauty-glow"
                 }`}
               >
-                <div className={beautify ? "beauty-frame" : undefined}>
+                <div
+                  className={
+                    beautyMode === "original"
+                      ? undefined
+                      : `beauty-frame beauty-frame-${beautyMode}`
+                  }
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={photo.dataUrl}
+                    src={beautyPreview ?? photo.dataUrl}
                     alt="업로드한 얼굴 사진 미리보기"
-                    className={`mx-auto max-h-[320px] w-full object-contain ${
-                      beautify ? "beauty-photo" : ""
-                    }`}
+                    className="mx-auto max-h-[320px] w-full object-contain"
                   />
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
-                    beautify
-                      ? "border-gold/50 bg-gold/20 text-gold-soft"
+                    beautyMode !== "original"
+                      ? "border-gold/50 bg-black/45 text-gold-soft"
                       : "border-white/20 bg-black/50 text-white/70"
                   }`}
                 >
-                  {beautify ? "✨ 뽀샤시" : "원본"}
+                  {beautyMode === "original"
+                    ? "원본"
+                    : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setPhoto(null)}
+                  onClick={() => {
+                    setPhoto(null);
+                    setBeautyPreview(null);
+                    beautyCacheRef.current = null;
+                  }}
                   aria-label="사진 삭제"
                   className="absolute right-2.5 top-2.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur"
                 >
@@ -312,33 +459,37 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 </button>
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                <div className="flex overflow-hidden rounded-xl border border-white/12 bg-white/5 p-0.5 text-[11px] font-extrabold">
-                  <button
-                    type="button"
-                    aria-pressed={beautify}
-                    onClick={() => setBeautify(true)}
-                    className={`rounded-lg px-2.5 py-1.5 transition ${
-                      beautify ? "bg-gold/25 text-gold-soft" : "text-white/55"
-                    }`}
-                  >
-                    ✨ 뽀샤시
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={!beautify}
-                    onClick={() => setBeautify(false)}
-                    className={`rounded-lg px-2.5 py-1.5 transition ${
-                      !beautify ? "bg-white/15 text-white" : "text-white/55"
-                    }`}
-                  >
-                    원본
-                  </button>
-                </div>
-                <span className="text-right text-[10px] leading-snug text-white/40">
-                  화면·결과 카드에만 보정 · AI 분석은 원본 사용
-                </span>
+              <div
+                className="mt-2.5 grid grid-cols-4 gap-1.5"
+                role="group"
+                aria-label="뷰티 프리셋 선택"
+              >
+                {BEAUTY_PRESETS.map((preset) => {
+                  const active = beautyMode === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setBeautyMode(preset.id)}
+                      className={`rounded-xl border px-1 py-2 text-[11px] font-extrabold transition active:scale-[0.97] ${
+                        active
+                          ? "border-gold/70 bg-gold/20 text-gold-soft"
+                          : "border-white/12 bg-white/5 text-white/60"
+                      }`}
+                    >
+                      {preset.chip}
+                    </button>
+                  );
+                })}
               </div>
+              <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">
+                <span className="font-bold text-white/70">{beautyPreset(beautyMode).name}</span>{" "}
+                · {beautyPreset(beautyMode).tagline}
+                <span className="mt-0.5 block text-white/40">
+                  화면·결과 카드에만 보정 · AI 분석은 보정 전 원본(압축본) 사용
+                </span>
+              </p>
 
               <p className="mt-1.5 text-[11px] text-white/50">
                 {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
@@ -453,7 +604,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                     key={option.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setGender(option.id)}
+                    onClick={() => {
+                      setGender(option.id);
+                      // 성별을 고르면 어울리는 기본 뷰티 프리셋을 자동 적용 (언제든 칩으로 변경 가능)
+                      setBeautyMode(defaultBeautyModeForGender(option.id));
+                    }}
                     className={`rounded-xl border px-2 py-2.5 text-[12.5px] font-bold transition ${
                       active
                         ? "border-gold/70 bg-gold/15 text-gold-soft"

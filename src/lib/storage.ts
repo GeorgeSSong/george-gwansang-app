@@ -1,3 +1,4 @@
+import { isBeautyMode, type BeautyMode } from "./beautify";
 import type { AnalysisResult } from "./types";
 
 /**
@@ -7,6 +8,7 @@ import type { AnalysisResult } from "./types";
  */
 const KEY = "gwansang:last-result:v1";
 const PHOTO_KEY = "gwansang:last-photo:v1";
+const BEAUTY_KEY = "gwansang:last-beauty:v1";
 
 export function saveLastResult(result: AnalysisResult): void {
   try {
@@ -78,6 +80,35 @@ export function clearLastPhoto(): void {
   try {
     if (typeof window === "undefined") return;
     sessionStorage.removeItem(PHOTO_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** 선택한 뷰티 프리셋(radiant/sharp/natural/original)을 현재 탭에만 보관 */
+export function saveLastBeautyMode(mode: BeautyMode): void {
+  try {
+    if (typeof window === "undefined") return;
+    sessionStorage.setItem(BEAUTY_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadLastBeautyMode(): BeautyMode | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = sessionStorage.getItem(BEAUTY_KEY);
+    return isBeautyMode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLastBeautyMode(): void {
+  try {
+    if (typeof window === "undefined") return;
+    sessionStorage.removeItem(BEAUTY_KEY);
   } catch {
     // ignore
   }

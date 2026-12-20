@@ -1,11 +1,17 @@
 import { SITE_CONFIG, honorificName } from "@/config/site";
-import { drawBeautifiedPortrait, loadPhotoForCanvas } from "./beautify";
+import {
+  beautyChipLabel,
+  drawBeautifiedPortrait,
+  loadPhotoForCanvas,
+  type BeautyMode,
+} from "./beautify";
 import type { AnalysisResult } from "./types";
 
 /**
  * 결과 공유 카드 이미지(1080 × 1350, 인스타그램 세로 비율)를 브라우저 canvas로 직접 그립니다.
  * - 외부 라이브러리 없이 그려서 의존성·비용 없이 바로 저장/공유할 수 있습니다.
- * - 사진(dataUrl)이 있으면 카드 상단에 뽀샤시 보정된 인물 사진을 함께 그립니다.
+ * - 사진(dataUrl)이 있으면 카드 상단에 선택한 뷰티 프리셋(화사/선명/내추럴/원본)으로
+ *   보정된 인물 사진을 함께 그립니다.
  */
 
 const W = 1080;
@@ -152,6 +158,7 @@ function drawChip(
 export function buildShareCardCanvas(
   result: AnalysisResult,
   photoImg: HTMLImageElement | null = null,
+  beautyMode: BeautyMode = "radiant",
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -232,16 +239,18 @@ export function buildShareCardCanvas(
   ctx.font = `700 31px ${SANS}`;
   ctx.fillText(`${honorificName(result.profile.name)}의 관상 리포트`, PAD, 236);
 
-  // 5-1) 뽀샤시 보정 인물 사진 (있을 때만) — 상단 오른쪽에 배치하고 글자 폭을 줄임
+  // 5-1) 뷰티 보정 인물 사진 (있을 때만) — 상단 오른쪽에 배치하고 글자 폭을 줄임
   const photoSize = 224;
   const photoX = W - PAD - photoSize;
   const photoY = 196;
   const textWidth = W - PAD * 2 - (photoImg ? photoSize + 28 : 0);
   if (photoImg) {
-    drawBeautifiedPortrait(ctx, photoImg, photoX, photoY, photoSize, photoSize, 44);
+    drawBeautifiedPortrait(ctx, photoImg, photoX, photoY, photoSize, photoSize, 44, beautyMode);
 
-    // 사진 하단에 작은 "뽀샤시" 배지
-    const badgeW = 150;
+    // 사진 하단에 작은 프리셋 배지 (✨ 화사 / 💎 선명 / 🌟 내추럴 / 원본)
+    const badgeLabel = beautyChipLabel(beautyMode);
+    ctx.font = `700 21px ${SANS}`;
+    const badgeW = Math.max(104, Math.round(ctx.measureText(badgeLabel).width) + 44);
     const badgeH = 40;
     const badgeX = photoX + (photoSize - badgeW) / 2;
     const badgeY = photoY + photoSize - badgeH / 2;
@@ -255,7 +264,7 @@ export function buildShareCardCanvas(
     ctx.font = `700 21px ${SANS}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("✦ 뽀샤시", badgeX + badgeW / 2, badgeY + badgeH / 2 + 1);
+    ctx.fillText(badgeLabel, badgeX + badgeW / 2, badgeY + badgeH / 2 + 1);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
   }
@@ -395,6 +404,7 @@ export function buildShareCardCanvas(
 export async function buildShareCardBlob(
   result: AnalysisResult,
   photoDataUrl?: string | null,
+  beautyMode: BeautyMode = "radiant",
 ): Promise<Blob | null> {
   try {
     if (typeof document !== "undefined" && "fonts" in document) {
@@ -411,7 +421,7 @@ export async function buildShareCardBlob(
       photoImg = null;
     }
   }
-  const canvas = buildShareCardCanvas(result, photoImg);
+  const canvas = buildShareCardCanvas(result, photoImg, beautyMode);
   return await new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
   });
@@ -422,8 +432,9 @@ export type SaveOrShareOutcome = "shared" | "downloaded" | "cancelled" | "failed
 export async function saveOrShareCard(
   result: AnalysisResult,
   photoDataUrl?: string | null,
+  beautyMode: BeautyMode = "radiant",
 ): Promise<SaveOrShareOutcome> {
-  const blob = await buildShareCardBlob(result, photoDataUrl);
+  const blob = await buildShareCardBlob(result, photoDataUrl, beautyMode);
   if (!blob) return "failed";
 
   const safeName = result.profile.name.replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 12) || "gwansang";

@@ -1,10 +1,550 @@
 /**
- * 클라이언트 전용 "뽀샤시" 화사 보정 유틸.
- * - AI 분석 요청에는 보정하지 않은 원본(압축본)을 그대로 보냅니다.
- * - 화면 미리보기·결과 페이지에는 CSS(.beauty-photo + .beauty-frame)로,
- * - 결과 공유 카드(canvas)에는 이 파일의 drawBeautifiedPortrait 로
- *   은은한 소프트 글로우 + 화사한 밝기 + 피부 톤 업을 입힙니다.
+ * 클라이언트 전용 스노우/소다 느낌 뷰티 필터 엔진.
+ *
+ * - AI 관상 분석 요청(/api/analyze)에는 항상 보정하지 않은 원본(압축본)을 보냅니다.
+ * - 이 파일의 엔진은 "화면 미리보기 · 결과 페이지 · 결과 공유 카드(canvas)" 에만 쓰입니다.
+ *
+ * 파이프라인 (모두 클라이언트 canvas 픽셀 연산, 외부 라이브러리 없음):
+ *   1) RGB → YCbCr 변환 후 피부색 범위(Cb/Cr/Y) + 중앙 가중치로 피부 마스크 계산
+ *   2) Guided Filter(자기 유도 엣지 보존 필터)로 피부만 매끈하게:
+ *      잡티·모공·피부결처럼 분산이 작은 결은 부드럽게 블렌딩하고,
+ *      눈·눈썹·속눈썹·콧대·입술선처럼 분산이 큰 이목구비 엣지는 그대로 보존
+ *   3) 밝기 미분(그라디언트) + 국소 명암으로 이목구비/윤곽 마스크를 만든 뒤
+ *      Unsharp Mask + Clarity(미드 반경 대비)로 눈·눈썹·윤곽만 또렷하게
+ *   4) 프리셋별 톤/혈색/광채 보정
+ *      - radiant(✨ 화사): 맑은 피치·로즈 톤 리프트 + 부드러운 블룸 광채 + 생기 있는 혈색
+ *      - sharp(💎 선명): 핑크기 없는 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감/선명도
+ *      - natural(🌟 내추럴): 남녀 모두 자연스럽고 깔끔하게 보이는 균형 보정
+ *      - original(원본): 무보정
+ *
+ * 속도: 768px(약 59만 픽셀) 기준 0.3초 이내에 끝나도록 적분 이미지 기반 O(N) 박스 필터만 사용합니다.
  */
+
+import type { Gender } from "./types";
+
+export type BeautyMode = "radiant" | "sharp" | "natural" | "original";
+type ProcessedMode = Exclude<BeautyMode, "original">;
+
+export interface BeautyPreset {
+  id: BeautyMode;
+  /** 칩에 보이는 짧은 라벨 */
+  chip: string;
+  /** 프리셋 이름 */
+  name: string;
+  /** 한 줄 설명 */
+  tagline: string;
+}
+
+export const BEAUTY_PRESETS: readonly BeautyPreset[] = [
+  {
+    id: "radiant",
+    chip: "✨ 화사",
+    name: "화사뷰티",
+    tagline: "맑은 피치·로즈 톤 피부 리프트 + 부드러운 광채와 생기 있는 혈색",
+  },
+  {
+    id: "sharp",
+    chip: "💎 선명",
+    name: "샤프뷰티",
+    tagline: "핑크기 없는 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 또렷한 이목구비·윤곽",
+  },
+  {
+    id: "natural",
+    chip: "🌟 내추럴",
+    name: "내추럴",
+    tagline: "남녀 모두 자연스럽고 깔끔하게 잘 나와 보이는 균형 보정",
+  },
+  {
+    id: "original",
+    chip: "원본",
+    name: "원본",
+    tagline: "보정 없는 원본 사진",
+  },
+] as const;
+
+const MODE_VALUES: ReadonlySet<string> = new Set(BEAUTY_PRESETS.map((p) => p.id));
+
+export function isBeautyMode(value: unknown): value is BeautyMode {
+  return typeof value === "string" && MODE_VALUES.has(value);
+}
+
+export function beautyPreset(mode: BeautyMode): BeautyPreset {
+  return BEAUTY_PRESETS.find((p) => p.id === mode) ?? BEAUTY_PRESETS[2];
+}
+
+export function beautyChipLabel(mode: BeautyMode): string {
+  return beautyPreset(mode).chip;
+}
+
+/** 성별 선택 시 자동으로 어울리는 기본 프리셋 */
+export function defaultBeautyModeForGender(gender: Gender | string | null | undefined): BeautyMode {
+  if (gender === "female") return "radiant";
+  if (gender === "male") return "sharp";
+  return "natural";
+}
+
+/* ------------------------------------------------------------------ */
+/* 수학 헬퍼                                                           */
+/* ------------------------------------------------------------------ */
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 === edge0) return x >= edge1 ? 1 : 0;
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * 적분 이미지 기반 O(N) 박스 평균 필터 (경계는 가장자리 픽셀 복제).
+ * 반경 안 픽셀 수로 나눈 평균을 dst에 씁니다. 입력/출력은 같은 배열이어도 됩니다.
+ */
+function createBoxMean(w: number, h: number) {
+  const stride = w + 1;
+  const integral = new Float64Array((w + 1) * (h + 1));
+  return function boxMean(src: Float32Array, radius: number, dst: Float32Array): void {
+    const r = Math.max(1, Math.round(radius));
+    integral.fill(0);
+    for (let y = 0; y < h; y += 1) {
+      let rowSum = 0;
+      const rowOff = y * w;
+      const prevOff = y * stride;
+      const curOff = (y + 1) * stride;
+      for (let x = 0; x < w; x += 1) {
+        rowSum += src[rowOff + x];
+        integral[curOff + x + 1] = integral[prevOff + x + 1] + rowSum;
+      }
+    }
+    for (let y = 0; y < h; y += 1) {
+      const y0 = y - r < 0 ? 0 : y - r;
+      const y1 = y + r >= h ? h - 1 : y + r;
+      const top = y0 * stride;
+      const bottom = (y1 + 1) * stride;
+      const rowH = y1 - y0 + 1;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x += 1) {
+        const x0 = x - r < 0 ? 0 : x - r;
+        const x1 = x + r >= w ? w - 1 : x + r;
+        const sum =
+          integral[bottom + x1 + 1] -
+          integral[top + x1 + 1] -
+          integral[bottom + x0] +
+          integral[top + x0];
+        dst[rowOff + x] = sum / (rowH * (x1 - x0 + 1));
+      }
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 프리셋별 파라미터                                                   */
+/* ------------------------------------------------------------------ */
+
+interface ModeConfig {
+  /** Guided Filter 반경(768px 기준 픽셀, 해상도에 비례해 스케일) */
+  smoothRadius: number;
+  /** Guided Filter 정규화 항(밝기 분산, 0~255 단위). 클수록 잡티를 더 매끈하게 */
+  smoothEps: number;
+  /** 피부 스무딩 블렌딩 강도 0~1 */
+  smoothStrength: number;
+  chromaRadius: number;
+  chromaSmooth: number;
+  /** 이목구비 마스크 바깥 전역 샤프닝 */
+  sharpenGlobal: number;
+  /** 눈·눈썹·입술선·윤곽 등 feature 영역 샤프닝 */
+  featureSharpen: number;
+  /** 중간 반경 로컬 대비(입체감/윤곽) */
+  clarityAmount: number;
+  /** 톤 커브: pow( v, curvePower ) */
+  curvePower: number;
+  /** 0.5 기준 대비 배율 */
+  contrast: number;
+  /** 피부 리프트 (0~255 × (1-Yn)) */
+  skinLift: number;
+  /** 피부 어두운 부위(눈 밑 등) 추가 리프트 */
+  shadowLift: number;
+  /** 피부 하이라이트 광택 가산 */
+  shine: number;
+  /** 피부 하이라이트 번들거림 감쇠 */
+  shineDamp: number;
+  /** 피부 Cr(붉은기/혈색) 시프트 */
+  skinCr: number;
+  /** 피부 Cb(노란기/푸른기) 시프트 */
+  skinCb: number;
+  globalCr: number;
+  globalCb: number;
+  skinSat: number;
+  globalSat: number;
+  tintR: number;
+  tintG: number;
+  tintB: number;
+  /** 하이라이트 블룸(소프트 글로우) 강도 0~1 */
+  bloom: number;
+}
+
+const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
+  // ✨ 화사뷰티 — 맑은 피치/로즈 톤 피부 리프트 + 부드러운 글로우 + 생기 있는 혈색
+  radiant: {
+    smoothRadius: 6,
+    smoothEps: 125,
+    smoothStrength: 0.9,
+    chromaRadius: 7,
+    chromaSmooth: 0.55,
+    sharpenGlobal: 0.22,
+    featureSharpen: 0.62,
+    clarityAmount: 0.06,
+    curvePower: 0.925,
+    contrast: 1.0,
+    skinLift: 7.5,
+    shadowLift: 6.5,
+    shine: 14,
+    shineDamp: 0,
+    skinCr: 3.4,
+    skinCb: -0.8,
+    globalCr: 0.5,
+    globalCb: -0.2,
+    skinSat: 0.07,
+    globalSat: 0.04,
+    tintR: 1.2,
+    tintG: 0.4,
+    tintB: 1.4,
+    bloom: 1.0,
+  },
+  // 💎 샤프뷰티 — 핑크기 없이 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감
+  sharp: {
+    smoothRadius: 6,
+    smoothEps: 175,
+    smoothStrength: 0.92,
+    chromaRadius: 7,
+    chromaSmooth: 0.65,
+    sharpenGlobal: 0.38,
+    featureSharpen: 0.88,
+    clarityAmount: 0.16,
+    curvePower: 0.985,
+    contrast: 1.05,
+    skinLift: 4.5,
+    shadowLift: 3,
+    shine: 0,
+    shineDamp: 8,
+    skinCr: -3.0,
+    skinCb: 1.2,
+    globalCr: -0.5,
+    globalCb: 0.4,
+    skinSat: -0.03,
+    globalSat: 0.01,
+    tintR: -1,
+    tintG: 0,
+    tintB: 1.4,
+    bloom: 0,
+  },
+  // 🌟 내추럴 — 남녀 모두 자연스럽고 깔끔한 균형 보정
+  natural: {
+    smoothRadius: 6,
+    smoothEps: 100,
+    smoothStrength: 0.78,
+    chromaRadius: 7,
+    chromaSmooth: 0.45,
+    sharpenGlobal: 0.2,
+    featureSharpen: 0.52,
+    clarityAmount: 0.07,
+    curvePower: 0.965,
+    contrast: 1.0,
+    skinLift: 5.5,
+    shadowLift: 4,
+    shine: 5,
+    shineDamp: 0,
+    skinCr: 1.8,
+    skinCb: -0.3,
+    globalCr: 0.1,
+    globalCb: 0,
+    skinSat: 0.03,
+    globalSat: 0.02,
+    tintR: 0.5,
+    tintG: 0.5,
+    tintB: 0.5,
+    bloom: 0.45,
+  },
+};
+
+function buildToneLut(power: number, contrast: number): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i += 1) {
+    let v = Math.pow(i / 255, power);
+    if (contrast !== 1) v = 0.5 + (v - 0.5) * contrast;
+    lut[i] = Math.round(clamp01(v) * 255);
+  }
+  return lut;
+}
+
+/* ------------------------------------------------------------------ */
+/* 핵심 픽셀 파이프라인                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * RGBA 픽셀 버퍼(data, 길이 w*h*4)를 제자리에서 뷰티 보정합니다.
+ * mode === "original" 이면 아무것도 하지 않습니다.
+ */
+export function applyBeautyPipeline(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mode: BeautyMode,
+): void {
+  if (mode === "original") return;
+  const w = Math.floor(width);
+  const h = Math.floor(height);
+  const n = w * h;
+  if (n <= 0 || data.length < n * 4) return;
+  const cfg = MODE_CONFIG[mode];
+  if (!cfg) return;
+
+  // 해상도 스케일 (768px 기준으로 튜닝된 반경을 이미지 크기에 맞춤)
+  const k = Math.min(1.5, Math.max(0.3, Math.min(w, h) / 768));
+  const rSmooth = Math.max(2, Math.round(cfg.smoothRadius * k));
+  const rChroma = Math.max(2, Math.round(cfg.chromaRadius * k));
+  const rSharp = Math.max(1, Math.round(1.4 * k));
+  const rClarity = Math.max(3, Math.round(16 * k));
+  const rLocal = Math.max(4, Math.round(12 * k));
+  const rFeather = Math.max(1, Math.round(2 * k));
+  const rMask = Math.max(2, Math.round(6 * k));
+  const rBloom = Math.max(6, Math.round(20 * k));
+  const epsSmooth = cfg.smoothEps * (0.35 + 0.65 * k); // 작은 해상도에서는 분산이 커지므로 완화
+
+  const boxMean = createBoxMean(w, h);
+
+  const Y = new Float32Array(n);
+  const Cb = new Float32Array(n);
+  const Cr = new Float32Array(n);
+
+  // 1) RGB → YCbCr (BT.601 full range)
+  for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    Y[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    Cb[i] = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    Cr[i] = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  }
+
+  // 메모리 절약: 단계별 임시 버퍼를 재사용합니다 (768px 기준 약 21MB)
+  const meanI = new Float32Array(n);
+  const meanII = new Float32Array(n);
+  const scratch = new Float32Array(n);
+  const meanY = new Float32Array(n);
+
+  // 2) YCbCr 피부 영역 마스크 (피부색 범위 + 중앙 가중치, 부드러운 경계)
+  const skin = new Float32Array(n);
+  {
+    const invW = 1 / w;
+    const invH = 1 / h;
+    for (let y = 0; y < h; y += 1) {
+      const cy = (y + 0.5) * invH - 0.46;
+      const cyTerm = (cy * cy) / (2 * 0.4 * 0.4);
+      const rowOff = y * w;
+      for (let x = 0; x < w; x += 1) {
+        const i = rowOff + x;
+        const cb = Cb[i];
+        const cr = Cr[i];
+        const yy = Y[i];
+        // 고전적인 YCbCr 피부 범위(Cb 77~127, Cr 133~173)를 여유 있게 넓힌 소프트 밴드
+        let m =
+          smoothstep(68, 84, cb) *
+          (1 - smoothstep(122, 136, cb)) *
+          smoothstep(128, 142, cr) *
+          (1 - smoothstep(168, 184, cr)) *
+          smoothstep(20, 44, yy) *
+          (1 - smoothstep(236, 252, yy)) *
+          smoothstep(2, 20, cr - cb);
+        if (m > 0) {
+          // 배경/모서리의 우연한 살구색을 줄이기 위한 완만한 중앙 가중치
+          const cx = (x + 0.5) * invW - 0.5;
+          const prior = 0.6 + 0.4 * Math.exp(-((cx * cx) / (2 * 0.36 * 0.36) + cyTerm));
+          m *= prior;
+        }
+        skin[i] = m;
+      }
+    }
+    // 마스크 가장자리를 부드럽게 (배경↔얼굴 경계에서 보정이 튀지 않도록). 박스 필터는 제자리 적용 가능
+    boxMean(skin, rMask, skin);
+  }
+
+  // 3) 이목구비(엣지 + 어두운 디테일) 마스크
+  const feature = new Float32Array(n);
+  {
+    boxMean(Y, rLocal, meanY);
+    for (let y = 0; y < h; y += 1) {
+      const yUp = y > 0 ? y - 1 : 0;
+      const yDn = y < h - 1 ? y + 1 : h - 1;
+      const rowOff = y * w;
+      const rowUp = yUp * w;
+      const rowDn = yDn * w;
+      for (let x = 0; x < w; x += 1) {
+        const xL = x > 0 ? x - 1 : 0;
+        const xR = x < w - 1 ? x + 1 : w - 1;
+        const i = rowOff + x;
+        const gx = Y[rowOff + xR] - Y[rowOff + xL];
+        const gy = Y[rowDn + x] - Y[rowUp + x];
+        const g = Math.sqrt(gx * gx + gy * gy);
+        // 경계가 뚜렷한 이목구비(눈·눈썹·속눈썹·콧대·입술선·윤곽)
+        const edge = smoothstep(10, 48, g);
+        // 주변보다 유독 어두운 디테일(눈동자·속눈썹·눈썹·콧구멍·입술선)
+        const my = meanY[i];
+        const dark = smoothstep(14, 44, my - Y[i]) * smoothstep(14, 46, my);
+        const f = edge > dark ? edge : dark;
+        feature[i] = f > 1 ? 1 : f;
+      }
+    }
+    // 마스크 페더링 (제자리 적용)
+    boxMean(feature, rFeather, feature);
+  }
+
+  // 4) Guided Filter(자기 유도) 엣지 보존 피부 스무딩
+  {
+    for (let i = 0; i < n; i += 1) {
+      const v = Y[i];
+      scratch[i] = v * v;
+    }
+    boxMean(Y, rSmooth, meanI); // meanI
+    boxMean(scratch, rSmooth, meanII); // meanII
+    // a = var / (var + eps), b = mean * (1 - a) → meanI=a, meanII=b
+    for (let i = 0; i < n; i += 1) {
+      const m = meanI[i];
+      let variance = meanII[i] - m * m;
+      if (variance < 0) variance = 0;
+      const a = variance / (variance + epsSmooth);
+      meanI[i] = a;
+      meanII[i] = m * (1 - a);
+    }
+    boxMean(meanI, rSmooth, scratch); // meanA
+    boxMean(meanII, rSmooth, meanY); // meanB (재사용)
+    for (let i = 0; i < n; i += 1) {
+      const smoothed = scratch[i] * Y[i] + meanY[i];
+      const sk = skin[i];
+      if (sk <= 0.001) continue;
+      // 이목구비 엣지는 조금 더 덜 건드림 (Guided Filter가 이미 보존하지만 한 겹 더)
+      const weight = sk * cfg.smoothStrength * (1 - 0.35 * feature[i]);
+      Y[i] += (smoothed - Y[i]) * weight;
+    }
+  }
+
+  // 5) 색차(Cb/Cr) 스무딩 — 붉은기 얼룩/혈색 번짐을 피부 안에서만 정리
+  {
+    boxMean(Cb, rChroma, meanI);
+    boxMean(Cr, rChroma, meanII);
+    for (let i = 0; i < n; i += 1) {
+      const weight = skin[i] * cfg.chromaSmooth;
+      if (weight <= 0.001) continue;
+      Cb[i] += (meanI[i] - Cb[i]) * weight;
+      Cr[i] += (meanII[i] - Cr[i]) * weight;
+    }
+  }
+
+  // 6) 이목구비 미세 또렷함 (Unsharp Mask + Clarity)
+  {
+    boxMean(Y, rSharp, meanI); // blurFine
+    boxMean(Y, rClarity, meanII); // blurMid
+    for (let i = 0; i < n; i += 1) {
+      const f = feature[i];
+      const sk = skin[i];
+      const detail = Y[i] - meanI[i]; // 고주파 미세 디테일
+      let delta = detail * (cfg.sharpenGlobal + (cfg.featureSharpen - cfg.sharpenGlobal) * f);
+      // 평평한 피부(모공/잡티)는 다시 도드라지지 않게 샤프닝 억제
+      delta *= 1 - 0.55 * sk * (1 - f);
+      // 중간 반경 로컬 대비 → 윤곽·입체감 (과도한 헤일로 방지용 클램프)
+      let clarity = Y[i] - meanII[i];
+      if (clarity > 30) clarity = 30;
+      else if (clarity < -30) clarity = -30;
+      delta += clarity * cfg.clarityAmount * (0.35 + 0.65 * f);
+      if (delta > 28) delta = 28;
+      else if (delta < -28) delta = -28;
+      Y[i] += delta;
+    }
+  }
+
+  // 7) 톤/혈색/광택 보정
+  const lut = buildToneLut(cfg.curvePower, cfg.contrast);
+  for (let i = 0; i < n; i += 1) {
+    const sk = skin[i];
+    const rawY = Y[i];
+    const idx = rawY < 0 ? 0 : rawY > 255 ? 255 : rawY | 0;
+    let y2 = lut[idx];
+    const yn = y2 / 255;
+
+    // 피부 리프트: 맑고 화사하게, 어두운 피부(눈 밑 그늘 등)는 결을 살리며 추가로 밝힘
+    if (sk > 0.001) {
+      y2 += cfg.skinLift * sk * (1 - yn);
+      y2 += cfg.shadowLift * sk * (1 - smoothstep(70, 190, y2));
+      // 피부 하이라이트 광택(물광) 또는 번들거림 완화
+      if (cfg.shine > 0) {
+        y2 += cfg.shine * sk * smoothstep(196, 238, y2) * (1 - y2 / 255);
+      }
+      if (cfg.shineDamp > 0) {
+        y2 -= cfg.shineDamp * sk * smoothstep(205, 246, y2);
+      }
+    }
+    if (y2 < 0) y2 = 0;
+    else if (y2 > 255) y2 = 255;
+    Y[i] = y2;
+
+    // 혈색/색온도: 피부에만 프리셋 색조를 얹고, 전역 톤은 아주 약하게
+    let cr2 = Cr[i] + cfg.skinCr * sk + cfg.globalCr;
+    let cb2 = Cb[i] + cfg.skinCb * sk + cfg.globalCb;
+    // 채도: 피부/배경 분리 미세 조정
+    const sat = 1 + cfg.skinSat * sk + cfg.globalSat * (1 - sk);
+    cr2 = 128 + (cr2 - 128) * sat;
+    cb2 = 128 + (cb2 - 128) * sat;
+    Cr[i] = cr2;
+    Cb[i] = cb2;
+  }
+
+  // 8) 하이라이트 블룸(소프트 글로우) — radiant/natural 만
+  let glow: Float32Array | null = null;
+  if (cfg.bloom > 0) {
+    for (let i = 0; i < n; i += 1) {
+      const v = (Y[i] - 178) / 70;
+      meanI[i] = v <= 0 ? 0 : v >= 1 ? 1 : v;
+    }
+    glow = meanII;
+    boxMean(meanI, rBloom, glow);
+  }
+
+  // 9) YCbCr → RGB (+ 전역 틴트 + 블룸 스크린 합성)
+  for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    const yy = Y[i];
+    const cb = Cb[i] - 128;
+    const cr = Cr[i] - 128;
+    let r = yy + 1.402 * cr;
+    let g = yy - 0.344136 * cb - 0.714136 * cr;
+    let b = yy + 1.772 * cb;
+
+    r += cfg.tintR;
+    g += cfg.tintG;
+    b += cfg.tintB;
+
+    if (glow) {
+      const gl = glow[i] * cfg.bloom;
+      if (gl > 0.002) {
+        // 따뜻한 피치빛 소프트 글로우 (screen 합성)
+        r = 255 - (255 - r) * (1 - 0.2 * gl);
+        g = 255 - (255 - g) * (1 - 0.145 * gl);
+        b = 255 - (255 - b) * (1 - 0.145 * gl);
+      }
+    }
+
+    data[p] = r < 0 ? 0 : r > 255 ? 255 : r + 0.5;
+    data[p + 1] = g < 0 ? 0 : g > 255 ? 255 : g + 0.5;
+    data[p + 2] = b < 0 ? 0 : b > 255 ? 255 : b + 0.5;
+    // 알파(data[p+3])는 그대로 유지
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 이미지/canvas 연동                                                   */
+/* ------------------------------------------------------------------ */
+
+export const PREVIEW_MAX_SIDE = 900;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -33,111 +573,103 @@ function roundedRectPath(
   ctx.closePath();
 }
 
-/** 뽀샤시 보정을 입힌 사진을 만들어 둔 캔버스 (cover 크롭 + 톤 보정 + 소프트 글로우) */
+/**
+ * 미리보기용: 원본(압축본) data URL 에 뷰티 엔진을 적용해 data URL 로 돌려줍니다.
+ * - 최대 변을 maxSide(기본 900px) 이하로 제한해 0.3초 이내 처리.
+ * - mode === "original" 이면 원본 data URL을 그대로 반환.
+ * - 픽셀 접근이 막히면(테인트 캔버스 등) 원본을 그대로 반환.
+ */
+export async function renderBeautifiedPreview(
+  dataUrl: string,
+  mode: BeautyMode,
+  options?: { maxSide?: number; quality?: number },
+): Promise<string> {
+  if (mode === "original") return dataUrl;
+  const img = await loadPhotoForCanvas(dataUrl);
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  if (!srcW || !srcH) return dataUrl;
+
+  const maxSide = options?.maxSide ?? PREVIEW_MAX_SIDE;
+  const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+  const w = Math.max(1, Math.round(srcW * scale));
+  const h = Math.max(1, Math.round(srcH * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return dataUrl;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, w, h);
+
+  try {
+    const imageData = ctx.getImageData(0, 0, w, h);
+    applyBeautyPipeline(imageData.data, w, h, mode);
+    ctx.putImageData(imageData, 0, 0);
+  } catch {
+    return dataUrl;
+  }
+  return canvas.toDataURL("image/jpeg", options?.quality ?? 0.9);
+}
+
+/**
+ * 공유 카드용: cover 크롭한 w×h 사진에 뷰티 엔진을 적용한 캔버스.
+ * 보정 모드에서는 2배 슈퍼샘플링 후 최종 크기로 그려 더 매끈하게 보입니다.
+ */
 function buildBeautifiedPhotoCanvas(
   img: HTMLImageElement,
   w: number,
   h: number,
+  mode: BeautyMode,
 ): HTMLCanvasElement | null {
   const sourceW = img.naturalWidth || img.width;
   const sourceH = img.naturalHeight || img.height;
   if (!sourceW || !sourceH) return null;
 
+  const supersample = mode === "original" ? 1 : 2;
+  const cw = Math.max(1, Math.round(w * supersample));
+  const ch = Math.max(1, Math.round(h * supersample));
+
   const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
   // cover 크롭 (얼굴이 위쪽에 오는 셀카가 많아 세로는 살짝 위로 치우침)
-  const scale = Math.max(w / sourceW, h / sourceH);
-  const cropW = w / scale;
-  const cropH = h / scale;
+  const scale = Math.max(cw / sourceW, ch / sourceH);
+  const cropW = cw / scale;
+  const cropH = ch / scale;
   const sx = (sourceW - cropW) / 2;
   const sy = Math.max(0, (sourceH - cropH) * 0.28);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, w, h);
+  ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, cw, ch);
 
-  // 톤 보정: 중간톤 밝기 업 + 약한 콘트라스트 완화 + 피부 톤(따뜻한 핑크) 리프트
-  try {
-    const imageData = ctx.getImageData(0, 0, w, h);
-    const d = imageData.data;
-    const lut = new Uint8ClampedArray(256);
-    for (let i = 0; i < 256; i += 1) {
-      const v = i / 255;
-      const lifted = Math.pow(v, 0.88); // 중간톤 화사하게
-      const softened = 0.5 + (lifted - 0.5) * 0.95; // 과하지 않게 콘트라스트 완화
-      lut[i] = Math.round(Math.max(0, Math.min(1, softened * 0.985 + 0.015)) * 255);
+  if (mode !== "original") {
+    try {
+      const imageData = ctx.getImageData(0, 0, cw, ch);
+      applyBeautyPipeline(imageData.data, cw, ch, mode);
+      ctx.putImageData(imageData, 0, 0);
+    } catch {
+      // 픽셀 접근이 막혀도(테인트 캔버스 등) 크롭된 사진만 적용
     }
-    for (let i = 0; i < d.length; i += 4) {
-      let r = lut[d[i]];
-      let g = lut[d[i + 1]];
-      let b = lut[d[i + 2]];
-
-      // 밝은 영역(피부)일수록 워밍/핑크 톤을 부드럽게 더함
-      const lum = (r + g + b) / 3 / 255;
-      const skinBias = Math.max(0, Math.min(1, (lum - 0.22) / 0.5));
-      r += 7 * skinBias + 2;
-      g += 2.5 * skinBias + 1;
-      b += 5 * skinBias + 2;
-
-      // 채도 아주 살짝 업
-      const l = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = l + (r - l) * 1.05;
-      g = l + (g - l) * 1.05;
-      b = l + (b - l) * 1.05;
-
-      d[i] = Math.max(0, Math.min(255, r));
-      d[i + 1] = Math.max(0, Math.min(255, g));
-      d[i + 2] = Math.max(0, Math.min(255, b));
-    }
-    ctx.putImageData(imageData, 0, 0);
-  } catch {
-    // 픽셀 접근이 막혀도(테인트 캔버스 등) 아래 글로우 효과만 적용
   }
-
-  // 소프트 글로우(블룸): 작게 줄였다가 부드럽게 다시 키운 이미지를 screen 합성
-  const bloom = document.createElement("canvas");
-  bloom.width = Math.max(1, Math.round(w / 9));
-  bloom.height = Math.max(1, Math.round(h / 9));
-  const bctx = bloom.getContext("2d");
-  if (bctx) {
-    bctx.imageSmoothingEnabled = true;
-    bctx.imageSmoothingQuality = "high";
-    bctx.drawImage(canvas, 0, 0, bloom.width, bloom.height);
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = 0.3;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bloom, 0, 0, w, h);
-    ctx.restore();
-  }
-
-  // 은은한 웜 하이라이트
-  ctx.save();
-  ctx.globalCompositeOperation = "screen";
-  const highlight = ctx.createRadialGradient(
-    w * 0.5,
-    h * 0.33,
-    w * 0.04,
-    w * 0.5,
-    h * 0.42,
-    w * 0.78,
-  );
-  highlight.addColorStop(0, "rgba(255, 245, 235, 0.2)");
-  highlight.addColorStop(0.55, "rgba(255, 228, 238, 0.08)");
-  highlight.addColorStop(1, "rgba(255, 228, 238, 0)");
-  ctx.fillStyle = highlight;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-
   return canvas;
 }
 
+const HALO_COLORS: Record<BeautyMode, [string, string]> = {
+  radiant: ["rgba(255, 224, 196, 0.38)", "rgba(196, 181, 253, 0.2)"],
+  natural: ["rgba(255, 236, 214, 0.3)", "rgba(196, 181, 253, 0.18)"],
+  sharp: ["rgba(190, 216, 255, 0.32)", "rgba(167, 139, 250, 0.18)"],
+  original: ["rgba(255, 255, 255, 0.16)", "rgba(196, 181, 253, 0.1)"],
+};
+
 /**
- * 뽀샤시 보정된 인물 사진을 둥근 사각형(radius) 프레임으로 그립니다.
+ * 뷰티 보정된 인물 사진을 둥근 사각형(radius) 프레임으로 그립니다.
  * 뒤에 은은한 글로우와 골드 테두리가 함께 그려집니다.
  */
 export function drawBeautifiedPortrait(
@@ -148,27 +680,31 @@ export function drawBeautifiedPortrait(
   w: number,
   h: number,
   radius: number,
+  mode: BeautyMode = "radiant",
 ): void {
   const cx = x + w / 2;
   const cy = y + h / 2;
 
-  // 1) 뒤 은은한 글로우
+  // 1) 뒤 은은한 글로우 (프리셋별 색온도)
   ctx.save();
   const halo = ctx.createRadialGradient(cx, cy, w * 0.22, cx, cy, w * 0.92);
-  halo.addColorStop(0, "rgba(255, 224, 196, 0.38)");
-  halo.addColorStop(0.55, "rgba(196, 181, 253, 0.2)");
+  const [haloInner, haloOuter] = HALO_COLORS[mode] ?? HALO_COLORS.radiant;
+  halo.addColorStop(0, haloInner);
+  halo.addColorStop(0.55, haloOuter);
   halo.addColorStop(1, "rgba(255, 255, 255, 0)");
   ctx.fillStyle = halo;
   ctx.fillRect(x - w * 0.6, y - h * 0.6, w * 2.2, h * 2.2);
   ctx.restore();
 
-  // 2) 뽀샤시 보정 사진 (둥근 클립)
-  const photo = buildBeautifiedPhotoCanvas(img, w, h);
+  // 2) 뷰티 엔진으로 보정한 사진 (둥근 클립)
+  const photo = buildBeautifiedPhotoCanvas(img, w, h, mode);
   if (photo) {
     ctx.save();
     roundedRectPath(ctx, x, y, w, h, radius);
     ctx.clip();
-    ctx.drawImage(photo, x, y);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(photo, x, y, w, h);
     ctx.restore();
   }
 

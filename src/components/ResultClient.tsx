@@ -9,10 +9,23 @@ import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel, honorificName } from "@/config/site";
+import {
+  BEAUTY_PRESETS,
+  beautyChipLabel,
+  beautyPreset,
+  defaultBeautyModeForGender,
+  renderBeautifiedPreview,
+  type BeautyMode,
+} from "@/lib/beautify";
 import { ELEMENT_HANJA, ELEMENT_ORDER } from "@/lib/elements";
 import { decodeSharePayload, encodeSharePayload, copyText, type SharePayload } from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
-import { loadLastPhoto, loadLastResult } from "@/lib/storage";
+import {
+  loadLastBeautyMode,
+  loadLastPhoto,
+  loadLastResult,
+  saveLastBeautyMode,
+} from "@/lib/storage";
 import { normalizeTimeline } from "@/lib/timeline";
 import type { AnalysisResult, FortuneKey } from "@/lib/types";
 
@@ -178,6 +191,48 @@ function SharedView({ payload }: { payload: SharePayload }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 결과 화면 사진 스트립 썸네일 (선택한 프리셋으로 작게 보정)            */
+/* ------------------------------------------------------------------ */
+
+function BeautyThumb({ photo, mode }: { photo: string; mode: BeautyMode }) {
+  const [src, setSrc] = useState(photo);
+  const cacheRef = useRef<{ photo: string; outputs: Partial<Record<BeautyMode, string>> }>({
+    photo: "",
+    outputs: {},
+  });
+
+  useEffect(() => {
+    if (cacheRef.current.photo !== photo) cacheRef.current = { photo, outputs: {} };
+    if (mode === "original") {
+      setSrc(photo);
+      return;
+    }
+    const cached = cacheRef.current.outputs[mode];
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    let cancelled = false;
+    renderBeautifiedPreview(photo, mode, { maxSide: 224 })
+      .then((out) => {
+        if (cacheRef.current.photo === photo) cacheRef.current.outputs[mode] = out;
+        if (!cancelled) setSrc(out);
+      })
+      .catch(() => {
+        if (!cancelled) setSrc(photo);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [photo, mode]);
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={`${beautyPreset(mode).name} 보정 셀카`} className="h-full w-full object-cover" />
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* 전체 리포트                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -195,11 +250,23 @@ function ReportView({
 
   // 결과 화면 미리보기·공유 카드·사주 보완 재분석에 쓸 사진 (현재 탭에만 보관된 압축본)
   const [photo, setPhoto] = useState<string | null>(null);
+  const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
   const [sajuOpen, setSajuOpen] = useState(false);
 
   useEffect(() => {
     setPhoto(loadLastPhoto());
   }, []);
+
+  // 입력 폼에서 고른 프리셋(없으면 성별 기본값)을 그대로 이어받음
+  useEffect(() => {
+    const saved = loadLastBeautyMode();
+    setBeautyMode(saved ?? defaultBeautyModeForGender(result.profile.gender));
+  }, [result.profile.gender]);
+
+  function handleBeautyModeChange(mode: BeautyMode) {
+    setBeautyMode(mode);
+    saveLastBeautyMode(mode);
+  }
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -240,7 +307,7 @@ function ReportView({
     if (cardBusy) return;
     setCardBusy(true);
     try {
-      const outcome = await saveOrShareCard(result, photo);
+      const outcome = await saveOrShareCard(result, photo, beautyMode);
       if (outcome === "shared") showToast("공유 시트를 열었어요");
       else if (outcome === "downloaded") showToast("결과 카드 이미지를 저장했어요");
       else if (outcome === "failed") showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
@@ -361,21 +428,52 @@ function ReportView({
         />
         <div className="relative">
           {photo ? (
-            <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-2.5">
-              <div className="beauty-frame beauty-glow relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-gold/45">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo}
-                  alt="뽀샤시 보정된 셀카"
-                  className="beauty-photo h-full w-full object-cover"
-                />
+            <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.05] p-2.5">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-gold/45 ${
+                    beautyMode === "original"
+                      ? ""
+                      : `beauty-frame beauty-frame-${beautyMode} ${
+                          beautyMode === "sharp" ? "beauty-glow-sharp" : "beauty-glow"
+                        }`
+                  }`}
+                >
+                  <BeautyThumb photo={photo} mode={beautyMode} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11.5px] font-extrabold text-gold-soft">
+                    {beautyChipLabel(beautyMode)} {beautyPreset(beautyMode).name} 필터 적용
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] leading-snug text-white/50">
+                    화면과 결과 카드에서만 보정했어요. AI 분석에는 보정 전 원본(압축본)이 쓰이고,
+                    사진은 서버에 저장되지 않아요.
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-[11.5px] font-extrabold text-gold-soft">✨ 뽀샤시 필터 적용</p>
-                <p className="mt-0.5 text-[10.5px] leading-snug text-white/50">
-                  화면과 결과 카드에서만 화사하게 보정했어요. AI 분석에는 보정 전 원본(압축본)이
-                  쓰이고, 사진은 서버에 저장되지 않아요.
-                </p>
+              <div
+                className="mt-2 grid grid-cols-4 gap-1.5"
+                role="group"
+                aria-label="결과 사진 뷰티 프리셋 선택"
+              >
+                {BEAUTY_PRESETS.map((preset) => {
+                  const active = beautyMode === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleBeautyModeChange(preset.id)}
+                      className={`rounded-xl border px-1 py-1.5 text-[11px] font-extrabold transition active:scale-[0.97] ${
+                        active
+                          ? "border-gold/70 bg-gold/20 text-gold-soft"
+                          : "border-white/12 bg-white/5 text-white/60"
+                      }`}
+                    >
+                      {preset.chip}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : null}
@@ -734,7 +832,8 @@ function ReportView({
           </Link>
           <p className="pt-1 text-center text-[10.5px] leading-relaxed text-white/40">
             링크에는 한 줄 관상·점수·동물상·기운 요약만 담기며, 사진과 생년월일은 포함되지
-            않아요. 결과 카드는 뽀샤시 보정된 사진이 함께 들어가요.
+            않아요. 결과 카드는 선택한 뷰티 필터({beautyChipLabel(beautyMode)})가 적용된 사진이 함께
+            들어가요.
           </p>
         </div>
       </section>
