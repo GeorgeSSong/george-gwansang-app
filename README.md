@@ -107,7 +107,7 @@ npm run start                # 프로덕션 서버
 | `NEXT_PUBLIC_PREOPEN_FREE_3M` | 선택 | 기본 `true` — 🌟 프리오픈 감사 이벤트: 결제 오픈 전까지 3개월(990원) 운세 전원 무료 공개. `false`로 바꾸면 3개월 구간이 다시 유료 잠금으로 돌아갑니다 |
 | `NEXT_PUBLIC_PORTONE_STORE_ID` | 결제 필수 | 포트원 대표상점 Store ID (`store-1738f4b9-81ac-4d3e-a461-40d472dbd30f`) |
 | `NEXT_PUBLIC_PORTONE_CHANNEL_KEY_KAKAOPAY` | 결제 필수 | 포트원 카카오페이 채널키 (현재 테스트 채널 `channel-key-f60b6556-c723-4cdc-adb0-d45eebf1361e`) |
-| `NEXT_PUBLIC_PORTONE_CHANNEL_KEY_TOSSPAY` | 결제 필수 | 포트원 토스페이 채널키 (현재 테스트 채널 `channel-key-bd40c9fd-1b36-4b7f-b743-02dff88b9cac`) |
+| `NEXT_PUBLIC_PORTONE_CHANNEL_KEY_TOSSPAY` | 결제 필수 | 포트원 토스페이 채널키 (테스트 V2 채널 `관상랩_토스페이_테스트_V2` `channel-key-12d0aebb-bb14-4cd8-89bc-af24320cab84`) |
 | `NEXT_PUBLIC_PORTONE_TEST_MODE` | 선택 | 기본 `true` — 결제 모달에 테스트 결제 안내 표시. 실연동 채널로 바꿀 때 `false` |
 
 > 브랜드명·문구·프리미엄 카피는 `src/config/site.ts` 에 모여 있어 코드 수정 없이 바꿀 수 있습니다.
