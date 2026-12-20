@@ -1,3 +1,4 @@
+import { normalizeTimeline } from "./timeline";
 import type {
   AnalysisResult,
   FaceFeature,
@@ -57,7 +58,7 @@ function asStringArray(v: unknown, fallback: string[], maxItems = 5): string[] {
  */
 export function normalizeAiAnalysis(
   raw: unknown,
-  base: Omit<AnalysisResult, "title" | "summary" | "score" | "animal" | "energy" | "keywords" | "features" | "threeZones" | "fortunes" | "sajuInsight" | "luckyTip">,
+  base: Omit<AnalysisResult, "title" | "summary" | "score" | "animal" | "energy" | "keywords" | "features" | "threeZones" | "fortunes" | "timeline" | "sajuInsight" | "luckyTip">,
 ): AnalysisResult {
   const obj = isRecord(raw) ? raw : {};
 
@@ -121,17 +122,26 @@ export function normalizeAiAnalysis(
     reason: asString(rawAnimal.reason, "이목구비의 인상이 또렷한 편이에요.", 200),
   };
 
+  const energy = asString(obj.energy, "맑은 별빛의 기운", 30);
+
+  // 앞으로의 운세 타임라인 — 항상 1개월·6개월·1년·3년·5년 5개 구간을 보장
+  const timeline = normalizeTimeline(obj.timeline, {
+    score: fortunes.overall.score,
+    energy,
+  });
+
   return {
     ...base,
     title: asString(obj.title, "빛나는 기운이 흐르는 인상", 40),
     summary: asString(obj.summary, "관상과 사주에서 읽히는 기운을 정리해 드렸어요.", 500),
     score: asScore(obj.score, 82),
     animal,
-    energy: asString(obj.energy, "맑은 별빛의 기운", 30),
+    energy,
     keywords: asStringArray(obj.keywords, ["직관", "품격", "안정", "성장"], 5),
     features,
     threeZones,
     fortunes,
+    timeline,
     sajuInsight: asString(
       obj.sajuInsight,
       "사주와 관상의 흐름을 함께 보면, 타고난 성향을 살리면서 서두르지 않을 때 좋은 기운이 열립니다.",

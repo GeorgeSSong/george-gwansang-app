@@ -24,14 +24,14 @@ export const SITE_CONFIG = {
   },
   premium: {
     name: "프리미엄 정밀 관상·대운 전체 리포트",
-    priceLabel: "출시 준비 중",
+    priceLabel: "예정가 3,900원",
     /** 출시 알림 신청 외부 폼(구글폼 등) URL. 비어 있으면 카카오톡 채널/이메일로 안내 */
     alertFormUrl: process.env.NEXT_PUBLIC_PREMIUM_ALERT_URL ?? "",
     highlights: [
-      { title: "평생 대운 흐름", desc: "10년 단위 대운과 시기별 전환점" },
+      { title: "3년 · 5년 대운 전환점", desc: "중장기 인생의 큰 흐름과 전환 시기" },
       { title: "관상 40포인트 정밀 해부", desc: "이마·눈썹·눈·코·입·귀·턱선까지 세밀하게" },
       { title: "사주 십신·격국 심층 풀이", desc: "일간·오행·십신 구조를 관상과 교차 분석" },
-      { title: "재물·연애 캘린더", desc: "올해와 내년 월별 흐름과 행운 행동 가이드" },
+      { title: "재물·연애 캘린더", desc: "앞으로 3~5년 시기별 흐름과 행운 행동 가이드" },
     ],
   },
   legal: {

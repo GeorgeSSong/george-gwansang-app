@@ -1,10 +1,12 @@
 import { SITE_CONFIG } from "@/config/site";
+import { TIMELINE_SPEC } from "./timeline";
 import type {
   AnalysisResult,
   FocusId,
   FortuneItem,
   Gender,
   SajuSummary,
+  TimelineItem,
 } from "./types";
 
 /**
@@ -29,6 +31,8 @@ interface Archetype {
   fortunes: Record<"wealth" | "love" | "career" | "yearly" | "overall", Omit<FortuneItem, "score">>;
   sajuInsightLead: string;
   luckyTip: string;
+  /** 앞으로의 운세 타임라인 맛보기 — [1개월, 6개월, 1년, 3년, 5년] */
+  timeline: Array<{ keyword: string; advice: string }>;
 }
 
 const ARCHETYPES: Archetype[] = [
@@ -101,6 +105,28 @@ const ARCHETYPES: Archetype[] = [
     sajuInsightLead:
       "관상의 맑은 물 기운과 사주의 균형 잡힌 기운이 만나 '차분한 통찰형'으로 풀이됩니다.",
     luckyTip: "아침에 물 한 잔을 천천히 마시며 그날의 가장 중요한 일 하나만 정해보세요.",
+    timeline: [
+      {
+        keyword: "정리의 달",
+        advice: "미뤄둔 일 하나를 정리하고 하루 10분의 조용한 기록 습관을 들이면, 흔들리던 마음의 중심이 또렷해집니다.",
+      },
+      {
+        keyword: "작은 결실",
+        advice: "그동안 쌓아온 노력이 작은 결실로 보이기 시작해요. 서두르지 않고 지켜온 신뢰가 첫 번째 기회로 돌아옵니다.",
+      },
+      {
+        keyword: "넓어지는 물결",
+        advice: "머뭇거렸던 선택을 실행으로 옮기기 좋은 해예요. 배움과 정리에 투자한 시간이 든든한 밑천이 됩니다.",
+      },
+      {
+        keyword: "깊어지는 지혜",
+        advice: "직업이나 삶의 방향이 한 단계 깊어지는 전환점이 찾아와요. 그동안 쌓은 전문성이 사람들에게 인정받기 시작합니다.",
+      },
+      {
+        keyword: "호수의 완성",
+        advice: "5년 뒤의 모습은 지금보다 훨씬 넓고 안정된 자리에 서 있어요. 조용히 쌓아온 힘이 가장 큰 자산이 되는 시기입니다.",
+      },
+    ],
   },
   {
     key: "sun",
@@ -171,6 +197,28 @@ const ARCHETYPES: Archetype[] = [
     sajuInsightLead:
       "관상의 따뜻한 불 기운이 사주의 기운과 어우러져 '사람을 살리는 온기형'으로 풀이됩니다.",
     luckyTip: "감사한 사람에게 오늘 짧은 안부 메시지 한 통을 보내보세요.",
+    timeline: [
+      {
+        keyword: "온기의 달",
+        advice: "가까운 사람에게 먼저 안부를 전하고, 감사한 일 세 가지를 적는 습관이 한 달의 기분 좋은 흐름을 만들어요.",
+      },
+      {
+        keyword: "인연의 싹",
+        advice: "오래된 인연에서 반가운 연락이 오는 시기예요. 베푼 호의가 예상치 못한 곳에서 도움으로 돌아옵니다.",
+      },
+      {
+        keyword: "햇살이 퍼지는 해",
+        advice: "사람을 통해 새로운 기회가 열리는 해예요. 모임이나 소개 자리에 기분 좋게 나가 보면 뜻밖의 좋은 인연을 만납니다.",
+      },
+      {
+        keyword: "풍요의 정원",
+        advice: "가정과 일 모두에 안정이 자리 잡아요. 주변을 챙긴 만큼 따뜻한 결실이 따라오는 시기입니다.",
+      },
+      {
+        keyword: "큰 나무 그늘",
+        advice: "5년 뒤에는 많은 사람이 당신에게 기대어 쉬는 든든한 존재가 되어 있어요. 오늘의 온기가 그 미래를 만듭니다.",
+      },
+    ],
   },
   {
     key: "fox",
@@ -241,6 +289,28 @@ const ARCHETYPES: Archetype[] = [
     sajuInsightLead:
       "관상의 예리한 금 기운이 사주의 기운과 만나 '또렷한 실행형'으로 풀이됩니다.",
     luckyTip: "머릿속 생각을 종이에 적고, 당장 시작할 수 있는 것 하나에 표시해보세요.",
+    timeline: [
+      {
+        keyword: "집중의 달",
+        advice: "벌여둔 일 중 하나만 골라 마무리하고, 머릿속 생각을 매일 세 줄로 정리하면 기회를 잡는 감각이 더 날카로워져요.",
+      },
+      {
+        keyword: "감각의 결실",
+        advice: "상황을 읽는 빠른 판단이 빛을 발해요. 모든 제안을 받기보다 내 것은 하나만 골라 집중할 때 성과가 커집니다.",
+      },
+      {
+        keyword: "기회의 갈림길",
+        advice: "여러 선택지가 오가는 한 해예요. 핵심에 집중하고 말을 아끼는 순간에 운이 따라옵니다.",
+      },
+      {
+        keyword: "실력의 궤도",
+        advice: "아이디어가 실질적인 성과와 수익으로 이어지는 궤도에 올라요. 믿을 수 있는 파트너와의 협업이 힘이 됩니다.",
+      },
+      {
+        keyword: "빛나는 자리",
+        advice: "5년 뒤에는 세련된 판단력과 실행력으로 분야 안에서 자리를 인정받아요. 그 센스를 주변과 나눌수록 그릇이 커집니다.",
+      },
+    ],
   },
   {
     key: "bear",
@@ -311,6 +381,28 @@ const ARCHETYPES: Archetype[] = [
     sajuInsightLead:
       "관상의 묵직한 토 기운이 사주의 기운과 어우러져 '기둥 같은 안정형'으로 풀이됩니다.",
     luckyTip: "오늘은 미뤄둔 정리 하나를 끝내보세요. 내 공간이 정돈되면 운도 함께 정돈됩니다.",
+    timeline: [
+      {
+        keyword: "기초의 달",
+        advice: "미뤄둔 정리 하나를 끝내고 매일 같은 시간에 일어나기처럼 작은 루틴을 지키면, 마음과 공간이 단단해집니다.",
+      },
+      {
+        keyword: "뿌리 내리는 시간",
+        advice: "뿌리를 다지는 6개월이에요. 지금 하는 일을 멈추지 않고 이어가면 몸과 마음의 체력이 든든히 받쳐줍니다.",
+      },
+      {
+        keyword: "내실의 해",
+        advice: "화려함보다 내실이 빛나는 해예요. 실물 자산이나 자격처럼 시간이 지날수록 커지는 것에 에너지를 쏟으면 좋습니다.",
+      },
+      {
+        keyword: "기둥이 되는 3년",
+        advice: "맡은 일의 무게와 신뢰가 함께 커지는 시기예요. 조직이나 가족의 기둥 역할이 자연스럽게 따라옵니다.",
+      },
+      {
+        keyword: "단단한 결실",
+        advice: "5년 뒤에는 오래 쌓아온 신뢰가 든든한 자산이 되어 있어요. 서두르지 않은 것이 가장 큰 재산이 됩니다.",
+      },
+    ],
   },
   {
     key: "deer",
@@ -381,6 +473,28 @@ const ARCHETYPES: Archetype[] = [
     sajuInsightLead:
       "관상의 싱그러운 나무 기운이 사주의 기운과 어우러져 '감성 성장형'으로 풀이됩니다.",
     luckyTip: "오늘 좋았던 순간 하나를 사진이나 짧은 글로 남겨보세요. 행운은 기록을 좋아해요.",
+    timeline: [
+      {
+        keyword: "싹트는 달",
+        advice: "좋았던 순간을 짧게라도 기록하고, 관심 있는 분야의 작은 결과물 하나를 만들어 보면 한 달의 운이 부드러워져요.",
+      },
+      {
+        keyword: "꽃피는 준비",
+        advice: "준비해 온 것들이 모습을 드러내기 시작해요. 감각을 살린 시도가 주변의 좋은 반응으로 이어집니다.",
+      },
+      {
+        keyword: "성장의 해",
+        advice: "새로운 사람과 배움에 마음을 열면 예상치 못한 행운이 찾아와요. 작은 결과물을 꾸준히 세상에 내보이세요.",
+      },
+      {
+        keyword: "우아한 도약",
+        advice: "감수성이 곧 실력이 되는 분야에서 자리를 잡는 시기예요. 꾸준한 기록과 시도가 가장 큰 무기가 됩니다.",
+      },
+      {
+        keyword: "감성의 결실",
+        advice: "5년 뒤에는 자신의 감각으로 빚어낸 결과물이 단단한 결실로 남아 있어요. 맑은 기운이 주변까지 환하게 비춥니다.",
+      },
+    ],
   },
 ];
 
@@ -422,6 +536,111 @@ export interface DemoBuildInput {
   birthDate: string;
   calendarType: "solar" | "lunar";
   birthTimeKnown: boolean;
+}
+
+const TIMELINE_HEADLINES: Array<(keyword: string) => string> = [
+  (k) => `${k}, 중심을 세우는 한 달`,
+  (k) => `${k}, 흐름이 보이기 시작하는 6개월`,
+  (k) => `${k}, 방향이 열리는 한 해`,
+  (k) => `${k}, 인생의 전환점이 보이는 3년`,
+  (k) => `${k}, 큰 그림이 완성되는 5년`,
+];
+
+const TIMELINE_FLOW_OFFSETS: number[][] = [
+  [-5, -1, 2, 4],
+  [-4, -1, 2, 5],
+  [-3, 0, 3, 5],
+  [-2, 1, 4, 6],
+  [-1, 2, 5, 8],
+];
+
+function buildDemoTimelineDetail(
+  index: number,
+  archetype: Archetype,
+  fortunes: AnalysisResult["fortunes"],
+  saju: SajuSummary,
+  focus: FocusId,
+): string[] {
+  switch (index) {
+    case 0:
+      return [
+        archetype.luckyTip,
+        FOCUS_ADVICE_SUFFIX[focus],
+        `${archetype.keywords[0]}·${archetype.keywords[1]} 기운을 살려 이번 주에 꼭 해볼 작은 실천 하나를 정해보세요.`,
+      ];
+    case 1:
+      return [
+        `${fortunes.career.headline} — ${archetype.keywords[2]} 강점이 서서히 드러나는 6개월이에요.`,
+        `${fortunes.wealth.headline}: 작게 시작한 일이 꾸준함을 만나 작은 결실로 이어져요.`,
+        "주변과의 신뢰가 가장 큰 자산이 됩니다. 중요한 약속은 메모해 두고 꼭 지켜보세요.",
+      ];
+    case 2:
+      return [
+        `${saju.thisYear.label}의 흐름 속에서 ${fortunes.yearly.headline} — 그 기운이 한 해 동안 현실로 다가와요.`,
+        `${fortunes.career.headline}: 일과 사업에서 ${archetype.keywords[0]} 강점이 인정받는 해예요.`,
+        `${fortunes.love.headline}: 중요한 인연은 하반기로 갈수록 더 깊어질 수 있어요.`,
+      ];
+    case 3:
+      return [
+        "3년 안에 한 번은 일과 삶의 방향이 크게 바뀌는 대운 전환점이 찾아와요.",
+        `${archetype.keywords[0]}과 ${archetype.keywords[1]}을 무기로 그 전환점을 준비하면 도약의 발판이 됩니다.`,
+        `${fortunes.wealth.headline} 기운이 쌓여 중·장기 재물의 그릇이 넓어지는 시기예요.`,
+      ];
+    default:
+      return [
+        `5년 뒤 당신은 지금보다 한 단계 넓은 무대에서 ${archetype.energy}이 빚어낸 결실을 누리고 있어요.`,
+        "가족·관계·일의 균형이 자리 잡으며 주변에서 신뢰받는 존재가 됩니다.",
+        "지금의 선택이 5년 뒤의 삶을 만듭니다. 큰 그림을 천천히 그려보세요.",
+      ];
+  }
+}
+
+function buildDemoTimeline(params: {
+  archetype: Archetype;
+  saju: SajuSummary;
+  fortunes: AnalysisResult["fortunes"];
+  score: number;
+  focus: FocusId;
+  rng: () => number;
+}): TimelineItem[] {
+  const { archetype, saju, fortunes, score, focus, rng } = params;
+  const scoreShift = [0, -1, 0, 1, 2];
+  const energy = archetype.energy;
+  const teasers = [
+    `${energy}을 살려 이번 달에 무엇을 해야 하는지 구체적으로 안내해요.`,
+    `${energy}이 6개월 동안 어떤 계기로 이어지는지 미리 보여드려요.`,
+    "1년 뒤 당신의 자리와 관계, 재물의 흐름이 어디로 향하는지 담았어요.",
+    "3년 뒤의 대운 전환점과 일·관계의 큰 변화를 짚어드려요.",
+    "5년 뒤의 삶의 그릇과 가장 빛나는 자리를 미리 내다봐요.",
+  ];
+
+  return TIMELINE_SPEC.map((spec, index) => {
+    const flavor = archetype.timeline[index] ?? {
+      keyword: spec.fallbackKeyword,
+      advice: spec.fallbackAdvice,
+    };
+    const periodScore = clampScore(
+      score + scoreShift[index] + Math.floor((rng() - 0.5) * 8),
+      60,
+      98,
+    );
+    const flow = (TIMELINE_FLOW_OFFSETS[index] ?? TIMELINE_FLOW_OFFSETS[0]).map((offset) =>
+      clampScore(periodScore + offset + Math.floor((rng() - 0.5) * 4), 55, 98),
+    );
+    return {
+      key: spec.key,
+      label: spec.label,
+      range: spec.range,
+      tier: spec.tier,
+      score: periodScore,
+      keyword: flavor.keyword,
+      headline: TIMELINE_HEADLINES[index](flavor.keyword),
+      teaser: teasers[index],
+      advice: flavor.advice,
+      detail: buildDemoTimelineDetail(index, archetype, fortunes, saju, focus),
+      flow,
+    };
+  });
 }
 
 export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): AnalysisResult {
@@ -470,6 +689,15 @@ export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): Ana
     comment: archetype.threeZones.comment,
   };
 
+  const timeline = buildDemoTimeline({
+    archetype,
+    saju,
+    fortunes: { ...fortunes, yearly },
+    score,
+    focus: input.focus,
+    rng,
+  });
+
   return {
     title: archetype.title,
     summary: `${input.name}님, ${archetype.summary}`,
@@ -491,6 +719,7 @@ export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): Ana
       ...fortunes,
       yearly,
     },
+    timeline,
     sajuInsight,
     luckyTip: pick([
       archetype.luckyTip,

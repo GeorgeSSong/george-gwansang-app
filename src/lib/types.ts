@@ -3,6 +3,8 @@ export type CalendarType = "solar" | "lunar";
 export type FocusId = "wealth" | "love" | "career" | "overall";
 export type FeaturePart = "eyes" | "noseMouth" | "jawBalance";
 export type FortuneKey = "wealth" | "love" | "career" | "yearly" | "overall";
+export type TimelineKey = "month1" | "month6" | "year1" | "year3" | "year5";
+export type TimelineTier = "free" | "basic" | "premium";
 
 export interface AnalyzeRequest {
   image: string; // data:image/jpeg;base64,...
@@ -51,6 +53,30 @@ export interface FortuneItem {
   advice: string;
 }
 
+export interface TimelineItem {
+  key: TimelineKey;
+  /** "1개월" · "6개월" · "1년" · "3년" · "5년" */
+  label: string;
+  /** "지금부터 1개월" 처럼 기간을 풀어 쓴 문구 */
+  range: string;
+  /** 무료 공개 / 베이직(6개월·1년) / 프리미엄(3년·5년) */
+  tier: TimelineTier;
+  /** 0~100 운세 지수 */
+  score: number;
+  /** 한 줄 키워드 (예: "정리의 달") */
+  keyword: string;
+  /** 한 줄 요약 제목 */
+  headline: string;
+  /** 잠금 카드에서도 살짝 보여주는 티저 문장 */
+  teaser: string;
+  /** 핵심 조언 — 1개월은 무료 공개, 유료 구간은 잠금 상세 */
+  advice: string;
+  /** 세부 포인트·행동 팁 — 1개월은 3개 공개, 유료 구간은 잠금 상세 */
+  detail: string[];
+  /** 구간을 4등분한 흐름 점수(0~100). 1개월은 1~4주차 흐름 */
+  flow: number[];
+}
+
 export interface AnalysisResult {
   title: string;
   summary: string;
@@ -66,6 +92,8 @@ export interface AnalysisResult {
     comment: string;
   };
   fortunes: Record<FortuneKey, FortuneItem>;
+  /** 앞으로의 운세 타임라인 — 항상 1개월·6개월·1년·3년·5년 5개 구간 */
+  timeline: TimelineItem[];
   sajuInsight: string;
   luckyTip: string;
   meta: {

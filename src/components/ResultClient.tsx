@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FortuneTimeline } from "@/components/result/FortuneTimeline";
 import { PremiumLockCard } from "@/components/result/PremiumLockCard";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -11,6 +12,7 @@ import { ELEMENT_HANJA, ELEMENT_ORDER } from "@/lib/elements";
 import { decodeSharePayload, encodeSharePayload, copyText, type SharePayload } from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
 import { loadLastResult } from "@/lib/storage";
+import { normalizeTimeline } from "@/lib/timeline";
 import type { AnalysisResult, FortuneKey } from "@/lib/types";
 
 type ViewState =
@@ -200,6 +202,16 @@ function ReportView({ result }: { result: AnalysisResult }) {
   const elementMax = useMemo(
     () => Math.max(1, ...ELEMENT_ORDER.map((k) => result.saju.elements[k])),
     [result.saju.elements],
+  );
+
+  // 이전 세션에 저장된 결과나 일부 필드가 비어 있어도 5개 구간 타임라인을 항상 보장
+  const timeline = useMemo(
+    () =>
+      normalizeTimeline(result.timeline, {
+        score: result.fortunes?.overall?.score ?? result.score,
+        energy: result.energy,
+      }),
+    [result],
   );
 
   async function handleSaveCard() {
@@ -541,7 +553,10 @@ function ReportView({ result }: { result: AnalysisResult }) {
         </article>
       </section>
 
-      {/* 프리미엄 잠금 카드 */}
+      {/* 앞으로의 운세 타임라인 (1개월 무료 · 6개월/1년 베이직 · 3년/5년 프리미엄) */}
+      <FortuneTimeline items={timeline} />
+
+      {/* 유료 리포트 안내 카드 */}
       <div className="mt-8">
         <PremiumLockCard />
       </div>
