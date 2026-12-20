@@ -41,6 +41,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [beautify, setBeautify] = useState(true);
+  const [shutterRing, setShutterRing] = useState(false);
 
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("unspecified");
@@ -79,7 +80,24 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     if (!file) return;
     setPhotoError(null);
     setPhotoBusy(true);
+    // 셔터 직후: 흰 화면 플래시 대신 다크 배경 위에 골드 링을 0.18초만 짧게 펄스
+    setShutterRing(true);
+    window.setTimeout(() => setShutterRing(false), 220);
     try {
+      // 다크 처리 오버레이가 먼저 한 프레임 그려진 뒤에 이미지 디코딩·압축을 시작
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => requestAnimationFrame(done));
+        }
+        window.setTimeout(done, 120);
+      });
       const prepared = await prepareFaceImage(file);
       setPhoto(prepared);
     } catch (error) {
@@ -249,7 +267,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           {photo ? (
             <div className="mt-3">
               <div
-                className={`relative overflow-hidden rounded-2xl border border-white/12 bg-black/30 ${
+                className={`relative overflow-hidden rounded-2xl border border-white/12 bg-night-950 ${
                   beautify ? "beauty-glow" : ""
                 }`}
               >
@@ -609,9 +627,41 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       <SiteFooter />
 
+      {/* 사진 준비(카메라 촬영 직후 디코딩·압축) 중에는 화면 전체를 다크 배경으로 유지 */}
+      {photoBusy ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(90% 55% at 50% 38%, rgba(139,92,246,0.16), transparent 70%), linear-gradient(180deg, #07040f 0%, #120b26 55%, #07040f 100%)",
+            }}
+            aria-hidden="true"
+          />
+          <div className="glass-strong relative w-full max-w-xs p-6 text-center">
+            <div className="relative mx-auto h-16 w-16" aria-hidden="true">
+              <div className="absolute inset-0 rounded-full border-2 border-gold/25" />
+              <div className="absolute inset-0 animate-spin-slow rounded-full border-2 border-transparent border-t-gold" />
+              {shutterRing ? (
+                <div className="animate-shutter-ring absolute -inset-1 rounded-full border-2 border-gold-soft/80" />
+              ) : null}
+            </div>
+            <p className="mt-4 text-[14px] font-extrabold text-white">사진을 정리하고 있어요…</p>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/55">
+              화면은 잠시 어둡게 유지돼요. 위치·촬영 정보를 지우고 용량을 줄이는 중이에요.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       {submitting ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-night-950/85 px-6 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-night-950/95 px-6 backdrop-blur-md"
           role="status"
           aria-live="polite"
         >

@@ -43,8 +43,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ko">
-      <body className="min-h-dvh bg-night-950 font-sans text-white antialiased">
+    <html lang="ko" className="bg-night-950" style={{ backgroundColor: "#07040f" }}>
+      <body
+        className="min-h-dvh bg-night-950 font-sans text-white antialiased"
+        style={{ backgroundColor: "#07040f" }}
+      >
         <div className="site-bg" aria-hidden="true" />
         {children}
       </body>
