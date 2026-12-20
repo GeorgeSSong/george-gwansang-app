@@ -125,7 +125,7 @@ export default function HomePage() {
             별빛처럼 읽어드려요
           </h1>
           <p className="mx-auto mt-3 max-w-[300px] text-[13.5px] leading-relaxed text-white/70">
-            {SITE_CONFIG.brand.name}는 AI가 얼굴 사진으로 관상을 읽고, 생년월일 사주와
+            {SITE_CONFIG.brand.name}은 AI가 얼굴 사진으로 관상을 읽고, 생년월일 사주와
             결합해 나만의 운세를 풀어주는 무료 체험 서비스예요.
           </p>
         </div>

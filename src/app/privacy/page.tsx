@@ -71,7 +71,7 @@ export default function PrivacyPage() {
           처리 안내
         </h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
-          {SITE_CONFIG.brand.name}는 얼굴 사진을 최소한으로만 다루고, 저장하지 않습니다.
+          {SITE_CONFIG.brand.name}은 얼굴 사진을 최소한으로만 다루고, 저장하지 않습니다.
         </p>
       </div>
 
