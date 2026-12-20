@@ -5,8 +5,8 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
 
 export const metadata: Metadata = {
-  title: "사진·개인정보 처리 안내",
-  description: "관상·사주 무료 체험 서비스에서 얼굴 사진과 개인정보를 어떻게 다루는지 안내합니다.",
+  title: "개인정보처리방침",
+  description: "관상랩 서비스의 개인정보·얼굴 사진 처리 방침을 안내합니다.",
 };
 
 const SECTIONS = [
@@ -33,6 +33,7 @@ const SECTIONS = [
     title: "3. 누구와 공유되나요?",
     body: [
       "입력하신 정보는 관상·사주 분석을 위한 AI 처리(OpenAI API) 외의 제3자에게 제공되지 않습니다. 구매·결제·광고 목적의 정보 판매도 하지 않습니다.",
+      "유료 리포트 결제 시 결제 처리를 위해 전자결제대행사(포트원, PG사)에 결제 정보가 전달됩니다. 회사는 결제 승인·취소·환불 대응을 위해 결제 식별번호, 결제 수단, 결제 금액, 결제 일시만 처리하며 카드번호 등 결제 수단 상세 정보는 저장하지 않습니다.",
     ],
   },
   {
@@ -42,12 +43,11 @@ const SECTIONS = [
   {
     title: "5. 문의처",
     body: [
-      SITE_CONFIG.contact.email
-        ? `이메일: ${SITE_CONFIG.contact.email} (${SITE_CONFIG.contact.hours})`
-        : `고객센터 이메일을 준비 중입니다. (${SITE_CONFIG.contact.hours})`,
+      `고객센터: ${SITE_CONFIG.business.phone} (${SITE_CONFIG.business.customerServiceHours}) · 이메일: ${SITE_CONFIG.contact.email}`,
       SITE_CONFIG.contact.kakaoChannelUrl
         ? `카카오톡 채널: ${SITE_CONFIG.contact.kakaoChannelLabel}`
         : "카카오톡 채널은 준비 중입니다.",
+      `상호: ${SITE_CONFIG.business.tradeName} · 대표자: ${SITE_CONFIG.business.representative} · 사업자등록번호: ${SITE_CONFIG.business.businessRegistrationNumber} · 주소: ${SITE_CONFIG.business.address}`,
     ],
   },
 ];
@@ -69,12 +69,21 @@ export default function PrivacyPage() {
       <div className="mt-6 fade-up">
         <span className="label-eyebrow">PRIVACY</span>
         <h1 className="section-title mt-2 text-[25px] leading-snug">
-          사진·개인정보
+          개인정보
           <br />
-          처리 안내
+          처리방침
         </h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
           {SITE_CONFIG.brand.name}은 얼굴 사진을 최소한으로만 다루고, 저장하지 않습니다.
+        </p>
+        <p className="mt-1 text-[11.5px] text-white/45">
+          시행일자: 2026년 12월 21일 ·{" "}
+          <Link
+            href="/terms"
+            className="underline decoration-white/25 underline-offset-2 hover:text-white/70"
+          >
+            이용약관 보기
+          </Link>
         </p>
       </div>
 

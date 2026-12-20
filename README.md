@@ -23,7 +23,7 @@
 | AI 분석 API | `POST /api/analyze` — OpenAI Vision(`gpt-4o-mini` 기본, `OPENAI_API_KEY`)으로 사진 + 사주를 함께 분석해 구조화된 JSON 반환 |
 | 사주 계산 | 한국천문연구원 음양력 데이터(`korean-lunar-calendar`)로 음력→양력 변환, 절기 기준 사주 팔자·오행 분포(`lunar-javascript`) 계산 후 AI 프롬프트에 반영 |
 | 결과 리포트 | 한 줄 관상 타이틀, 관상 조화 지수, 동물상·기운·키워드, 이목구비 3대 포인트(눈·코·입·턱선), 삼정(상정·중정·하정) 균형, 재물운·연애운·직장·사업운·올해 운세·총운, 1개월~5년 운세 타임라인, 행운 팁. 생년월일을 입력한 경우에만 사주 팔자·오행 분포와 사주 × 관상 인사이트가 추가됩니다 |
-| 유료 전환 훅 | **4단 가격 사다리**(1개월 무료 0원 → 라이트 3개월 990원 → 스탠다드 6개월 3,900원 → 골드 1년 6,900원 → 프리미엄 3·5년 9,900원) 잠금 카드 미리보기 + "출시 알림 신청" 모달. **🌟 프리오픈 감사 이벤트**(`NEXT_PUBLIC_PREOPEN_FREE_3M=true`, 기본값) 동안에는 **3개월 라이트 팩(990원)도 전원 무료 공개** — 타임라인 1개월·3개월 모두 점수·흐름 그래프·핵심 조언·행동 팁 전체 표시, 3개월 카드에 `🌟 프리오픈 감사 이벤트`·취소선 `990원` → `0원 (전원 무료)` 배지. 결제 정식 오픈 시 `NEXT_PUBLIC_PREOPEN_FREE_3M=false` 한 줄로 다시 잠금 |
+| 유료 전환 훅 | **4단 유료 리포트**(무료 1개월 0원 → 3개월 운세 리포트 990원 → 6개월 운세 리포트 3,900원 → 1년 운세 리포트 6,900원 → 3·5년 대운 심층 리포트 팩 9,900원) 잠금 카드 미리보기 + **포트원 V2 간편결제(카카오페이·토스페이, 테스트 채널)**. 유료 리포트는 모두 "결제 즉시 1회 제공되는 디지털 콘텐츠"이며, 결제가 완료되면 해당 구간이 결과 화면에서 바로 열립니다. **🌟 프리오픈 감사 이벤트**(`NEXT_PUBLIC_PREOPEN_FREE_3M=true`, 기본값) 동안에는 **3개월 운세 리포트(990원)도 전원 무료 공개** — 타임라인 1개월·3개월 모두 점수·흐름 그래프·핵심 조언·행동 팁 전체 표시, 3개월 카드에 `🌟 프리오픈 감사 이벤트`·취소선 `990원` → `0원 (전원 무료)` 배지. 결제 정식 오픈 시 `NEXT_PUBLIC_PREOPEN_FREE_3M=false` 한 줄로 다시 잠금 |
 | 바이럴 공유 | 1080×1350 결과 카드 이미지 저장/공유(Web Share API → 미지원 시 다운로드, 선택한 뷰티 프리셋으로 보정된 사진 포함), 공유 링크 복사(요약만 URL에 인코딩), 카카오톡 채널·고객센터 안내 자리(config) |
 | 데모 모드 | `OPENAI_API_KEY` 미설정 또는 `/reading?demo=1` 이면 입력값 기반 샘플 리포트를 반환해 UI/UX 즉시 체험 가능. 키가 있으면 실제 OpenAI Vision 호출 |
 | 개인정보 | 사진·결과를 서버에 저장하지 않음. 결과·압축본 사진(미리보기·카드·보완 재분석용)은 현재 브라우저 탭 `sessionStorage` 에만 임시 보관 |
@@ -36,10 +36,12 @@
 george-gwansang-app/
 ├─ src/
 │  ├─ app/
-│  │  ├─ page.tsx                 # 랜딩 (/, 히어로·3단계·특징·개인정보·FAQ)
+│  │  ├─ page.tsx                 # 랜딩 (/, 히어로·3단계·특징·개인정보·가격표·FAQ)
 │  │  ├─ reading/page.tsx         # 입력 폼 (/reading, ?demo=1 데모 체험)
 │  │  ├─ result/page.tsx          # 결과 화면 (/result, ?d=공유요약)
-│  │  ├─ privacy/page.tsx         # 사진·개인정보 처리 안내 (/privacy)
+│  │  ├─ privacy/page.tsx         # 개인정보처리방침 (/privacy)
+│  │  ├─ terms/page.tsx           # 이용약관·환불·청약철회 규정 (/terms)
+│  │  ├─ payment/redirect/page.tsx # 포트원 모바일 결제 복귀 (/payment/redirect)
 │  │  ├─ api/analyze/route.ts     # AI 분석 API (POST /api/analyze)
 │  │  ├─ layout.tsx / globals.css # 메타데이터·폰트(NanumSquareNeo·NanumMyeongjo)·테마
 │  │  └─ icon.svg / not-found.tsx
@@ -47,10 +49,15 @@ george-gwansang-app/
 │  │  ├─ ReadingForm.tsx          # 사진 업로드·입력 폼·로딩 오버레이
 │  │  ├─ ResultClient.tsx         # 결과/공유요약/빈 화면
 │  │  ├─ result/ScoreRing.tsx     # 점수 링
-│  │  ├─ result/PremiumLockCard.tsx # 프리미엄 잠금 카드 + 알림 신청 모달
+│  │  ├─ result/PremiumLockCard.tsx # 유료 리포트 안내 카드
+│  │  ├─ result/FortuneTimeline.tsx # 운세 타임라인(무료·잠금·결제 완료)
+│  │  ├─ result/PaymentModal.tsx  # 포트원 V2 결제 모달(카카오페이·토스페이)
+│  │  ├─ PaymentRedirectClient.tsx # 모바일 결제 복귀 처리
 │  │  └─ SiteHeader / SiteFooter / BrandMark
-│  ├─ config/site.ts              # 🔧 브랜드명·연락처·프리미엄·문구 설정 (한 곳에서 변경)
+│  ├─ config/site.ts              # 🔧 브랜드명·연락처·사업자정보·프리미엄·문구 설정 (한 곳에서 변경)
 │  ├─ lib/
+│  │  ├─ payment.ts               # 포트원 V2 결제 요청·구매 기록
+│  │  ├─ timeline.ts              # 운세 타임라인 6구간·4단 유료 리포트 정의
 │  │  ├─ saju.ts                  # 음력 변환 + 사주 팔자·오행 계산 (서버)
 │  │  ├─ openai.ts                # OpenAI Vision 호출 + 프롬프트
 │  │  ├─ analysis-normalize.ts    # AI 응답 → AnalysisResult 보정
@@ -97,7 +104,11 @@ npm run start                # 프로덕션 서버
 | `NEXT_PUBLIC_KAKAO_CHANNEL_URL` | 선택 | 카카오톡 채널 URL (비우면 "준비 중" 표시) |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | 선택 | 고객센터 이메일 |
 | `NEXT_PUBLIC_PREMIUM_ALERT_URL` | 선택 | 프리미엄 출시 알림 신청 폼(구글폼 등) URL |
-| `NEXT_PUBLIC_PREOPEN_FREE_3M` | 선택 | 기본 `true` — 🌟 프리오픈 감사 이벤트: 결제 오픈 전까지 3개월(990원) 운세 전원 무료 공개. `false`로 바꾸면 3개월 구간이 다시 유료 잠금(출시 알림 신청)으로 돌아갑니다 |
+| `NEXT_PUBLIC_PREOPEN_FREE_3M` | 선택 | 기본 `true` — 🌟 프리오픈 감사 이벤트: 결제 오픈 전까지 3개월(990원) 운세 전원 무료 공개. `false`로 바꾸면 3개월 구간이 다시 유료 잠금으로 돌아갑니다 |
+| `NEXT_PUBLIC_PORTONE_STORE_ID` | 결제 필수 | 포트원 대표상점 Store ID (`store-1738f4b9-81ac-4d3e-a461-40d472dbd30f`) |
+| `NEXT_PUBLIC_PORTONE_CHANNEL_KEY_KAKAOPAY` | 결제 필수 | 포트원 카카오페이 채널키 (현재 테스트 채널 `channel-key-f60b6556-c723-4cdc-adb0-d45eebf1361e`) |
+| `NEXT_PUBLIC_PORTONE_CHANNEL_KEY_TOSSPAY` | 결제 필수 | 포트원 토스페이 채널키 (현재 테스트 채널 `channel-key-bd40c9fd-1b36-4b7f-b743-02dff88b9cac`) |
+| `NEXT_PUBLIC_PORTONE_TEST_MODE` | 선택 | 기본 `true` — 결제 모달에 테스트 결제 안내 표시. 실연동 채널로 바꿀 때 `false` |
 
 > 브랜드명·문구·프리미엄 카피는 `src/config/site.ts` 에 모여 있어 코드 수정 없이 바꿀 수 있습니다.
 

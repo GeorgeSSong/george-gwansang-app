@@ -1,0 +1,230 @@
+"use client";
+
+import { gaEvent } from "@/lib/ga";
+import { TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
+
+/**
+ * 포트원(PortOne) V2 간편결제 연동 — 카카오페이 · 토스페이.
+ *
+ * - 채널키·상점 ID 는 공개 값(NEXT_PUBLIC_) 이며 Vercel 환경변수로 주입합니다.
+ * - 현재는 포트원 "테스트 채널"로 연결되어 실제 금액이 청구되지 않습니다.
+ *   (NEXT_PUBLIC_PORTONE_TEST_MODE=false 로 바꾸고 실연동 채널키를 넣으면 실결제 전환)
+ * - 모든 유료 리포트는 "결제 즉시 1회 제공되는 디지털 콘텐츠"이며, 결제가 끝나면
+ *   이 브라우저에 구매 기록을 남기고 해당 유료 리포트 구간을 잠금 해제합니다.
+ *   (정식 실결제 오픈 전에는 서버 결제 검증·웹훅이 필요합니다.)
+ */
+
+export type PaymentMethodId = "kakaopay" | "tosspay";
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethodId, string> = {
+  kakaopay: "카카오페이",
+  tosspay: "토스페이",
+};
+
+export interface PortOneClientConfig {
+  storeId: string;
+  channels: Record<PaymentMethodId, string | null>;
+  testMode: boolean;
+}
+
+export function getPortOneClientConfig(): PortOneClientConfig | null {
+  const storeId = process.env.NEXT_PUBLIC_PORTONE_STORE_ID?.trim();
+  if (!storeId) return null;
+
+  const kakaopay = process.env.NEXT_PUBLIC_PORTONE_CHANNEL_KEY_KAKAOPAY?.trim() || null;
+  const tosspay = process.env.NEXT_PUBLIC_PORTONE_CHANNEL_KEY_TOSSPAY?.trim() || null;
+  if (!kakaopay && !tosspay) return null;
+
+  const rawTestMode = (process.env.NEXT_PUBLIC_PORTONE_TEST_MODE ?? "true").trim().toLowerCase();
+  const testMode = !["false", "0", "off", "no"].includes(rawTestMode);
+
+  return { storeId, channels: { kakaopay, tosspay }, testMode };
+}
+
+export function availablePaymentMethods(config: PortOneClientConfig | null): PaymentMethodId[] {
+  if (!config) return [];
+  const methods: PaymentMethodId[] = [];
+  if (config.channels.kakaopay) methods.push("kakaopay");
+  if (config.channels.tosspay) methods.push("tosspay");
+  return methods;
+}
+
+/* ------------------------------------------------------------------ */
+/* 구매 기록 (브라우저 localStorage)                                     */
+/* ------------------------------------------------------------------ */
+
+export interface PurchaseRecord {
+  tier: PaidTier;
+  paymentId: string;
+  method: PaymentMethodId;
+  amount: number;
+  orderName: string;
+  paidAt: string;
+}
+
+const PURCHASES_KEY = "gwansang:purchases:v1";
+export const PURCHASE_EVENT = "gwansang:purchases-updated";
+
+export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
+  try {
+    if (typeof window === "undefined") return {};
+    const raw = window.localStorage.getItem(PURCHASES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Partial<Record<PaidTier, PurchaseRecord>>;
+  } catch {
+    return {};
+  }
+}
+
+export function savePurchase(record: PurchaseRecord): void {
+  try {
+    if (typeof window === "undefined") return;
+    const all = loadPurchases();
+    all[record.tier] = record;
+    window.localStorage.setItem(PURCHASES_KEY, JSON.stringify(all));
+    window.dispatchEvent(new Event(PURCHASE_EVENT));
+  } catch {
+    // 저장 공간이 부족하거나 시크릿 모드에서 막힌 경우는 조용히 무시
+  }
+}
+
+export function isTierPurchased(
+  tier: PaidTier,
+  purchases: Partial<Record<PaidTier, PurchaseRecord>> = loadPurchases(),
+): boolean {
+  return Boolean(purchases[tier]);
+}
+
+/* ------------------------------------------------------------------ */
+/* 결제 요청                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface TierPaymentParams {
+  tier: PaidTier;
+  method: PaymentMethodId;
+  customerName?: string;
+  /** 모바일 결제창 복귀 URL (/payment/redirect?tier=...&method=...) */
+  redirectUrl: string;
+}
+
+export interface TierPaymentResult {
+  success: boolean;
+  message?: string;
+  /** 모바일 리다이렉트 방식이면 결제 완료 처리는 redirectUrl 페이지에서 진행 */
+  redirected?: boolean;
+  paymentId?: string;
+  method?: PaymentMethodId;
+}
+
+function isMobileUserAgent(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+export function buildPurchaseRedirectUrl(
+  tier: PaidTier,
+  baseUrl: string,
+  method: PaymentMethodId,
+): string {
+  const url = new URL("/payment/redirect", baseUrl);
+  url.searchParams.set("tier", tier);
+  url.searchParams.set("method", method);
+  return url.toString();
+}
+
+function createPaymentId(tier: PaidTier): string {
+  const random = Math.random().toString(36).slice(2, 8);
+  return `gwansang-${tier}-${Date.now()}-${random}`;
+}
+
+/** 포트원 V2 브라우저 SDK 로 간편결제(테스트 채널) 결제창을 띄웁니다. */
+export async function requestTierPayment(params: TierPaymentParams): Promise<TierPaymentResult> {
+  const config = getPortOneClientConfig();
+  if (!config) {
+    return { success: false, message: "결제 설정이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  const channelKey = config.channels[params.method];
+  if (!channelKey) {
+    return { success: false, message: "선택한 결제 수단을 사용할 수 없습니다." };
+  }
+  const info = TIMELINE_TIERS[params.tier];
+  if (!info || info.price <= 0) {
+    return { success: false, message: "결제할 수 없는 상품입니다." };
+  }
+
+  try {
+    const PortOne = await import("@portone/browser-sdk/v2");
+    const paymentId = createPaymentId(params.tier);
+    const response = await PortOne.requestPayment({
+      storeId: config.storeId,
+      channelKey,
+      paymentId,
+      orderName: info.orderName,
+      totalAmount: info.price,
+      currency: PortOne.PaymentCurrency.KRW,
+      payMethod: PortOne.PaymentPayMethod.EASY_PAY,
+      easyPay: {
+        easyPayProvider:
+          params.method === "kakaopay"
+            ? PortOne.EasyPayProvider.KAKAOPAY
+            : PortOne.EasyPayProvider.TOSSPAY,
+      },
+      redirectUrl: params.redirectUrl,
+      customer: params.customerName ? { fullName: params.customerName } : undefined,
+    });
+
+    // 모바일 리다이렉트 방식: 결제창 이동 후 이 Promise 는 redirect 페이지에서 이어짐
+    if (isMobileUserAgent() && response == null) {
+      return { success: true, redirected: true, paymentId, method: params.method };
+    }
+
+    if (response?.code != null) {
+      return {
+        success: false,
+        message: response.message ?? "결제가 취소되었습니다.",
+      };
+    }
+
+    return {
+      success: true,
+      paymentId: response?.paymentId ?? paymentId,
+      method: params.method,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "결제 중 오류가 발생했습니다.",
+    };
+  }
+}
+
+/** 결제 완료 처리 — 구매 기록 저장 · GA 이벤트 · UI 갱신 이벤트 */
+export function completePurchase(params: {
+  tier: PaidTier;
+  paymentId?: string;
+  method?: PaymentMethodId;
+}): PurchaseRecord | null {
+  const info = TIMELINE_TIERS[params.tier];
+  if (!info || info.price <= 0) return null;
+
+  const record: PurchaseRecord = {
+    tier: params.tier,
+    paymentId: params.paymentId ?? "",
+    method: params.method ?? "kakaopay",
+    amount: info.price,
+    orderName: info.orderName,
+    paidAt: new Date().toISOString(),
+  };
+  savePurchase(record);
+  gaEvent("purchase", {
+    tier: params.tier,
+    method: record.method,
+    amount: info.price,
+    value: info.price,
+    currency: "KRW",
+    payment_id: record.paymentId,
+  });
+  return record;
+}

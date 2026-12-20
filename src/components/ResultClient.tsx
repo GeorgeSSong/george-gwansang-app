@@ -94,6 +94,7 @@ function LoadingView() {
           리포트를 불러오는 중이에요…
         </p>
       </div>
+      <SiteFooter />
     </div>
   );
 }

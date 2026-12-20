@@ -2,12 +2,14 @@ import { PREOPEN_FREE_3M } from "@/config/site";
 import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
 
 /**
- * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 4단 가격 사다리.
+ * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 4단 유료 리포트.
+ * 유료 상품은 모두 "결제 즉시 1회 제공되는 디지털 운세 리포트"다.
+ * (기간형 이용권·장기 선결제 상품이 아니므로 "이용 기간"이나 "구독"으로 표기하지 않는다.)
  * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
- * - 3개월: 라이트 팩 (예정가 990원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
- * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
- * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
- * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
+ * - 3개월: 3개월 운세 리포트 (990원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
+ * - 6개월: 6개월 운세 리포트 (3,900원) — 결제 즉시 1회 제공
+ * - 1년: 1년 운세 리포트 (6,900원) — 결제 즉시 1회 제공
+ * - 3년·5년: 3·5년 대운 심층 리포트 팩 (9,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
  */
 export interface TimelineSpec {
   key: TimelineKey;
@@ -157,41 +159,68 @@ export function isTimelineLocked(spec: TimelineSpec): boolean {
   return true;
 }
 
-export const TIMELINE_TIERS: Record<
-  TimelineTier,
-  { name: string; priceLabel: string; summary: string }
-> = {
+export interface TimelineTierInfo {
+  name: string;
+  priceLabel: string;
+  /** 결제 금액(원) — 0이면 무료 */
+  price: number;
+  summary: string;
+  /** 포트원 결제창 주문명 (유료 상품만) */
+  orderName: string;
+  /** 디지털 콘텐츠 고지 */
+  digitalNotice?: string;
+}
+
+export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   free: {
     name: "무료 공개",
     priceLabel: "무료",
+    price: 0,
     summary: "지금부터 1개월 운세 흐름 전체",
+    orderName: "",
   },
   lite: {
-    name: "라이트 팩",
-    priceLabel: "예정가 990원",
-    summary: "앞으로 3개월 운세 흐름",
+    name: "3개월 운세 리포트",
+    priceLabel: "990원",
+    price: 990,
+    summary: "앞으로 3개월 운세 리포트 · 결제 즉시 1회 제공",
+    orderName: "관상랩 3개월 운세 리포트 (디지털 콘텐츠)",
+    digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
   },
   standard: {
-    name: "스탠다드 팩",
-    priceLabel: "예정가 3,900원",
-    summary: "앞으로 6개월 운세 타임라인",
+    name: "6개월 운세 리포트",
+    priceLabel: "3,900원",
+    price: 3900,
+    summary: "앞으로 6개월 운세 리포트 · 결제 즉시 1회 제공",
+    orderName: "관상랩 6개월 운세 리포트 (디지털 콘텐츠)",
+    digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
   },
   gold: {
-    name: "골드 팩",
-    priceLabel: "예정가 6,900원",
-    summary: "앞으로 1년 운세 타임라인",
+    name: "1년 운세 리포트",
+    priceLabel: "6,900원",
+    price: 6900,
+    summary: "앞으로 1년 운세 리포트 · 결제 즉시 1회 제공",
+    orderName: "관상랩 1년 운세 리포트 (디지털 콘텐츠)",
+    digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
   },
   premium: {
-    name: "프리미엄 팩",
-    priceLabel: "예정가 9,900원",
-    summary: "앞으로 3년 · 5년 중장기 대운 전환점 전체",
+    name: "3·5년 대운 심층 리포트 팩",
+    priceLabel: "9,900원",
+    price: 9900,
+    summary: "3·5년 대운 심층 리포트 팩 (결제 즉시 1회 제공 · 디지털 콘텐츠)",
+    orderName: "관상랩 3·5년 대운 심층 리포트 팩 (디지털 콘텐츠)",
+    digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
   },
 };
 
-/** 유료 팩 정렬 순서 — 가격 사다리(990 → 3,900 → 6,900 → 9,900원) */
+/** 유료 리포트 정렬 순서 (990 → 3,900 → 6,900 → 9,900원) */
 export const PAID_TIER_ORDER = ["lite", "standard", "gold", "premium"] as const;
 
 export type PaidTier = (typeof PAID_TIER_ORDER)[number];
+
+export function isPaidTier(value: string): value is PaidTier {
+  return (PAID_TIER_ORDER as readonly string[]).includes(value);
+}
 
 /** 유료 팩 하나에 포함된 기간 라벨 목록 (예: lite → ["3개월"]) */
 export function timelineLabelsForTier(tier: TimelineTier): string[] {

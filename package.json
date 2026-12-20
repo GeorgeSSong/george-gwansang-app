@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@portone/browser-sdk": "^0.2.3",
     "korean-lunar-calendar": "^0.4.0",
     "lunar-javascript": "^1.7.9",
     "next": "^16.5.3",

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { ReleaseAlertModal, type PaidTier } from "@/components/result/ReleaseAlertModal";
+import { useState, type ReactNode } from "react";
+import { PaymentModal } from "@/components/result/PaymentModal";
 import { SITE_CONFIG } from "@/config/site";
-import { TIMELINE_SPEC, TIMELINE_TIERS, timelineLabelsForTier } from "@/lib/timeline";
+import { TIMELINE_SPEC, TIMELINE_TIERS, timelineLabelsForTier, type PaidTier } from "@/lib/timeline";
+import { usePurchasedTiers } from "@/lib/use-purchases";
 import type { TimelineItem, TimelineTier } from "@/lib/types";
 
 function clampScore(value: number): number {
@@ -15,23 +16,39 @@ function flowLabelsFor(item: TimelineItem): string[] {
   return spec?.flowLabels ?? ["1구간", "2구간", "3구간", "4구간"];
 }
 
-/** 가격 사다리 순서 (무료 맛보기 → 4개 유료 팩) */
+/** 무료 맛보기 → 4개 유료 리포트 순서 */
 const LADDER_ORDER: TimelineTier[] = ["free", "lite", "standard", "gold", "premium"];
 
+const TIER_SHORT_NAME: Record<TimelineTier, string> = {
+  free: "무료 맛보기",
+  lite: "3개월 리포트",
+  standard: "6개월 리포트",
+  gold: "1년 리포트",
+  premium: "3·5년 리포트",
+};
+
 /**
- * '앞으로의 운세 타임라인' 섹션 — 6개 구간 / 4단 가격 사다리.
+ * '앞으로의 운세 타임라인' 섹션 — 6개 구간 / 4단 유료 리포트.
+ * 유료 리포트는 모두 "결제 즉시 1회 제공되는 디지털 콘텐츠"입니다.
  * - 1개월: 무료 맛보기 (0원, 점수·4주 흐름 그래프·핵심 조언·행동 팁 전체 공개)
- * - 3개월: 🌟 프리오픈 감사 이벤트 동안 무료 전체 공개 (원래 라이트 팩 · 예정가 990원 → 0원)
- * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
- * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
- * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
+ * - 3개월: 🌟 프리오픈 감사 이벤트 동안 무료 전체 공개 (원래 3개월 운세 리포트 · 990원 → 0원)
+ * - 6개월: 6개월 운세 리포트 (3,900원) — 결제하면 바로 열림
+ * - 1년: 1년 운세 리포트 (6,900원) — 결제하면 바로 열림
+ * - 3년·5년: 3·5년 대운 심층 리포트 팩 (9,900원) — 결제하면 바로 열림
  */
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
+  const purchases = usePurchasedTiers();
   const { preopen } = SITE_CONFIG;
   const freeItems = items.filter((item) => !item.locked);
   const lockedItems = items.filter((item) => item.locked);
   const freeTiers = new Set(freeItems.map((item) => item.tier));
+
+  function isPurchased(item: TimelineItem): boolean {
+    return Boolean(
+      item.locked && item.tier !== "free" && purchases[item.tier as PaidTier],
+    );
+  }
 
   return (
     <section className="mt-8" aria-label="앞으로의 운세 타임라인">
@@ -49,8 +66,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
           <>
             지금부터 <strong className="text-gold-soft">1개월</strong>은 무료로 전부 공개!
             <br />
-            3개월 라이트 팩 → 6개월 스탠다드 팩 → 1년 골드 팩 → 3·5년 프리미엄 팩으로 이어지는
-            가격 사다리예요.
+            3개월·6개월·1년·3·5년 운세는 결제 즉시 1회 제공되는 디지털 리포트예요.
           </>
         )}
       </p>
@@ -72,7 +88,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
         </div>
       ) : null}
 
-      {/* 4단 가격 사다리 한눈에 보기 */}
+      {/* 확정 가격표 한눈에 보기 */}
       <div className="mt-3 grid grid-cols-5 gap-1.5">
         {LADDER_ORDER.map((tier) => {
           const info = TIMELINE_TIERS[tier];
@@ -80,11 +96,12 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
           const isFree = freeTiers.has(tier);
           const isPreopenLite = isFree && tier === "lite";
           const isGoldTier = tier === "gold" || tier === "premium";
+          const purchased = tier !== "free" && Boolean(purchases[tier as PaidTier]);
           return (
             <div
               key={tier}
               className={`rounded-xl border px-1 py-2 text-center ${
-                isFree
+                isFree || purchased
                   ? "border-mint/40 bg-mint/10"
                   : isGoldTier
                     ? "border-gold/35 bg-gold/[0.07]"
@@ -93,7 +110,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
             >
               <p
                 className={`text-[10px] font-extrabold ${
-                  isFree ? "text-mint" : isGoldTier ? "text-gold-soft" : "text-lilac"
+                  isFree || purchased ? "text-mint" : isGoldTier ? "text-gold-soft" : "text-lilac"
                 }`}
               >
                 {labels.join("·")}
@@ -107,7 +124,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
                 ) : isFree ? (
                   "0원"
                 ) : (
-                  info.priceLabel.replace("예정가 ", "")
+                  info.priceLabel
                 )}
               </p>
               <p className="mt-0.5 text-[8.5px] font-bold text-white/45">
@@ -115,28 +132,38 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
                   ? "무료 맛보기"
                   : isFree
                     ? "프리오픈 무료"
-                    : info.name.replace(" 팩", "")}
+                    : purchased
+                      ? "결제 완료"
+                      : TIER_SHORT_NAME[tier]}
               </p>
             </div>
           );
         })}
       </div>
+      <p className="mt-2 text-center text-[10.5px] leading-relaxed text-white/40">
+        모든 유료 리포트는 결제 즉시 1회 제공되는 디지털 콘텐츠이며, 카카오페이·토스페이로
+        결제할 수 있어요.
+      </p>
 
       <div className="mt-4 space-y-2.5">
         {freeItems.map((item) => (
           <FreeTimelineCard key={item.key} item={item} />
         ))}
-        {lockedItems.map((item) => (
-          <LockedTimelineCard
-            key={item.key}
-            item={item}
-            onOpen={() => setModalTier(item.tier as PaidTier)}
-          />
-        ))}
+        {lockedItems.map((item) =>
+          isPurchased(item) ? (
+            <UnlockedTimelineCard key={item.key} item={item} />
+          ) : (
+            <LockedTimelineCard
+              key={item.key}
+              item={item}
+              onOpen={() => setModalTier(item.tier as PaidTier)}
+            />
+          ),
+        )}
       </div>
 
       {modalTier ? (
-        <ReleaseAlertModal tier={modalTier} onClose={() => setModalTier(null)} />
+        <PaymentModal tier={modalTier} onClose={() => setModalTier(null)} />
       ) : null}
     </section>
   );
@@ -147,10 +174,81 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
 /* ------------------------------------------------------------------ */
 
 function FreeTimelineCard({ item }: { item: TimelineItem }) {
+  const { preopen } = SITE_CONFIG;
+  const isPreopenLite = Boolean(item.preopenFree);
+
+  if (isPreopenLite) {
+    return (
+      <OpenTimelineCard
+        item={item}
+        badge={
+          <span className="rounded-full border border-gold/60 bg-gold/20 px-2.5 py-1 text-[10px] font-extrabold text-gold-soft">
+            🌟 프리오픈 감사 이벤트
+          </span>
+        }
+        preopenBox
+      />
+    );
+  }
+
+  return (
+    <OpenTimelineCard
+      item={item}
+      badge={
+        <span className="rounded-full border border-mint/40 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
+          무료 맛보기 · 무료
+        </span>
+      }
+      preopenBox={false}
+      footerNote={
+        preopen.free3m
+          ? `${preopen.badge} 기간에는 3개월 운세까지 무료로 열려 있어요.`
+          : undefined
+      }
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 결제 완료로 열린 유료 리포트 카드                                       */
+/* ------------------------------------------------------------------ */
+
+function UnlockedTimelineCard({ item }: { item: TimelineItem }) {
+  const tier = TIMELINE_TIERS[item.tier];
+  return (
+    <OpenTimelineCard
+      item={item}
+      badge={
+        <span className="rounded-full border border-mint/45 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
+          ✅ 결제 완료 · {tier.name}
+        </span>
+      }
+      preopenBox={false}
+      purchasedBox
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 펼쳐진 타임라인 카드 (무료 · 프리오픈 · 결제 완료 공용)                  */
+/* ------------------------------------------------------------------ */
+
+function OpenTimelineCard({
+  item,
+  badge,
+  preopenBox,
+  purchasedBox = false,
+  footerNote,
+}: {
+  item: TimelineItem;
+  badge: ReactNode;
+  preopenBox: boolean;
+  purchasedBox?: boolean;
+  footerNote?: string;
+}) {
   const flowLabels = flowLabelsFor(item);
   const tier = TIMELINE_TIERS[item.tier];
   const { preopen } = SITE_CONFIG;
-  const isPreopenLite = Boolean(item.preopenFree);
 
   return (
     <article className="gold-frame relative overflow-hidden p-4 fade-up">
@@ -166,19 +264,11 @@ function FreeTimelineCard({ item }: { item: TimelineItem }) {
             </span>
             <span className="text-[10.5px] font-bold text-white/45">{item.range}</span>
           </div>
-          {isPreopenLite ? (
-            <span className="rounded-full border border-gold/60 bg-gold/20 px-2.5 py-1 text-[10px] font-extrabold text-gold-soft">
-              🌟 프리오픈 감사 이벤트
-            </span>
-          ) : (
-            <span className="rounded-full border border-mint/40 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
-              무료 맛보기 · 무료
-            </span>
-          )}
+          {badge}
         </div>
 
         {/* 🌟 프리오픈 감사 이벤트 — 990원 취소선 → 0원 (전원 무료) */}
-        {isPreopenLite ? (
+        {preopenBox ? (
           <div className="mt-3 rounded-2xl border border-gold/45 bg-gold/10 px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="rounded-full border border-gold/55 bg-gold/15 px-2.5 py-1 text-[10.5px] font-extrabold text-gold-soft">
@@ -192,6 +282,19 @@ function FreeTimelineCard({ item }: { item: TimelineItem }) {
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-white/70">
               {preopen.notice}
+            </p>
+          </div>
+        ) : null}
+
+        {/* 결제 완료 안내 */}
+        {purchasedBox ? (
+          <div className="mt-3 rounded-2xl border border-mint/40 bg-mint/[0.08] px-3.5 py-3">
+            <p className="text-[11px] font-extrabold text-mint">
+              {tier.name} · {tier.priceLabel} 결제 완료
+            </p>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-white/65">
+              결제 즉시 1회 제공된 디지털 리포트예요. 결제한 이 브라우저에서 계속 열람할 수
+              있어요.
             </p>
           </div>
         ) : null}
@@ -272,13 +375,17 @@ function FreeTimelineCard({ item }: { item: TimelineItem }) {
             ))}
           </ul>
         </div>
+
+        {footerNote ? (
+          <p className="mt-3 text-[10.5px] leading-relaxed text-white/40">{footerNote}</p>
+        ) : null}
       </div>
     </article>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 6개월(스탠다드) · 1년(골드) · 3·5년(프리미엄) 잠금 카드                 */
+/* 6개월(3,900원) · 1년(6,900원) · 3·5년(9,900원) 잠금 카드                 */
 /* ------------------------------------------------------------------ */
 
 function LockedTimelineCard({
@@ -296,7 +403,7 @@ function LockedTimelineCard({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`앞으로 ${item.label} ${tier.name}(${tier.priceLabel}) 잠금 미리보기 — 눌러서 출시 알림 신청`}
+      aria-label={`앞으로 ${item.label} ${tier.name}(${tier.priceLabel}) 결제하고 바로 보기`}
       className={`${
         isGoldTier ? "gold-frame" : "glass"
       } group relative block w-full overflow-hidden p-4 text-left transition active:scale-[0.99]`}
@@ -391,7 +498,7 @@ function LockedTimelineCard({
             🔒 {item.label} {tier.name} · {tier.priceLabel}
           </span>
           <span className="rounded-full bg-night-900/70 px-2.5 py-1 text-[10px] font-bold text-white/65 backdrop-blur group-hover:text-white/90">
-            눌러서 출시 알림 신청 →
+            눌러서 결제하고 바로 보기 →
           </span>
         </div>
       </div>

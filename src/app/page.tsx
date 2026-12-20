@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
+import { PAID_TIER_ORDER, TIMELINE_TIERS } from "@/lib/timeline";
 
 const STEPS = [
   {
@@ -50,8 +51,16 @@ const FAQS = [
   {
     q: "정말 무료인가요?",
     a: SITE_CONFIG.preopen.free3m
-      ? "네. 지금은 🌟 프리오픈 감사 이벤트로 결제 정식 오픈 전까지 3개월(990원) 집중 운세 타임라인까지 전원 무료로 열어드려요. 6개월·1년·3·5년 장기 리포트는 준비 중이며, 유료 결제 기능은 아직 없습니다."
-      : "네. 얼굴 관상과 사주 요약 리포트는 무료로 받아볼 수 있어요. 더 깊은 대운·정밀 관상이 담긴 프리미엄 리포트는 준비 중이며, 유료 결제 기능은 아직 없습니다.",
+      ? "네. 지금은 🌟 프리오픈 감사 이벤트로 3개월 운세 리포트(990원)까지 전원 무료로 열어드려요. 이어지는 6개월 운세 리포트(3,900원) · 1년 운세 리포트(6,900원) · 3·5년 대운 심층 리포트 팩(9,900원)은 카카오페이·토스페이로 결제 즉시 1회 제공되는 디지털 콘텐츠이며, 결제하면 결과 화면에서 바로 열려요."
+      : "네. 얼굴 관상과 사주 요약, 1개월 운세 리포트는 무료로 받아볼 수 있어요. 더 긴 기간의 운세는 3개월 운세 리포트(990원) · 6개월 운세 리포트(3,900원) · 1년 운세 리포트(6,900원) · 3·5년 대운 심층 리포트 팩(9,900원)으로 카카오페이·토스페이 결제 즉시 1회 제공돼요.",
+  },
+  {
+    q: "유료 리포트는 어떤 상품인가요?",
+    a: "모든 유료 리포트는 결제 즉시 1회 제공되는 디지털 운세 리포트 콘텐츠예요. 3개월·6개월·1년·3·5년 중 선택한 기간의 운세 타임라인을 결제 직후 바로 보여드리며, 이용 기간 동안 반복 제공되는 구독이나 이용권 상품이 아니에요.",
+  },
+  {
+    q: "결제한 리포트는 환불·청약철회가 되나요?",
+    a: "유료 리포트는 결제 즉시 제공되는 디지털 콘텐츠로, 리포트를 아직 열람하지 않은 경우 결제일부터 7일 이내 결제 취소를 요청할 수 있어요. 리포트를 열람한 뒤에는 청약철회가 제한되며, 다만 시스템 오류로 리포트가 제공되지 않았거나 결제 금액이 표시 금액과 다르거나 중복 결제된 경우에는 전액 환불해 드려요. 자세한 내용은 이용약관 제11조(환불 및 청약철회)를 확인해 주세요.",
   },
   {
     q: "얼굴 사진은 어디에 저장되나요?",
@@ -236,24 +245,73 @@ export default function HomePage() {
         </ul>
       </section>
 
-      {/* PREMIUM TEASER */}
-      <section className="mt-6 gold-frame p-5">
+      {/* 유료 운세 리포트 — 확정 가격표 */}
+      <section className="mt-6 gold-frame p-5" aria-label="유료 운세 리포트 가격표">
         <div className="flex items-center justify-between">
-          <span className="label-eyebrow">COMING SOON</span>
+          <span className="label-eyebrow">PRICE GUIDE</span>
           <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[10px] font-bold text-gold-soft">
-            {SITE_CONFIG.premium.priceLabel}
+            결제 즉시 열람
           </span>
         </div>
         <h2 className="section-title mt-2 text-[18px]">
-          {SITE_CONFIG.premium.name}
+          유료 운세 리포트 확정 가격표
         </h2>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
           {SITE_CONFIG.preopen.free3m
-            ? "지금은 🌟 프리오픈 감사 이벤트로 3개월 집중 운세까지 무료로 열려 있어요. 이어서 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고 있어요."
-            : "무료 리포트에 이어, 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고 있어요."}
+            ? "지금은 🌟 프리오픈 감사 이벤트로 3개월 운세 리포트까지 무료로 열려 있어요. 더 긴 기간의 운세는 아래 가격으로 결제 즉시 1회 제공되는 디지털 리포트예요."
+            : "무료 1개월 운세에 이어, 더 긴 기간의 운세를 담은 디지털 리포트를 결제 즉시 1회 제공해 드려요."}
         </p>
-        <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-gold-soft/80">
-          {SITE_CONFIG.premium.ladderSummary}
+        <ul className="mt-4 space-y-2">
+          {PAID_TIER_ORDER.map((tier) => {
+            const info = TIMELINE_TIERS[tier];
+            const freeNow = SITE_CONFIG.preopen.free3m && tier === "lite";
+            const goldTier = tier === "gold" || tier === "premium";
+            return (
+              <li
+                key={tier}
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                  freeNow
+                    ? "border-mint/40 bg-mint/[0.08]"
+                    : goldTier
+                      ? "border-gold/35 bg-gold/[0.07]"
+                      : "border-lilac/30 bg-violet-500/[0.08]"
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-[13px] font-extrabold text-white">
+                    {freeNow ? "🔓 " : "🔒 "}
+                    {info.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-white/55">
+                    {info.summary}
+                  </p>
+                </div>
+                <span className="shrink-0 text-right text-[13.5px] font-extrabold text-gold-soft">
+                  {freeNow ? (
+                    <>
+                      <span className="block text-[10.5px] font-normal text-white/40 line-through">
+                        {info.priceLabel}
+                      </span>
+                      <span className="text-mint">0원 (프리오픈 무료)</span>
+                    </>
+                  ) : (
+                    info.priceLabel
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-3 text-[10.5px] leading-relaxed text-white/45">
+          모든 유료 리포트는 결제 즉시 1회 제공되는 디지털 콘텐츠이며, 카카오페이·토스페이로
+          결제할 수 있어요. 결제·환불 및 청약철회 규정은{" "}
+          <Link
+            href="/terms#refund"
+            className="underline decoration-white/25 underline-offset-2 hover:text-white/70"
+          >
+            이용약관 제11조
+          </Link>
+          를 확인해 주세요.
         </p>
       </section>
 

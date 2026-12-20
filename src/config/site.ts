@@ -1,5 +1,5 @@
 /**
- * 🌟 프리오픈 감사 이벤트 — 결제 정식 오픈 전까지 3개월(라이트 팩 · 예정가 990원) 운세를
+ * 🌟 프리오픈 감사 이벤트 — 결제 정식 오픈 전까지 3개월 운세 리포트(990원)를
  * 전원 무료로 공개합니다. 기본값 true.
  * 결제를 정식 오픈할 때 NEXT_PUBLIC_PREOPEN_FREE_3M=false (또는 서버 PREOPEN_FREE_3M=false)
  * 한 줄만 바꾸면 3개월 구간이 다시 유료 잠금으로 돌아갑니다.
@@ -37,9 +37,29 @@ export const SITE_CONFIG = {
     /** 카카오톡 채널 URL 예: https://pf.kakao.com/_xxxxxxxx — 비어 있으면 "준비 중"으로 표시 */
     kakaoChannelUrl: process.env.NEXT_PUBLIC_KAKAO_CHANNEL_URL ?? "",
     kakaoChannelLabel: "카카오톡 채널",
-    /** 고객센터 이메일 — 비어 있으면 안내 문구만 표시 */
-    email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
+    /** 고객센터 이메일 — 비어 있으면 세일즈뱅크 고객센터 대표 메일 사용 */
+    email: process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "help@elf-galaxy-astrology.com",
     hours: "평일 10:00 – 18:00 (KST)",
+  },
+  /**
+   * 사업자 정보 — 포트원 PG 심사 요건에 따라 푸터·이용약관·결제 화면에 상시 표시합니다.
+   * (ELF Galaxy site-config.ts 와 동일한 세일즈뱅크 사업자 정보)
+   */
+  business: {
+    tradeName: "세일즈뱅크",
+    representative: "송진환",
+    businessRegistrationNumber: "495-29-01659",
+    mailOrderReportNumber: "2024-수원영통-1401",
+    address: "경기도 수원시 영통구 센트럴파크로 60, 6303-1804",
+    phone: "0508-4804-6687",
+    email: "help@elf-galaxy-astrology.com",
+    customerServiceHours: "평일 10:00 ~ 18:00",
+  },
+  /** 약관·정책 페이지 링크 */
+  links: {
+    terms: "/terms",
+    privacy: "/privacy",
+    refund: "/terms#refund",
   },
   /** 🌟 프리오픈 감사 이벤트 — 결제 오픈 전까지 3개월(990원) 운세 전원 무료 */
   preopen: {
@@ -52,12 +72,14 @@ export const SITE_CONFIG = {
     freePrice: "0원 (전원 무료)",
   },
   premium: {
-    name: "프리미엄 정밀 관상·대운 전체 리포트",
-    priceLabel: "예정가 9,900원",
-    /** 4단 가격 사다리 요약 — 랜딩·안내 문구에 사용 */
+    name: "3·5년 대운 심층 리포트 팩",
+    priceLabel: "9,900원",
+    /** 디지털 콘텐츠 고지 — 카카오페이 위험업종(장기 선결제) 오해를 막기 위한 1회성 리포트 표기 */
+    digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
+    /** 확정 가격표 요약 — 랜딩·안내 문구에 사용 */
     ladderSummary: PREOPEN_FREE_3M
-      ? "🌟 프리오픈 감사 이벤트 — 1개월·3개월(990원) 전원 무료 → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)"
-      : "무료 맛보기 1개월(0원) → 라이트 팩 3개월(990원) → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)",
+      ? "🌟 프리오픈 감사 이벤트 — 1개월·3개월(990원) 전원 무료 · 6개월 운세 리포트 3,900원 · 1년 운세 리포트 6,900원 · 3·5년 대운 심층 리포트 팩 9,900원"
+      : "무료 맛보기 1개월(0원) · 3개월 운세 리포트 990원 · 6개월 운세 리포트 3,900원 · 1년 운세 리포트 6,900원 · 3·5년 대운 심층 리포트 팩 9,900원",
     /** 출시 알림 신청 외부 폼(구글폼 등) URL. 비어 있으면 카카오톡 채널/이메일로 안내 */
     alertFormUrl: process.env.NEXT_PUBLIC_PREMIUM_ALERT_URL ?? "",
     highlights: [
