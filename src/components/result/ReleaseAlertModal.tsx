@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { SITE_CONFIG } from "@/config/site";
+import { PREOPEN_FREE_3M, SITE_CONFIG } from "@/config/site";
 import { gaEvent } from "@/lib/ga";
 import {
   PAID_TIER_ORDER,
@@ -107,16 +107,21 @@ export function ReleaseAlertModal({
           {PAID_TIER_ORDER.map((t) => {
             const tierInfo = TIMELINE_TIERS[t];
             const active = t === tier;
+            const freeInPreopen = PREOPEN_FREE_3M && t === "lite";
             return (
               <span
                 key={t}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold ${
                   active
                     ? "border-gold/60 bg-gold/15 text-gold-soft"
-                    : "border-white/10 bg-white/5 text-white/45"
+                    : freeInPreopen
+                      ? "border-mint/35 bg-mint/10 text-mint/80"
+                      : "border-white/10 bg-white/5 text-white/45"
                 }`}
               >
-                {tierInfo.name.replace(" 팩", "")} {tierInfo.priceLabel.replace("예정가 ", "")}
+                {freeInPreopen
+                  ? `${tierInfo.name.replace(" 팩", "")} 0원 (프리오픈 무료)`
+                  : `${tierInfo.name.replace(" 팩", "")} ${tierInfo.priceLabel.replace("예정가 ", "")}`}
               </span>
             );
           })}

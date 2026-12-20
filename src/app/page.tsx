@@ -35,7 +35,9 @@ const HIGHLIGHTS = [
   {
     emoji: "🧭",
     title: "사주와 결합한 운세",
-    desc: "사주 팔자·오행 분포를 관상과 엮어 재물운·연애운·직장·사업운·올해 대운을 알려드려요.",
+    desc: SITE_CONFIG.preopen.free3m
+      ? "사주 팔자·오행 분포를 관상과 엮어 재물운·연애운·직장·사업운·올해 대운을 알려드려요. 지금은 프리오픈 감사 이벤트로 3개월 운세 타임라인까지 무료!"
+      : "사주 팔자·오행 분포를 관상과 엮어 재물운·연애운·직장·사업운·올해 대운을 알려드려요.",
   },
   {
     emoji: "📸",
@@ -47,7 +49,9 @@ const HIGHLIGHTS = [
 const FAQS = [
   {
     q: "정말 무료인가요?",
-    a: "네. 얼굴 관상과 사주 요약 리포트는 무료로 받아볼 수 있어요. 더 깊은 대운·정밀 관상이 담긴 프리미엄 리포트는 준비 중이며, 유료 결제 기능은 아직 없습니다.",
+    a: SITE_CONFIG.preopen.free3m
+      ? "네. 지금은 🌟 프리오픈 감사 이벤트로 결제 정식 오픈 전까지 3개월(990원) 집중 운세 타임라인까지 전원 무료로 열어드려요. 6개월·1년·3·5년 장기 리포트는 준비 중이며, 유료 결제 기능은 아직 없습니다."
+      : "네. 얼굴 관상과 사주 요약 리포트는 무료로 받아볼 수 있어요. 더 깊은 대운·정밀 관상이 담긴 프리미엄 리포트는 준비 중이며, 유료 결제 기능은 아직 없습니다.",
   },
   {
     q: "얼굴 사진은 어디에 저장되나요?",
@@ -119,10 +123,24 @@ export default function HomePage() {
         }
       />
 
+      {/* 🌟 프리오픈 감사 이벤트 배너 */}
+      {SITE_CONFIG.preopen.free3m ? (
+        <section className="mt-4 rounded-2xl border border-gold/45 bg-linear-to-r from-gold/15 via-violet-500/10 to-gold/10 px-4 py-3 text-center fade-up">
+          <p className="text-[12.5px] font-extrabold leading-relaxed text-gold-soft">
+            {SITE_CONFIG.preopen.banner}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-white/65">
+            {SITE_CONFIG.preopen.notice}
+          </p>
+        </section>
+      ) : null}
+
       {/* HERO */}
       <section className="relative mt-8 text-center">
         <div className="fade-up">
-          <span className="label-eyebrow">AI GWANSANG × SAJU · FREE</span>
+          <span className="label-eyebrow">
+            AI GWANSANG × SAJU · {SITE_CONFIG.preopen.free3m ? "PRE-OPEN 3개월 무료" : "FREE"}
+          </span>
           <h1 className="section-title mt-3 text-[30px] leading-[1.32] text-shadow-glow">
             얼굴에 새겨진 기운을,
             <br />
@@ -131,6 +149,11 @@ export default function HomePage() {
           <p className="mx-auto mt-3 max-w-[300px] text-[13.5px] leading-relaxed text-white/70">
             {SITE_CONFIG.brand.name}은 AI가 얼굴 사진만으로도 관상을 읽어드리고, 생년월일을
             넣으면 사주와 결합해 나만의 운세를 풀어주는 무료 체험 서비스예요.
+            {SITE_CONFIG.preopen.free3m ? (
+              <>
+                {" "}지금은 <strong className="text-gold-soft">프리오픈 기념 3개월까지 무료</strong>!
+              </>
+            ) : null}
           </p>
         </div>
 
@@ -149,7 +172,9 @@ export default function HomePage() {
             사진 없이 데모로 먼저 체험하기
           </Link>
           <p className="pt-1 text-[11px] font-semibold text-white/45">
-            가입 없음 · 카드 등록 없음 · 사진은 분석 직후 즉시 폐기
+            {SITE_CONFIG.preopen.free3m
+              ? "프리오픈 기념 3개월(990원) 운세 전원 무료 · 가입 없음 · 카드 등록 없음"
+              : "가입 없음 · 카드 등록 없음 · 사진은 분석 직후 즉시 폐기"}
           </p>
         </div>
       </section>
@@ -223,8 +248,9 @@ export default function HomePage() {
           {SITE_CONFIG.premium.name}
         </h2>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
-          무료 리포트에 이어, 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고
-          있어요.
+          {SITE_CONFIG.preopen.free3m
+            ? "지금은 🌟 프리오픈 감사 이벤트로 3개월 집중 운세까지 무료로 열려 있어요. 이어서 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고 있어요."
+            : "무료 리포트에 이어, 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고 있어요."}
         </p>
         <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-gold-soft/80">
           {SITE_CONFIG.premium.ladderSummary}
@@ -256,6 +282,11 @@ export default function HomePage() {
         <Link href="/reading" className="btn-primary mt-4">
           ✦ 무료로 내 관상 보기
         </Link>
+        {SITE_CONFIG.preopen.free3m ? (
+          <p className="mt-2 text-[11px] font-semibold text-gold-soft/80">
+            🌟 프리오픈 감사 이벤트 · 3개월(990원) 운세 전원 무료
+          </p>
+        ) : null}
       </section>
 
       <SiteFooter />

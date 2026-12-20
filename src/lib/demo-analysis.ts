@@ -1,5 +1,5 @@
-import { SITE_CONFIG } from "@/config/site";
-import { TIMELINE_SPEC } from "./timeline";
+import { SITE_CONFIG, PREOPEN_FREE_3M } from "@/config/site";
+import { TIMELINE_SPEC, isTimelineLocked } from "./timeline";
 import type {
   AnalysisResult,
   FocusId,
@@ -33,7 +33,7 @@ interface Archetype {
   /** 생년월일 없이 사진만으로 본 경우의 관상 인사이트 도입 문장 */
   faceInsightLead: string;
   luckyTip: string;
-  /** 앞으로의 운세 타임라인 맛보기 — [1개월, 3개월, 6개월, 1년, 3년, 5년] */
+  /** 앞으로의 운세 타임라인 맛보기 — [1개월, 3개월, 6개월, 1년, 3년, 5년] (프리오픈 동안 3개월까지 전체 공개) */
   timeline: Array<{ keyword: string; advice: string }>;
 }
 
@@ -674,6 +674,8 @@ function buildDemoTimeline(params: {
       label: spec.label,
       range: spec.range,
       tier: spec.tier,
+      locked: isTimelineLocked(spec),
+      preopenFree: Boolean(spec.preopenFree && PREOPEN_FREE_3M),
       score: periodScore,
       keyword: flavor.keyword,
       headline: TIMELINE_HEADLINES[index](flavor.keyword),

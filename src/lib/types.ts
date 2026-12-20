@@ -63,6 +63,13 @@ export interface TimelineItem {
   range: string;
   /** 무료 공개 / 라이트(3개월) / 스탠다드(6개월) / 골드(1년) / 프리미엄(3년·5년) */
   tier: TimelineTier;
+  /**
+   * 잠금 여부 — false면 점수·흐름 그래프·핵심 조언·행동 팁까지 전체 공개.
+   * 1개월은 항상 무료, 3개월은 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 공개.
+   */
+  locked: boolean;
+  /** 프리오픈 감사 이벤트로 무료 개방된 유료 구간인지 (예: 3개월 라이트 팩 990원 → 0원) */
+  preopenFree?: boolean;
   /** 0~100 운세 지수 */
   score: number;
   /** 한 줄 키워드 (예: "정리의 달") */
@@ -71,9 +78,9 @@ export interface TimelineItem {
   headline: string;
   /** 잠금 카드에서도 살짝 보여주는 티저 문장 */
   teaser: string;
-  /** 핵심 조언 — 1개월은 무료 공개, 유료 구간은 잠금 상세 */
+  /** 핵심 조언 — 무료 공개 구간(1개월·프리오픈 3개월)은 전체 공개, 유료 구간은 잠금 상세 */
   advice: string;
-  /** 세부 포인트·행동 팁 — 1개월은 3개 공개, 유료 구간은 잠금 상세 */
+  /** 세부 포인트·행동 팁 — 무료 공개 구간은 3개 공개, 유료 구간은 잠금 상세 */
   detail: string[];
   /** 구간을 4등분한 흐름 점수(0~100). 1개월은 1~4주차 흐름 */
   flow: number[];

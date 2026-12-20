@@ -1,9 +1,10 @@
+import { PREOPEN_FREE_3M } from "@/config/site";
 import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
 
 /**
  * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 4단 가격 사다리.
  * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
- * - 3개월: 라이트 팩 (예정가 990원) 잠금 미리보기
+ * - 3개월: 라이트 팩 (예정가 990원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
  * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
  * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
  * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
@@ -13,6 +14,10 @@ export interface TimelineSpec {
   label: string;
   range: string;
   tier: TimelineTier;
+  /** 기본 잠금 상태 — false면 항상 전체 공개(1개월) */
+  locked: boolean;
+  /** 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료로 여는 구간 */
+  preopenFree?: boolean;
   /** AI 응답에서 이 구간을 찾을 때 허용하는 키 별칭 */
   aliases: string[];
   flowLabels: string[];
@@ -29,6 +34,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "1개월",
     range: "지금부터 1개월",
     tier: "free",
+    locked: false,
     aliases: ["month1", "1m", "m1", "1month", "1개월", "한달", "1달"],
     flowLabels: ["1주차", "2주차", "3주차", "4주차"],
     fallbackKeyword: "정리의 달",
@@ -47,6 +53,8 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "3개월",
     range: "앞으로 3개월",
     tier: "lite",
+    locked: true,
+    preopenFree: true,
     aliases: ["month3", "3m", "m3", "3month", "3개월", "석달", "분기"],
     flowLabels: ["1개월 차", "2개월 차", "3개월 차", "그 이후"],
     fallbackKeyword: "안정의 분기",
@@ -65,6 +73,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "6개월",
     range: "앞으로 6개월",
     tier: "standard",
+    locked: true,
     aliases: ["month6", "6m", "m6", "6month", "6개월", "반년"],
     flowLabels: ["1~2개월", "3~4개월", "5개월", "6개월"],
     fallbackKeyword: "작은 결실",
@@ -83,6 +92,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "1년",
     range: "앞으로 1년",
     tier: "gold",
+    locked: true,
     aliases: ["year1", "1y", "y1", "1year", "1년", "일년"],
     flowLabels: ["1분기", "2분기", "3분기", "4분기"],
     fallbackKeyword: "방향이 열리는 해",
@@ -101,6 +111,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "3년",
     range: "앞으로 3년",
     tier: "premium",
+    locked: true,
     aliases: ["year3", "3y", "y3", "3year", "3년", "삼년"],
     flowLabels: ["1년 차", "2년 차", "3년 차", "그 이후"],
     fallbackKeyword: "대운의 전환점",
@@ -119,6 +130,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     label: "5년",
     range: "앞으로 5년",
     tier: "premium",
+    locked: true,
     aliases: ["year5", "5y", "y5", "5year", "5년", "오년"],
     flowLabels: ["1~2년 차", "3년 차", "4년 차", "5년 차"],
     fallbackKeyword: "큰 그림의 완성",
@@ -133,6 +145,17 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     ],
   },
 ];
+
+/**
+ * 이 구간이 지금 잠겨 있는지 계산합니다.
+ * 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안에는 preopenFree 구간(3개월)이
+ * 무료로 풀립니다. 결제 정식 오픈 시 플래그 한 줄만 false로 바꾸면 다시 잠깁니다.
+ */
+export function isTimelineLocked(spec: TimelineSpec): boolean {
+  if (!spec.locked) return false;
+  if (spec.preopenFree && PREOPEN_FREE_3M) return false;
+  return true;
+}
 
 export const TIMELINE_TIERS: Record<
   TimelineTier,
@@ -310,6 +333,8 @@ export function normalizeTimeline(raw: unknown, fallback: TimelineFallback = {})
       label: spec.label,
       range: spec.range,
       tier: spec.tier,
+      locked: isTimelineLocked(spec),
+      preopenFree: Boolean(spec.preopenFree && PREOPEN_FREE_3M),
       score,
       keyword,
       headline,

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ReleaseAlertModal, type PaidTier } from "@/components/result/ReleaseAlertModal";
+import { SITE_CONFIG } from "@/config/site";
 import { TIMELINE_SPEC, TIMELINE_TIERS, timelineLabelsForTier } from "@/lib/timeline";
 import type { TimelineItem, TimelineTier } from "@/lib/types";
 
@@ -20,33 +21,64 @@ const LADDER_ORDER: TimelineTier[] = ["free", "lite", "standard", "gold", "premi
 /**
  * '앞으로의 운세 타임라인' 섹션 — 6개 구간 / 4단 가격 사다리.
  * - 1개월: 무료 맛보기 (0원, 점수·4주 흐름 그래프·핵심 조언·행동 팁 전체 공개)
- * - 3개월: 라이트 팩 (예정가 990원) 잠금 미리보기
+ * - 3개월: 🌟 프리오픈 감사 이벤트 동안 무료 전체 공개 (원래 라이트 팩 · 예정가 990원 → 0원)
  * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
  * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
  * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
  */
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
-  const freeItem = items.find((item) => item.tier === "free");
-  const lockedItems = items.filter((item) => item.tier !== "free");
+  const { preopen } = SITE_CONFIG;
+  const freeItems = items.filter((item) => !item.locked);
+  const lockedItems = items.filter((item) => item.locked);
+  const freeTiers = new Set(freeItems.map((item) => item.tier));
 
   return (
     <section className="mt-8" aria-label="앞으로의 운세 타임라인">
       <div className="star-divider">TIMELINE</div>
       <h2 className="section-title mt-4 text-center text-[20px]">앞으로의 운세 타임라인</h2>
       <p className="mt-2 text-center text-[11.5px] leading-relaxed text-white/50">
-        지금부터 <strong className="text-gold-soft">1개월</strong>은 무료로 전부 공개!
-        <br />
-        3개월 라이트 팩 → 6개월 스탠다드 팩 → 1년 골드 팩 → 3·5년 프리미엄 팩으로 이어지는
-        가격 사다리예요.
+        {preopen.free3m ? (
+          <>
+            지금부터 <strong className="text-gold-soft">1개월</strong>과{" "}
+            <strong className="text-gold-soft">3개월</strong>은 무료로 전부 공개!
+            <br />
+            {preopen.badge} — 결제 오픈 전까지 3개월(990원) 운세 전원 무료
+          </>
+        ) : (
+          <>
+            지금부터 <strong className="text-gold-soft">1개월</strong>은 무료로 전부 공개!
+            <br />
+            3개월 라이트 팩 → 6개월 스탠다드 팩 → 1년 골드 팩 → 3·5년 프리미엄 팩으로 이어지는
+            가격 사다리예요.
+          </>
+        )}
       </p>
+
+      {/* 🌟 프리오픈 감사 이벤트 배너 */}
+      {preopen.free3m ? (
+        <div className="mt-3 rounded-2xl border border-gold/45 bg-linear-to-r from-gold/15 via-violet-500/10 to-gold/10 px-3.5 py-3 text-center fade-up">
+          <p className="text-[12px] font-extrabold text-gold-soft">
+            {preopen.badge}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-white/70">
+            {preopen.notice}
+          </p>
+          <p className="mt-1 text-[11.5px] font-extrabold">
+            <span className="text-white/40 line-through">{preopen.originalPrice}</span>
+            <span className="mx-1.5 text-white/40">→</span>
+            <span className="text-mint">{preopen.freePrice}</span>
+          </p>
+        </div>
+      ) : null}
 
       {/* 4단 가격 사다리 한눈에 보기 */}
       <div className="mt-3 grid grid-cols-5 gap-1.5">
         {LADDER_ORDER.map((tier) => {
           const info = TIMELINE_TIERS[tier];
           const labels = timelineLabelsForTier(tier);
-          const isFree = tier === "free";
+          const isFree = freeTiers.has(tier);
+          const isPreopenLite = isFree && tier === "lite";
           const isGoldTier = tier === "gold" || tier === "premium";
           return (
             <div
@@ -67,10 +99,23 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
                 {labels.join("·")}
               </p>
               <p className="mt-0.5 text-[10px] font-extrabold text-white/85">
-                {isFree ? "0원" : info.priceLabel.replace("예정가 ", "")}
+                {isPreopenLite ? (
+                  <>
+                    <span className="text-white/35 line-through">990원</span>{" "}
+                    <span className="text-mint">0원</span>
+                  </>
+                ) : isFree ? (
+                  "0원"
+                ) : (
+                  info.priceLabel.replace("예정가 ", "")
+                )}
               </p>
               <p className="mt-0.5 text-[8.5px] font-bold text-white/45">
-                {isFree ? "무료 맛보기" : info.name.replace(" 팩", "")}
+                {tier === "free"
+                  ? "무료 맛보기"
+                  : isFree
+                    ? "프리오픈 무료"
+                    : info.name.replace(" 팩", "")}
               </p>
             </div>
           );
@@ -78,7 +123,9 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
       </div>
 
       <div className="mt-4 space-y-2.5">
-        {freeItem ? <FreeMonthCard item={freeItem} /> : null}
+        {freeItems.map((item) => (
+          <FreeTimelineCard key={item.key} item={item} />
+        ))}
         {lockedItems.map((item) => (
           <LockedTimelineCard
             key={item.key}
@@ -96,12 +143,14 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 1개월 — 무료 맛보기 전체 공개 카드                                     */
+/* 무료 공개 카드 — 1개월(무료 맛보기) · 프리오픈 3개월(🌟 감사 이벤트)       */
 /* ------------------------------------------------------------------ */
 
-function FreeMonthCard({ item }: { item: TimelineItem }) {
+function FreeTimelineCard({ item }: { item: TimelineItem }) {
   const flowLabels = flowLabelsFor(item);
   const tier = TIMELINE_TIERS[item.tier];
+  const { preopen } = SITE_CONFIG;
+  const isPreopenLite = Boolean(item.preopenFree);
 
   return (
     <article className="gold-frame relative overflow-hidden p-4 fade-up">
@@ -110,17 +159,42 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
         aria-hidden="true"
       />
       <div className="relative">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="rounded-full border border-gold/50 bg-gold/15 px-2.5 py-1 text-[11px] font-extrabold text-gold-soft">
               앞으로 {item.label}
             </span>
             <span className="text-[10.5px] font-bold text-white/45">{item.range}</span>
           </div>
-          <span className="rounded-full border border-mint/40 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
-            무료 맛보기 · {tier.priceLabel}
-          </span>
+          {isPreopenLite ? (
+            <span className="rounded-full border border-gold/60 bg-gold/20 px-2.5 py-1 text-[10px] font-extrabold text-gold-soft">
+              🌟 프리오픈 감사 이벤트
+            </span>
+          ) : (
+            <span className="rounded-full border border-mint/40 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
+              무료 맛보기 · 무료
+            </span>
+          )}
         </div>
+
+        {/* 🌟 프리오픈 감사 이벤트 — 990원 취소선 → 0원 (전원 무료) */}
+        {isPreopenLite ? (
+          <div className="mt-3 rounded-2xl border border-gold/45 bg-gold/10 px-3.5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="rounded-full border border-gold/55 bg-gold/15 px-2.5 py-1 text-[10.5px] font-extrabold text-gold-soft">
+                {preopen.badge}
+              </span>
+              <span className="text-[12.5px] font-extrabold">
+                <span className="text-white/40 line-through">{preopen.originalPrice}</span>
+                <span className="mx-1.5 text-white/40">→</span>
+                <span className="text-mint">{preopen.freePrice}</span>
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-white/70">
+              {preopen.notice}
+            </p>
+          </div>
+        ) : null}
 
         <div className="mt-3 flex items-end justify-between gap-3">
           <div className="min-w-0">
@@ -140,6 +214,8 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
           </div>
         </div>
 
+        <p className="mt-2 text-[12px] leading-relaxed text-white/65">{item.teaser}</p>
+
         <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
           <div
             className="h-full rounded-full bg-linear-to-r from-lilac to-gold"
@@ -147,7 +223,7 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
           />
         </div>
 
-        {/* 4주 흐름 그래프 */}
+        {/* 구간 흐름 그래프 — 1개월은 1~4주차, 3개월은 1~3개월 차 흐름 */}
         <div className="mt-4">
           <div className="flex items-center justify-between">
             <h3 className="text-[12px] font-extrabold text-white">
@@ -177,10 +253,10 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
 
         <p className="mt-3.5 text-[12.5px] leading-relaxed text-white/75">{item.advice}</p>
 
-        {/* 이번 달 구체적 행동 팁 */}
+        {/* 구체적 행동 팁 */}
         <div className="mt-3.5 rounded-2xl border border-gold/25 bg-gold/10 p-3.5">
           <p className="text-[11px] font-extrabold tracking-wide text-gold-soft">
-            이번 달 행동 팁
+            {item.key === "month1" ? "이번 달 행동 팁" : `${item.label} 집중 실천 팁`}
           </p>
           <ul className="mt-2 space-y-2">
             {item.detail.map((tip, index) => (
@@ -202,7 +278,7 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3개월(라이트) · 6개월(스탠다드) · 1년(골드) · 3·5년(프리미엄) 잠금 카드  */
+/* 6개월(스탠다드) · 1년(골드) · 3·5년(프리미엄) 잠금 카드                 */
 /* ------------------------------------------------------------------ */
 
 function LockedTimelineCard({

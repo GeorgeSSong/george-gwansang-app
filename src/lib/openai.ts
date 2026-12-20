@@ -1,4 +1,4 @@
-import { focusLabel, genderLabel, honorificName } from "@/config/site";
+import { PREOPEN_FREE_3M, focusLabel, genderLabel, honorificName } from "@/config/site";
 import { normalizeAiAnalysis } from "./analysis-normalize";
 import { describeElements } from "./saju";
 import type { AnalysisResult, AnalyzeRequest, SajuSummary } from "./types";
@@ -101,6 +101,12 @@ function buildUserPromptText(request: AnalyzeRequest, saju: SajuSummary | null):
 - '생년월일을 입력하면 사주 결합 풀이가 추가된다'는 안내는 문구에 넣지 마세요. (화면에서 따로 안내합니다)`;
   }
 
+  const timelineFreeRule = PREOPEN_FREE_3M
+    ? `- month1(1개월)과 month3(3개월)은 지금 🌟 프리오픈 감사 이벤트로 무료 전체 공개됩니다. 그동안의 ${hasSaju ? "관상·사주" : "관상"} 해석을 바탕으로, month1은 앞으로 한 달의 흐름과 바로 실천할 수 있는 구체적 행동 팁 3개를, month3은 1개월의 흐름이 이어져 자리 잡는 3개월의 변화(점수·키워드·요약·핵심 조언 2문장·구체적 행동 팁 3개·4구간 흐름)를 가장 정성껏 씁니다.
+- month6은 '스탠다드 팩'(예정가 3,900원), year1은 '골드 팩'(예정가 6,900원), year3·year5은 '프리미엄 팩'(예정가 9,900원)으로 잠금 제공됩니다. teaser는 궁금증을 남기는 한 문장, advice와 detail은 잠금 미리보기에 쓰일 구체적 포인트로 씁니다.`
+    : `- month1(1개월)은 무료로 전체 공개됩니다. 그동안의 ${hasSaju ? "관상·사주" : "관상"} 해석을 바탕으로 앞으로 한 달의 흐름과 바로 실천할 수 있는 구체적 행동 팁 3개를 가장 정성껏 씁니다.
+- month3은 '라이트 팩'(예정가 990원), month6은 '스탠다드 팩'(예정가 3,900원), year1은 '골드 팩'(예정가 6,900원), year3·year5은 '프리미엄 팩'(예정가 9,900원)으로 잠금 제공됩니다. teaser는 궁금증을 남기는 한 문장, advice와 detail은 잠금 미리보기에 쓰일 구체적 포인트로 씁니다.`;
+
   return `${profileAndSajuBlock}
 
 {
@@ -137,8 +143,7 @@ function buildUserPromptText(request: AnalyzeRequest, saju: SajuSummary | null):
 
 [타임라인 작성 지침]
 - timeline은 오늘을 기준으로 앞으로의 흐름을 1개월 → 3개월 → 6개월 → 1년 → 3년 → 5년 순으로 점진적으로 확장해 서술하며, 여섯 구간이 서로 모순되지 않게 이어지도록 합니다.
-- month1(1개월)은 무료로 전체 공개됩니다. 그동안의 ${hasSaju ? "관상·사주" : "관상"} 해석을 바탕으로 앞으로 한 달의 흐름과 바로 실천할 수 있는 구체적 행동 팁 3개를 가장 정성껏 씁니다.
-- month3은 '라이트 팩'(예정가 990원), month6은 '스탠다드 팩'(예정가 3,900원), year1은 '골드 팩'(예정가 6,900원), year3·year5은 '프리미엄 팩'(예정가 9,900원)으로 잠금 제공됩니다. teaser는 궁금증을 남기는 한 문장, advice와 detail은 잠금 미리보기에 쓰일 구체적 포인트로 씁니다.
+${timelineFreeRule}
 - month3(3개월)은 1개월의 흐름이 이어져 자리 잡는 초·중반 3개월의 변화를 다루고, month6·year1·year3·year5로 갈수록 더 큰 시야의 흐름으로 확장합니다.
 - flow는 각 구간을 4등분한 운세 지수 4개이며, 현재의 흐름에서 자연스럽게 이어지도록 구성합니다.
 [강조]
@@ -173,7 +178,7 @@ export async function analyzeWithOpenAi(
       body: JSON.stringify({
         model,
         temperature: 0.8,
-        max_tokens: 4500,
+        max_tokens: 5200,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },

@@ -1,4 +1,21 @@
 /**
+ * 🌟 프리오픈 감사 이벤트 — 결제 정식 오픈 전까지 3개월(라이트 팩 · 예정가 990원) 운세를
+ * 전원 무료로 공개합니다. 기본값 true.
+ * 결제를 정식 오픈할 때 NEXT_PUBLIC_PREOPEN_FREE_3M=false (또는 서버 PREOPEN_FREE_3M=false)
+ * 한 줄만 바꾸면 3개월 구간이 다시 유료 잠금으로 돌아갑니다.
+ */
+function readEnvBool(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value.trim() === "") return fallback;
+  return !["false", "0", "off", "no"].includes(value.trim().toLowerCase());
+}
+
+const PREOPEN_FREE_3M_ENV =
+  process.env.NEXT_PUBLIC_PREOPEN_FREE_3M ??
+  (typeof window === "undefined" ? process.env.PREOPEN_FREE_3M : undefined);
+
+export const PREOPEN_FREE_3M = readEnvBool(PREOPEN_FREE_3M_ENV, true);
+
+/**
  * 서비스 전역 설정 — 브랜드명·연락처·프리미엄 훅·문구를 한 곳에서 바꿀 수 있습니다.
  * 브랜드명은 .env의 NEXT_PUBLIC_BRAND_NAME 으로도 덮어쓸 수 있어요.
  */
@@ -24,12 +41,23 @@ export const SITE_CONFIG = {
     email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "",
     hours: "평일 10:00 – 18:00 (KST)",
   },
+  /** 🌟 프리오픈 감사 이벤트 — 결제 오픈 전까지 3개월(990원) 운세 전원 무료 */
+  preopen: {
+    free3m: PREOPEN_FREE_3M,
+    badge: "🌟 프리오픈 감사 이벤트",
+    banner: "🌟 프리오픈 감사 이벤트 · 결제 오픈 전까지 3개월(990원) 운세 전원 무료",
+    shortLine: "프리오픈 기념 3개월(990원) 운세 전원 무료",
+    notice: "결제 오픈 전까지 먼저 찾아주신 분들께 3개월 집중 운세까지 무료로 열어드려요",
+    originalPrice: "990원",
+    freePrice: "0원 (전원 무료)",
+  },
   premium: {
     name: "프리미엄 정밀 관상·대운 전체 리포트",
     priceLabel: "예정가 9,900원",
     /** 4단 가격 사다리 요약 — 랜딩·안내 문구에 사용 */
-    ladderSummary:
-      "무료 맛보기 1개월(0원) → 라이트 팩 3개월(990원) → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)",
+    ladderSummary: PREOPEN_FREE_3M
+      ? "🌟 프리오픈 감사 이벤트 — 1개월·3개월(990원) 전원 무료 → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)"
+      : "무료 맛보기 1개월(0원) → 라이트 팩 3개월(990원) → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)",
     /** 출시 알림 신청 외부 폼(구글폼 등) URL. 비어 있으면 카카오톡 채널/이메일로 안내 */
     alertFormUrl: process.env.NEXT_PUBLIC_PREMIUM_ALERT_URL ?? "",
     highlights: [

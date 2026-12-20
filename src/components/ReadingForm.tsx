@@ -351,7 +351,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       />
 
       <div className="mt-6 fade-up">
-        <span className="label-eyebrow">FREE READING</span>
+        <span className="label-eyebrow">
+          FREE READING · {SITE_CONFIG.preopen.free3m ? "프리오픈 3개월 무료" : "FREE"}
+        </span>
         <h1 className="section-title mt-2 text-[25px] leading-tight">
           오늘의 관상과 사주를
           <br />
@@ -360,8 +362,26 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
           얼굴 사진 한 장만 올려도 AI가 바로 관상을 읽어드려요. 이름·생년월일을 넣으면 사주
           결합 풀이까지 더해져요.
+          {SITE_CONFIG.preopen.free3m ? (
+            <>
+              {" "}
+              <strong className="text-gold-soft">지금은 프리오픈 기념 3개월까지 무료</strong>!
+            </>
+          ) : null}
         </p>
       </div>
+
+      {SITE_CONFIG.preopen.free3m ? (
+        <div className="mt-4 rounded-2xl border border-gold/45 bg-linear-to-r from-gold/15 via-violet-500/10 to-gold/10 px-4 py-3">
+          <p className="text-[12px] font-extrabold leading-relaxed text-gold-soft">
+            {SITE_CONFIG.preopen.banner}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-white/65">
+            {SITE_CONFIG.preopen.notice} 결과 화면에서 1개월·3개월 운세 타임라인을 모두 확인하실 수
+            있어요.
+          </p>
+        </div>
+      ) : null}
 
       {demoMode ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[12px] leading-relaxed text-gold-soft">

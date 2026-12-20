@@ -110,6 +110,11 @@ function EmptyView() {
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
           관상과 사주는 서버에 저장되지 않아요. 얼굴 사진 한 장만 올리면 바로 무료로 확인할 수
           있고, 생년월일을 넣으면 사주 결합 풀이까지 더해져요.
+          {SITE_CONFIG.preopen.free3m ? (
+            <>
+              {" "}지금은 🌟 프리오픈 감사 이벤트로 3개월(990원) 집중 운세까지 전원 무료예요.
+            </>
+          ) : null}
         </p>
         <Link href="/reading" className="btn-primary mt-5">
           ✦ 내 관상 무료로 보기
@@ -176,6 +181,9 @@ function SharedView({ payload }: { payload: SharePayload }) {
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/65">
           얼굴 사진 한 장만으로 이목구비 3대 포인트와 관상 운세를, 생년월일을 넣으면 사주
           결합 풀이까지 무료로 확인해 보세요.
+          {SITE_CONFIG.preopen.free3m
+            ? " 지금은 프리오픈 감사 이벤트로 3개월(990원) 집중 운세까지 전원 무료!"
+            : ""}
         </p>
         <Link href="/reading" className="btn-primary mt-4">
           ✦ 나도 내 관상 무료로 보기
@@ -417,6 +425,18 @@ function ReportView({
       {demo ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[11.5px] leading-relaxed text-gold-soft">
           <strong className="font-extrabold">데모 모드</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
+        </div>
+      ) : null}
+
+      {/* 🌟 프리오픈 감사 이벤트 — 결제 오픈 전까지 3개월(990원) 운세 전원 무료 */}
+      {SITE_CONFIG.preopen.free3m ? (
+        <div className="mt-4 rounded-2xl border border-gold/45 bg-linear-to-r from-gold/15 via-violet-500/10 to-gold/10 px-4 py-3 fade-up">
+          <p className="text-[12px] font-extrabold leading-relaxed text-gold-soft">
+            {SITE_CONFIG.preopen.banner}
+          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-white/65">
+            {SITE_CONFIG.preopen.notice}
+          </p>
         </div>
       ) : null}
 
@@ -778,7 +798,7 @@ function ReportView({
         </article>
       </section>
 
-      {/* 앞으로의 운세 타임라인 (1개월 무료 맛보기 · 3개월/6개월/1년/3·5년 4단 가격 사다리) */}
+      {/* 앞으로의 운세 타임라인 (1개월 무료 · 🌟 프리오픈 감사 이벤트 3개월 무료 · 6개월/1년/3·5년 유료 잠금) */}
       <FortuneTimeline items={timeline} />
 
       {/* 유료 리포트 안내 카드 */}
