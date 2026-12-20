@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { SITE_CONFIG } from "@/config/site";
+import { gaEvent } from "@/lib/ga";
 import {
   PAID_TIER_ORDER,
   TIMELINE_TIERS,
@@ -28,6 +29,10 @@ export function ReleaseAlertModal({
 }) {
   const info = TIMELINE_TIERS[tier];
   const { contact, brand, premium } = SITE_CONFIG;
+
+  useEffect(() => {
+    gaEvent("premium_alert_open", { tier });
+  }, [tier]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

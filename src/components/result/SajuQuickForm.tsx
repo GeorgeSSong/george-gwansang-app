@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
+import { gaEvent } from "@/lib/ga";
 import { makeDemoPlaceholderImage } from "@/lib/image";
 import { saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, Gender } from "@/lib/types";
@@ -87,6 +88,11 @@ export function SajuQuickForm({
       }
 
       saveLastResult(data.result);
+      gaEvent("saju_quick_reanalyze", {
+        calendar_type: calendarType,
+        has_birth_time: Boolean(birthTime) && !timeUnknown,
+        demo,
+      });
       onUpdated(data.result);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {

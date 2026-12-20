@@ -13,6 +13,7 @@ import {
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
+import { gaEvent } from "@/lib/ga";
 import { clearLastPhoto, saveLastPhoto, saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, FocusId, Gender } from "@/lib/types";
 
@@ -137,6 +138,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       return;
     }
 
+    gaEvent("free_analysis_start", {
+      has_birth_date: hasBirthDate,
+      focus,
+      demo: demoMode,
+    });
+
     setSubmitting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 75_000);
@@ -173,6 +180,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       if (photo) saveLastPhoto(photo.dataUrl);
       else clearLastPhoto();
       saveLastResult(data.result);
+      gaEvent("free_analysis_complete", {
+        has_birth_date: hasBirthDate,
+        focus,
+        demo: demoMode,
+      });
       router.push("/result");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {

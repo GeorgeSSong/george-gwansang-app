@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import { SITE_CONFIG } from "@/config/site";
 import "./globals.css";
 
@@ -50,6 +51,7 @@ export default function RootLayout({
       >
         <div className="site-bg" aria-hidden="true" />
         {children}
+        <GoogleAnalytics />
       </body>
     </html>
   );
