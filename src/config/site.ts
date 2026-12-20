@@ -4,8 +4,8 @@
  */
 export const SITE_CONFIG = {
   brand: {
-    name: process.env.NEXT_PUBLIC_BRAND_NAME ?? "조지 관상철학",
-    nameEn: process.env.NEXT_PUBLIC_BRAND_NAME_EN ?? "GEORGE GWANSANG",
+    name: process.env.NEXT_PUBLIC_BRAND_NAME ?? "관상랩",
+    nameEn: process.env.NEXT_PUBLIC_BRAND_NAME_EN ?? "Gwansang Lab",
     /** 로고·공유 카드에 쓰는 한자 표식 */
     mark: "相",
     tagline: "얼굴 한 장과 생년월일로 읽는 나의 관상과 사주",

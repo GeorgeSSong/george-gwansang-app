@@ -1,11 +1,12 @@
-# 🔮 조지 관상철학 — AI 관상 · 사주 무료 체험 웹앱
+# 🔮 관상랩 (Gwansang Lab) — AI 관상 · 사주 무료 체험 웹앱
 
 얼굴 사진 한 장과 생년월일로 **AI 관상(삼정·이목구비·동물상)** 과 **사주 팔자**를 함께 읽어
 재물운·연애운·직장·사업운·올해 대운을 무료로 풀어주는 모바일 우선 Next.js 웹앱입니다.
 
 - 프레임워크: **Next.js 16 (App Router) + React 19 + Tailwind CSS v4 + TypeScript**
 - 배포: Vercel (Next.js 제로 설정)
-- 저장소: `GeorgeSSong/george-gwansang-app` (private)
+- 저장소: `GeorgeSSong/george-gwansang-app`
+- 서비스 주소: https://gwansang-lab-kr.vercel.app
 
 ---
 
@@ -88,9 +89,9 @@ npm run start                # 프로덕션 서버
 | `OPENAI_MODEL` | 선택 | 기본 `gpt-4o-mini` |
 | `OPENAI_TIMEOUT_MS` | 선택 | 기본 `45000` |
 | `OPENAI_BASE_URL` | 선택 | 기본 `https://api.openai.com/v1` (프록시·게이트웨이 사용 시에만 변경) |
-| `NEXT_PUBLIC_SITE_URL` | 배포 시 권장 | 예: `https://george-gwansang-app.vercel.app` (공유 링크·OG 태그) |
-| `NEXT_PUBLIC_BRAND_NAME` | 선택 | 기본 `조지 관상철학` — 이름 변경 시 이 값만 수정 |
-| `NEXT_PUBLIC_BRAND_NAME_EN` | 선택 | 기본 `GEORGE GWANSANG` |
+| `NEXT_PUBLIC_SITE_URL` | 배포 시 권장 | 예: `https://gwansang-lab-kr.vercel.app` (공유 링크·OG 태그) |
+| `NEXT_PUBLIC_BRAND_NAME` | 선택 | 기본 `관상랩` — 이름 변경 시 이 값만 수정 |
+| `NEXT_PUBLIC_BRAND_NAME_EN` | 선택 | 기본 `Gwansang Lab` |
 | `NEXT_PUBLIC_KAKAO_CHANNEL_URL` | 선택 | 카카오톡 채널 URL (비우면 "준비 중" 표시) |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | 선택 | 고객센터 이메일 |
 | `NEXT_PUBLIC_PREMIUM_ALERT_URL` | 선택 | 프리미엄 출시 알림 신청 폼(구글폼 등) URL |
@@ -104,7 +105,7 @@ npm run start                # 프로덕션 서버
 1. Vercel 대시보드 → **Add New Project** → `GeorgeSSong/george-gwansang-app` 저장소 Import
 2. **Environment Variables** 에 아래 등록
    - `OPENAI_API_KEY` (필수)
-   - `NEXT_PUBLIC_SITE_URL` (예: `https://george-gwansang-app.vercel.app`)
+   - `NEXT_PUBLIC_SITE_URL` (예: `https://gwansang-lab-kr.vercel.app`)
    - 선택: `NEXT_PUBLIC_KAKAO_CHANNEL_URL`, `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_PREMIUM_ALERT_URL`
 3. Deploy — Next.js 프로젝트로 자동 인식됩니다. (`vercel.json` 최소 설정 포함)
 
