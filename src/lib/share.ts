@@ -84,6 +84,19 @@ export function buildShareUrl(result: AnalysisResult): string {
   return `${SITE_CONFIG.url}/result?d=${encodeSharePayload(result)}`;
 }
 
+/**
+ * 카카오톡 등 외부 공유용 사이트 링크.
+ * 결과 카드(…?d=)가 아니라 랜딩으로 바로 들어와 유입 추적(utm)이 잡히도록 합니다.
+ */
+export const SHARE_KAKAO_URL = `${SITE_CONFIG.url}/?utm_source=share&utm_medium=kakao`;
+
+/** 이미지 공유 시 카카오톡이 URL을 버리기에 클립보드에 함께 복사해 두는 추천 멘트 */
+export const SHARE_RECOMMEND_TEXT =
+  "내 관상 결과 3개월 무료로 봤어요! 너도 셀카 한 장으로 바로 봐봐";
+
+/** 클립보드에 복사할 추천 멘트 + 사이트 링크 */
+export const SHARE_KAKAO_CLIPBOARD_TEXT = `${SHARE_RECOMMEND_TEXT}\n${SHARE_KAKAO_URL}`;
+
 export function shareFocusHint(focus: FocusId): string {
   switch (focus) {
     case "wealth":

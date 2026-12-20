@@ -18,7 +18,16 @@ import {
   type BeautyMode,
 } from "@/lib/beautify";
 import { ELEMENT_HANJA, ELEMENT_ORDER } from "@/lib/elements";
-import { decodeSharePayload, encodeSharePayload, copyText, type SharePayload } from "@/lib/share";
+import { gaEvent } from "@/lib/ga";
+import {
+  SHARE_KAKAO_CLIPBOARD_TEXT,
+  SHARE_KAKAO_URL,
+  SHARE_RECOMMEND_TEXT,
+  decodeSharePayload,
+  encodeSharePayload,
+  copyText,
+  type SharePayload,
+} from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
 import {
   loadLastBeautyMode,
@@ -254,6 +263,7 @@ function ReportView({
   const [toast, setToast] = useState<string | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
+  const [siteShareBusy, setSiteShareBusy] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 결과 화면 미리보기·공유 카드·사주 보완 재분석에 쓸 사진 (현재 탭에만 보관된 압축본)
@@ -314,15 +324,72 @@ function ReportView({
   async function handleSaveCard() {
     if (cardBusy) return;
     setCardBusy(true);
+    gaEvent("share_card_click", { mode: beautyMode });
+    // iOS 카카오톡은 파일과 함께 보낸 url/text를 버리므로, 이미지 공유와 동시에
+    // 추천 멘트 + 사이트 링크를 클립보드에 미리 복사해 둡니다. (실패 시 무시)
+    const clipboardCopy = (() => {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          return navigator.clipboard
+            .writeText(SHARE_KAKAO_CLIPBOARD_TEXT)
+            .then(() => true)
+            .catch(() => false);
+        }
+      } catch {
+        // 클립보드 API 미지원·권한 거부 시 무시
+      }
+      return Promise.resolve(false);
+    })();
     try {
       const outcome = await saveOrShareCard(result, photo, beautyMode);
-      if (outcome === "shared") showToast("공유 시트를 열었어요");
-      else if (outcome === "downloaded") showToast("결과 카드 이미지를 저장했어요");
-      else if (outcome === "failed") showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+      if (outcome === "shared" || outcome === "downloaded") {
+        const copied = await Promise.race([
+          clipboardCopy,
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1200)),
+        ]);
+        showToast(
+          copied
+            ? "결과 카드 공유 준비 완료! 사이트 링크도 복사해 뒀어요"
+            : "결과 카드 공유 준비 완료!",
+        );
+      } else if (outcome === "failed") {
+        showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+      }
     } catch {
       showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
     } finally {
       setCardBusy(false);
+    }
+  }
+
+  // 파일 없이 제목·문구·URL만 공유 → 카카오톡에 누르면 바로 사이트로 들어오는 OG 링크 카드가 전송됨
+  async function handleShareSiteLink() {
+    if (siteShareBusy) return;
+    setSiteShareBusy(true);
+    gaEvent("share_site_link_click", { channel: "kakao" });
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({
+            title: `${SITE_CONFIG.brand.name} — AI 관상 · 사주 무료 체험`,
+            text: SHARE_RECOMMEND_TEXT,
+            url: SHARE_KAKAO_URL,
+          });
+          showToast("카톡·친구에게 사이트 링크를 보냈어요");
+          return;
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") return;
+          // 공유 시트 실패 시 클립보드 복사로 폴백
+        }
+      }
+      const ok = await copyText(`${SHARE_RECOMMEND_TEXT}\n${SHARE_KAKAO_URL}`);
+      showToast(
+        ok
+          ? "사이트 링크를 복사했어요! 카톡에 붙여넣어 보내보세요"
+          : "복사에 실패했어요. 잠시 후 다시 시도해 주세요",
+      );
+    } finally {
+      setSiteShareBusy(false);
     }
   }
 
@@ -819,6 +886,14 @@ function ReportView({
           >
             {cardBusy ? "카드 만드는 중…" : "📸 결과 카드 저장 · 공유"}
           </button>
+          <button
+            type="button"
+            onClick={handleShareSiteLink}
+            disabled={siteShareBusy}
+            className="btn-primary"
+          >
+            {siteShareBusy ? "여는 중…" : "🔗 카톡·친구에게 사이트 링크 보내기"}
+          </button>
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -852,8 +927,8 @@ function ReportView({
           </Link>
           <p className="pt-1 text-center text-[10.5px] leading-relaxed text-white/40">
             링크에는 한 줄 관상·점수·동물상·기운 요약만 담기며, 사진과 생년월일은 포함되지
-            않아요. 결과 카드는 선택한 뷰티 필터({beautyChipLabel(beautyMode)})가 적용된 사진이 함께
-            들어가요.
+            않아요. 결과 카드는 선택한 뷰티 필터({beautyChipLabel(beautyMode)})가 적용된 사진과
+            하단 QR코드가 함께 들어가고, 사이트 링크도 클립보드에 복사돼요.
           </p>
         </div>
       </section>

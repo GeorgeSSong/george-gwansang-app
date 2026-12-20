@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import { SITE_CONFIG, honorificName } from "@/config/site";
 import {
   beautyChipLabel,
@@ -61,6 +62,43 @@ function tokenize(text: string): string[] {
     tokens.push(word);
   }
   return tokens;
+}
+
+/**
+ * 카드 하단에 그릴 QR코드 — 순수 JS(qrcode-generator)로 모듈을 직접 그립니다.
+ * 흰색 둥근 배경(콰이어트 존 역할) 위에 다크 모듈을 그려 다크 카드·카톡 압축 이미지에서도
+ * 아이폰 카메라/카톡 "꾹 눌러 링크 열기"가 잘 인식하도록 합니다.
+ */
+function drawQrCode(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+): void {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const count = qr.getModuleCount();
+
+  roundRect(ctx, x, y, size, size, 18);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+
+  // 흰 여백(최소 2모듈 이상)을 남기고 모듈을 정수 픽셀 크기로 선명하게 그림
+  const inner = size - 12;
+  const cell = Math.max(1, Math.floor(inner / count));
+  const qrSize = cell * count;
+  const offsetX = Math.round(x + (size - qrSize) / 2);
+  const offsetY = Math.round(y + (size - qrSize) / 2);
+  ctx.fillStyle = "#0b0618";
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (qr.isDark(row, col)) {
+        ctx.fillRect(offsetX + col * cell, offsetY + row * cell, cell, cell);
+      }
+    }
+  }
 }
 
 /** 한글·영문 혼용 텍스트를 maxWidth에 맞춰 줄바꿈 (단어 우선, 너무 길면 글자 단위) */
@@ -298,7 +336,7 @@ export function buildShareCardCanvas(
   ctx.textBaseline = "alphabetic";
 
   // 8) 점수 카드
-  const cardTop = Math.max(cursorY + 34, 560);
+  const cardTop = Math.max(cursorY + 26, 560);
   const cardH = 208;
   roundRect(ctx, PAD, cardTop, W - PAD * 2, cardH, 40);
   ctx.fillStyle = "rgba(255, 255, 255, 0.055)";
@@ -338,18 +376,18 @@ export function buildShareCardCanvas(
 
   // 9) 키워드 칩
   let chipX = PAD;
-  const chipY = cardTop + cardH + 30;
-  const chipH = 54;
+  const chipY = cardTop + cardH + 24;
+  const chipH = 50;
   for (const keyword of result.keywords.slice(0, 4)) {
-    ctx.font = `600 26px ${SANS}`;
+    ctx.font = `600 25px ${SANS}`;
     const w = ctx.measureText(keyword).width + 44;
     if (chipX + w > W - PAD) break;
     chipX = drawChip(ctx, keyword, chipX, chipY, chipH) + 14;
   }
 
   // 10) 하단 운세 3종 박스
-  const boxTop = 1084;
-  const boxH = 138;
+  const boxTop = 1022;
+  const boxH = 116;
   const gap = 20;
   const boxW = (W - PAD * 2 - gap * 2) / 3;
   const boxes: Array<{ label: string; score: number }> = [
@@ -367,36 +405,68 @@ export function buildShareCardCanvas(
     ctx.stroke();
 
     ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
-    ctx.font = `600 25px ${SANS}`;
+    ctx.font = `600 24px ${SANS}`;
     ctx.textAlign = "center";
-    ctx.fillText(box.label, bx + boxW / 2, boxTop + 48);
+    ctx.fillText(box.label, bx + boxW / 2, boxTop + 42);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 54px ${SANS}`;
+    ctx.font = `800 50px ${SANS}`;
     const scoreText = String(box.score);
     const sw = ctx.measureText(scoreText).width;
-    ctx.fillText(scoreText, bx + boxW / 2, boxTop + 108);
+    ctx.fillText(scoreText, bx + boxW / 2, boxTop + 94);
     ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
-    ctx.font = `600 22px ${SANS}`;
-    ctx.fillText("/100", bx + boxW / 2 + sw / 2 + 26, boxTop + 106);
+    ctx.font = `600 21px ${SANS}`;
+    ctx.fillText("/100", bx + boxW / 2 + sw / 2 + 25, boxTop + 92);
     ctx.textAlign = "left";
   });
 
-  // 11) 푸터
+  // 11) 푸터 — 사이트 QR코드 + 주소 강조 (아이폰 카톡에서 이미지를 꾹 누르면 QR 링크 인식)
   const urlHost = SITE_CONFIG.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
-  ctx.font = `700 25px ${SANS}`;
-  ctx.fillText(`${SITE_CONFIG.brand.name} · ${urlHost}`, W / 2, 1268);
+  const footerTop = 1150;
+  const footerH = 188;
+  roundRect(ctx, PAD, footerTop, W - PAD * 2, footerH, 36);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(242, 198, 109, 0.38)";
+  ctx.stroke();
 
-  ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
-  ctx.font = `500 22px ${SANS}`;
-  ctx.fillText(
-    "얼굴 사진은 분석 직후 서버에서 즉시 폐기 · 재미와 참고를 위한 콘텐츠",
-    W / 2,
-    1308,
-  );
+  const qrBoxSize = 176;
+  const qrX = W - PAD - 16 - qrBoxSize;
+  const qrY = footerTop + (footerH - qrBoxSize) / 2;
+  drawQrCode(ctx, SITE_CONFIG.url, qrX, qrY, qrBoxSize);
+
+  const footerTextX = PAD + 30;
   ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+
+  ctx.fillStyle = GOLD_SOFT;
+  ctx.font = `800 31px ${SANS}`;
+  ctx.fillText(
+    SITE_CONFIG.preopen.free3m ? "나도 3개월 무료 관상 보러 가기" : "나도 무료 관상 보러 가기",
+    footerTextX,
+    footerTop + 56,
+  );
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `800 32px ${SANS}`;
+  ctx.fillText(urlHost, footerTextX, footerTop + 100);
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.62)";
+  ctx.font = `600 20px ${SANS}`;
+  ctx.fillText(
+    `${SITE_CONFIG.brand.name} · 셀카 한 장으로 무료 관상·사주`,
+    footerTextX,
+    footerTop + 136,
+  );
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+  ctx.font = `500 17px ${SANS}`;
+  ctx.fillText(
+    "얼굴 사진은 분석 직후 즉시 폐기 · 재미와 참고용 콘텐츠",
+    footerTextX,
+    footerTop + 166,
+  );
 
   return canvas;
 }
