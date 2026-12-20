@@ -165,12 +165,13 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
       totalAmount: info.price,
       currency: PortOne.PaymentCurrency.KRW,
       payMethod: PortOne.PaymentPayMethod.EASY_PAY,
-      easyPay: {
-        easyPayProvider:
-          params.method === "kakaopay"
-            ? PortOne.EasyPayProvider.KAKAOPAY
-            : PortOne.EasyPayProvider.TOSSPAY,
-      },
+      // 카카오페이 채널은 간편결제 제공자 지정이 필요하고,
+      // 토스페이(tosspay) 직계약 채널은 EASY_PAY 만으로 호출합니다.
+      // (easyPayProvider 를 넘기면 "TOSSPAY 에 대해 지원하지 않는 기능" 오류)
+      easyPay:
+        params.method === "kakaopay"
+          ? { easyPayProvider: PortOne.EasyPayProvider.KAKAOPAY }
+          : undefined,
       redirectUrl: params.redirectUrl,
       customer: params.customerName ? { fullName: params.customerName } : undefined,
     });
