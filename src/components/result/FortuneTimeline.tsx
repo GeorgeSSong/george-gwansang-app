@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { ReleaseAlertModal, type PaidTier } from "@/components/result/ReleaseAlertModal";
-import { TIMELINE_SPEC, TIMELINE_TIERS } from "@/lib/timeline";
-import type { TimelineItem } from "@/lib/types";
+import { TIMELINE_SPEC, TIMELINE_TIERS, timelineLabelsForTier } from "@/lib/timeline";
+import type { TimelineItem, TimelineTier } from "@/lib/types";
 
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -14,11 +14,16 @@ function flowLabelsFor(item: TimelineItem): string[] {
   return spec?.flowLabels ?? ["1구간", "2구간", "3구간", "4구간"];
 }
 
+/** 가격 사다리 순서 (무료 맛보기 → 4개 유료 팩) */
+const LADDER_ORDER: TimelineTier[] = ["free", "lite", "standard", "gold", "premium"];
+
 /**
- * '앞으로의 운세 타임라인' 섹션.
- * - 1개월: 무료 전체 공개 (점수·4주 흐름 그래프·핵심 조언·행동 팁)
- * - 6개월 · 1년: 베이직 팩 (예정가 990원) 잠금 미리보기
- * - 3년 · 5년: 프리미엄 팩 (예정가 3,900원) 잠금 미리보기
+ * '앞으로의 운세 타임라인' 섹션 — 6개 구간 / 4단 가격 사다리.
+ * - 1개월: 무료 맛보기 (0원, 점수·4주 흐름 그래프·핵심 조언·행동 팁 전체 공개)
+ * - 3개월: 라이트 팩 (예정가 990원) 잠금 미리보기
+ * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
+ * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
+ * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
  */
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
@@ -32,8 +37,45 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
       <p className="mt-2 text-center text-[11.5px] leading-relaxed text-white/50">
         지금부터 <strong className="text-gold-soft">1개월</strong>은 무료로 전부 공개!
         <br />
-        6개월·1년은 베이직 팩, 3년·5년은 프리미엄 팩으로 이어지는 점진적 타임라인이에요.
+        3개월 라이트 팩 → 6개월 스탠다드 팩 → 1년 골드 팩 → 3·5년 프리미엄 팩으로 이어지는
+        가격 사다리예요.
       </p>
+
+      {/* 4단 가격 사다리 한눈에 보기 */}
+      <div className="mt-3 grid grid-cols-5 gap-1.5">
+        {LADDER_ORDER.map((tier) => {
+          const info = TIMELINE_TIERS[tier];
+          const labels = timelineLabelsForTier(tier);
+          const isFree = tier === "free";
+          const isGoldTier = tier === "gold" || tier === "premium";
+          return (
+            <div
+              key={tier}
+              className={`rounded-xl border px-1 py-2 text-center ${
+                isFree
+                  ? "border-mint/40 bg-mint/10"
+                  : isGoldTier
+                    ? "border-gold/35 bg-gold/[0.07]"
+                    : "border-lilac/30 bg-violet-500/[0.08]"
+              }`}
+            >
+              <p
+                className={`text-[10px] font-extrabold ${
+                  isFree ? "text-mint" : isGoldTier ? "text-gold-soft" : "text-lilac"
+                }`}
+              >
+                {labels.join("·")}
+              </p>
+              <p className="mt-0.5 text-[10px] font-extrabold text-white/85">
+                {isFree ? "0원" : info.priceLabel.replace("예정가 ", "")}
+              </p>
+              <p className="mt-0.5 text-[8.5px] font-bold text-white/45">
+                {isFree ? "무료 맛보기" : info.name.replace(" 팩", "")}
+              </p>
+            </div>
+          );
+        })}
+      </div>
 
       <div className="mt-4 space-y-2.5">
         {freeItem ? <FreeMonthCard item={freeItem} /> : null}
@@ -54,11 +96,12 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 1개월 — 무료 전체 공개 카드                                           */
+/* 1개월 — 무료 맛보기 전체 공개 카드                                     */
 /* ------------------------------------------------------------------ */
 
 function FreeMonthCard({ item }: { item: TimelineItem }) {
   const flowLabels = flowLabelsFor(item);
+  const tier = TIMELINE_TIERS[item.tier];
 
   return (
     <article className="gold-frame relative overflow-hidden p-4 fade-up">
@@ -75,7 +118,7 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
             <span className="text-[10.5px] font-bold text-white/45">{item.range}</span>
           </div>
           <span className="rounded-full border border-mint/40 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
-            무료 공개
+            무료 맛보기 · {tier.priceLabel}
           </span>
         </div>
 
@@ -159,7 +202,7 @@ function FreeMonthCard({ item }: { item: TimelineItem }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 6개월·1년(베이직) / 3년·5년(프리미엄) — 잠금 미리보기 카드              */
+/* 3개월(라이트) · 6개월(스탠다드) · 1년(골드) · 3·5년(프리미엄) 잠금 카드  */
 /* ------------------------------------------------------------------ */
 
 function LockedTimelineCard({
@@ -170,16 +213,16 @@ function LockedTimelineCard({
   onOpen: () => void;
 }) {
   const tier = TIMELINE_TIERS[item.tier];
-  const isPremium = item.tier === "premium";
+  const isGoldTier = item.tier === "gold" || item.tier === "premium";
   const flowLabels = flowLabelsFor(item);
 
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${item.label} ${tier.name} 잠금 미리보기 — 눌러서 출시 알림 신청`}
+      aria-label={`앞으로 ${item.label} ${tier.name}(${tier.priceLabel}) 잠금 미리보기 — 눌러서 출시 알림 신청`}
       className={`${
-        isPremium ? "gold-frame" : "glass"
+        isGoldTier ? "gold-frame" : "glass"
       } group relative block w-full overflow-hidden p-4 text-left transition active:scale-[0.99]`}
     >
       {/* 기간 제목 · 점수 티저는 살짝 보이게 */}
@@ -187,7 +230,7 @@ function LockedTimelineCard({
         <div className="flex items-center gap-2">
           <span
             className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${
-              isPremium
+              isGoldTier
                 ? "border-gold/50 bg-gold/15 text-gold-soft"
                 : "border-lilac/45 bg-violet-500/15 text-lilac"
             }`}
@@ -198,7 +241,7 @@ function LockedTimelineCard({
         </div>
         <span
           className={`rounded-full border px-2.5 py-1 text-[9.5px] font-extrabold ${
-            isPremium
+            isGoldTier
               ? "border-gold/45 bg-gold/10 text-gold-soft"
               : "border-lilac/40 bg-violet-500/10 text-lilac"
           }`}
@@ -264,12 +307,12 @@ function LockedTimelineCard({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5">
           <span
             className={`rounded-full border px-4 py-1.5 text-[11.5px] font-extrabold shadow-lg backdrop-blur ${
-              isPremium
+              isGoldTier
                 ? "border-gold/45 bg-night-900/85 text-gold-soft"
                 : "border-lilac/45 bg-night-900/85 text-lilac"
             }`}
           >
-            🔒 {tier.name} · {tier.priceLabel}
+            🔒 {item.label} {tier.name} · {tier.priceLabel}
           </span>
           <span className="rounded-full bg-night-900/70 px-2.5 py-1 text-[10px] font-bold text-white/65 backdrop-blur group-hover:text-white/90">
             눌러서 출시 알림 신청 →

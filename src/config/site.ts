@@ -24,7 +24,10 @@ export const SITE_CONFIG = {
   },
   premium: {
     name: "프리미엄 정밀 관상·대운 전체 리포트",
-    priceLabel: "예정가 3,900원",
+    priceLabel: "예정가 9,900원",
+    /** 4단 가격 사다리 요약 — 랜딩·안내 문구에 사용 */
+    ladderSummary:
+      "무료 맛보기 1개월(0원) → 라이트 팩 3개월(990원) → 스탠다드 팩 6개월(3,900원) → 골드 팩 1년(6,900원) → 프리미엄 팩 3·5년(9,900원)",
     /** 출시 알림 신청 외부 폼(구글폼 등) URL. 비어 있으면 카카오톡 채널/이메일로 안내 */
     alertFormUrl: process.env.NEXT_PUBLIC_PREMIUM_ALERT_URL ?? "",
     highlights: [

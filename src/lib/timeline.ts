@@ -1,10 +1,12 @@
 import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
 
 /**
- * 앞으로의 운세 타임라인 공통 규격.
- * - 1개월: 무료 공개 (점수·흐름·행동 팁 전체 공개)
- * - 6개월·1년: 베이직 팩 (예정가 990원) 잠금 미리보기
- * - 3년·5년: 프리미엄 팩 (예정가 3,900원) 잠금 미리보기
+ * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 4단 가격 사다리.
+ * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
+ * - 3개월: 라이트 팩 (예정가 990원) 잠금 미리보기
+ * - 6개월: 스탠다드 팩 (예정가 3,900원) 잠금 미리보기
+ * - 1년: 골드 팩 (예정가 6,900원) 잠금 미리보기
+ * - 3년·5년: 프리미엄 팩 (예정가 9,900원) 잠금 미리보기
  */
 export interface TimelineSpec {
   key: TimelineKey;
@@ -41,10 +43,28 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     ],
   },
   {
+    key: "month3",
+    label: "3개월",
+    range: "앞으로 3개월",
+    tier: "lite",
+    aliases: ["month3", "3m", "m3", "3month", "3개월", "석달", "분기"],
+    flowLabels: ["1개월 차", "2개월 차", "3개월 차", "그 이후"],
+    fallbackKeyword: "안정의 분기",
+    fallbackHeadline: "흐름이 자리 잡기 시작하는 3개월",
+    fallbackTeaser: "3개월 동안 기운이 어떤 자리로 이어지는지 미리 보여드려요.",
+    fallbackAdvice:
+      "작은 습관이 자리 잡고 주변과의 흐름이 구체적으로 드러나는 시기예요. 서두르지 않고 꾸준히 이어가 보세요.",
+    fallbackDetail: [
+      "첫 달에 정한 습관이 두 달째에 몸에 익기 시작해요.",
+      "주변과의 약속과 일정을 정리하면 신뢰가 한층 단단해집니다.",
+      "한 분기의 끝에서 지금까지의 변화를 돌아보고 다음 계획을 세워보세요.",
+    ],
+  },
+  {
     key: "month6",
     label: "6개월",
     range: "앞으로 6개월",
-    tier: "basic",
+    tier: "standard",
     aliases: ["month6", "6m", "m6", "6month", "6개월", "반년"],
     flowLabels: ["1~2개월", "3~4개월", "5개월", "6개월"],
     fallbackKeyword: "작은 결실",
@@ -62,7 +82,7 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
     key: "year1",
     label: "1년",
     range: "앞으로 1년",
-    tier: "basic",
+    tier: "gold",
     aliases: ["year1", "1y", "y1", "1year", "1년", "일년"],
     flowLabels: ["1분기", "2분기", "3분기", "4분기"],
     fallbackKeyword: "방향이 열리는 해",
@@ -123,17 +143,37 @@ export const TIMELINE_TIERS: Record<
     priceLabel: "무료",
     summary: "지금부터 1개월 운세 흐름 전체",
   },
-  basic: {
-    name: "베이직 팩",
+  lite: {
+    name: "라이트 팩",
     priceLabel: "예정가 990원",
-    summary: "앞으로 6개월 · 1년 점진적 운세 타임라인",
+    summary: "앞으로 3개월 운세 흐름",
+  },
+  standard: {
+    name: "스탠다드 팩",
+    priceLabel: "예정가 3,900원",
+    summary: "앞으로 6개월 운세 타임라인",
+  },
+  gold: {
+    name: "골드 팩",
+    priceLabel: "예정가 6,900원",
+    summary: "앞으로 1년 운세 타임라인",
   },
   premium: {
     name: "프리미엄 팩",
-    priceLabel: "예정가 3,900원",
+    priceLabel: "예정가 9,900원",
     summary: "앞으로 3년 · 5년 중장기 대운 전환점 전체",
   },
 };
+
+/** 유료 팩 정렬 순서 — 가격 사다리(990 → 3,900 → 6,900 → 9,900원) */
+export const PAID_TIER_ORDER = ["lite", "standard", "gold", "premium"] as const;
+
+export type PaidTier = (typeof PAID_TIER_ORDER)[number];
+
+/** 유료 팩 하나에 포함된 기간 라벨 목록 (예: lite → ["3개월"]) */
+export function timelineLabelsForTier(tier: TimelineTier): string[] {
+  return TIMELINE_SPEC.filter((spec) => spec.tier === tier).map((spec) => spec.label);
+}
 
 export interface TimelineFallback {
   /** 전체 운세 지수 — AI가 점수를 빠뜨렸을 때 구간별 기본값의 기준 */
@@ -204,10 +244,11 @@ function toEntries(raw: unknown): Array<{ keys: string[]; value: Record<string, 
 
 const FLOW_OFFSETS: number[][] = [
   [-5, -1, 2, 4],
-  [-4, -1, 2, 5],
-  [-3, 0, 3, 5],
+  [-4, -1, 1, 4],
+  [-3, 0, 2, 5],
   [-2, 1, 4, 6],
   [-1, 2, 5, 8],
+  [0, 3, 6, 9],
 ];
 
 function defaultFlow(score: number, index: number): number[] {
@@ -231,7 +272,7 @@ function normalizeFlow(v: unknown, score: number, index: number): number[] {
 }
 
 /**
- * 어떤 형태의 AI 응답이 와도 항상 1개월·6개월·1년·3년·5년 5개 구간을
+ * 어떤 형태의 AI 응답이 와도 항상 1개월·3개월·6개월·1년·3년·5년 6개 구간을
  * 안전하게 만들어 돌려줍니다. (누락·범위 초과·타입 오류 보정)
  */
 export function normalizeTimeline(raw: unknown, fallback: TimelineFallback = {}): TimelineItem[] {
@@ -239,7 +280,7 @@ export function normalizeTimeline(raw: unknown, fallback: TimelineFallback = {})
   const energy = fallback.energy?.trim();
   const entries = toEntries(raw);
   const useIndexFallback = entries.length === TIMELINE_SPEC.length;
-  const baseScoreOffsets = [0, -1, 0, 1, 2];
+  const baseScoreOffsets = [0, -1, 0, 1, 2, 3];
 
   return TIMELINE_SPEC.map((spec, index) => {
     const tokens = new Set([spec.key, spec.label, ...spec.aliases].map(normalizeToken));

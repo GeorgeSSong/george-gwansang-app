@@ -222,6 +222,9 @@ export default function HomePage() {
           무료 리포트에 이어, 평생 대운 흐름과 40개 관상 포인트까지 담은 정밀 리포트를 준비하고
           있어요.
         </p>
+        <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-gold-soft/80">
+          {SITE_CONFIG.premium.ladderSummary}
+        </p>
       </section>
 
       {/* FAQ */}

@@ -95,6 +95,7 @@ function buildUserPromptText(request: AnalyzeRequest, saju: SajuSummary): string
   },
   "timeline": {
     "month1": { "score": 0~100 정수, "keyword": "2~8자 한 줄 키워드", "headline": "10~24자 한 줄 요약", "teaser": "1문장 미리보기", "advice": "지금부터 1개월 핵심 조언 2문장", "detail": ["이번 달에 바로 실천할 구체적 행동 팁 3개 (각 18~40자)"], "flow": [0~100 정수 4개 — 1~4주차 흐름] },
+    "month3": { "score": 0~100 정수, "keyword": "2~8자 키워드", "headline": "10~24자 요약", "teaser": "1문장 미리보기", "advice": "앞으로 3개월 핵심 조언 2문장", "detail": ["3개월 구간 상세 포인트 3개 (각 18~40자)"], "flow": [0~100 정수 4개 — 1~3개월 차 흐름] },
     "month6": { "score": 0~100 정수, "keyword": "2~8자 키워드", "headline": "10~24자 요약", "teaser": "1문장 미리보기", "advice": "앞으로 6개월 핵심 조언 2문장", "detail": ["6개월 구간 상세 포인트 3개 (각 18~40자)"], "flow": [0~100 정수 4개] },
     "year1": { "score": 0~100 정수, "keyword": "2~8자 키워드", "headline": "10~24자 요약", "teaser": "1문장 미리보기", "advice": "앞으로 1년 핵심 조언 2문장", "detail": ["1년 구간 상세 포인트 3개 (각 18~40자)"], "flow": [0~100 정수 4개] },
     "year3": { "score": 0~100 정수, "keyword": "2~8자 키워드", "headline": "10~24자 요약", "teaser": "1문장 미리보기", "advice": "앞으로 3년 핵심 조언 2문장", "detail": ["3년 구간 상세 포인트 3개 (각 18~40자)"], "flow": [0~100 정수 4개] },
@@ -105,9 +106,10 @@ function buildUserPromptText(request: AnalyzeRequest, saju: SajuSummary): string
 }
 
 [타임라인 작성 지침]
-- timeline은 오늘을 기준으로 앞으로의 흐름을 1개월 → 6개월 → 1년 → 3년 → 5년 순으로 점진적으로 확장해 서술하며, 다섯 구간이 서로 모순되지 않게 이어지도록 합니다.
+- timeline은 오늘을 기준으로 앞으로의 흐름을 1개월 → 3개월 → 6개월 → 1년 → 3년 → 5년 순으로 점진적으로 확장해 서술하며, 여섯 구간이 서로 모순되지 않게 이어지도록 합니다.
 - month1(1개월)은 무료로 전체 공개됩니다. 그동안의 관상·사주 해석을 바탕으로 앞으로 한 달의 흐름과 바로 실천할 수 있는 구체적 행동 팁 3개를 가장 정성껏 씁니다.
-- month6·year1은 '베이직 팩', year3·year5은 '프리미엄 팩'으로 잠금 제공됩니다. teaser는 궁금증을 남기는 한 문장, advice와 detail은 잠금 미리보기에 쓰일 구체적 포인트로 씁니다.
+- month3은 '라이트 팩'(예정가 990원), month6은 '스탠다드 팩'(예정가 3,900원), year1은 '골드 팩'(예정가 6,900원), year3·year5은 '프리미엄 팩'(예정가 9,900원)으로 잠금 제공됩니다. teaser는 궁금증을 남기는 한 문장, advice와 detail은 잠금 미리보기에 쓰일 구체적 포인트로 씁니다.
+- month3(3개월)은 1개월의 흐름이 이어져 자리 잡는 초·중반 3개월의 변화를 다루고, month6·year1·year3·year5로 갈수록 더 큰 시야의 흐름으로 확장합니다.
 - flow는 각 구간을 4등분한 운세 지수 4개이며, 현재의 흐름에서 자연스럽게 이어지도록 구성합니다.
 [강조]
 - 신청자의 관심 분야(${focusLabel(request.focus)})와 관련된 조언은 더 구체적이고 따뜻하게 써 주세요.
@@ -141,7 +143,7 @@ export async function analyzeWithOpenAi(
       body: JSON.stringify({
         model,
         temperature: 0.8,
-        max_tokens: 3600,
+        max_tokens: 4200,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },

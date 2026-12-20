@@ -3,8 +3,8 @@ export type CalendarType = "solar" | "lunar";
 export type FocusId = "wealth" | "love" | "career" | "overall";
 export type FeaturePart = "eyes" | "noseMouth" | "jawBalance";
 export type FortuneKey = "wealth" | "love" | "career" | "yearly" | "overall";
-export type TimelineKey = "month1" | "month6" | "year1" | "year3" | "year5";
-export type TimelineTier = "free" | "basic" | "premium";
+export type TimelineKey = "month1" | "month3" | "month6" | "year1" | "year3" | "year5";
+export type TimelineTier = "free" | "lite" | "standard" | "gold" | "premium";
 
 export interface AnalyzeRequest {
   image: string; // data:image/jpeg;base64,...
@@ -55,11 +55,11 @@ export interface FortuneItem {
 
 export interface TimelineItem {
   key: TimelineKey;
-  /** "1개월" · "6개월" · "1년" · "3년" · "5년" */
+  /** "1개월" · "3개월" · "6개월" · "1년" · "3년" · "5년" */
   label: string;
   /** "지금부터 1개월" 처럼 기간을 풀어 쓴 문구 */
   range: string;
-  /** 무료 공개 / 베이직(6개월·1년) / 프리미엄(3년·5년) */
+  /** 무료 공개 / 라이트(3개월) / 스탠다드(6개월) / 골드(1년) / 프리미엄(3년·5년) */
   tier: TimelineTier;
   /** 0~100 운세 지수 */
   score: number;
@@ -92,7 +92,7 @@ export interface AnalysisResult {
     comment: string;
   };
   fortunes: Record<FortuneKey, FortuneItem>;
-  /** 앞으로의 운세 타임라인 — 항상 1개월·6개월·1년·3년·5년 5개 구간 */
+  /** 앞으로의 운세 타임라인 — 항상 1개월·3개월·6개월·1년·3년·5년 6개 구간 */
   timeline: TimelineItem[];
   sajuInsight: string;
   luckyTip: string;

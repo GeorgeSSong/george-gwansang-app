@@ -2,14 +2,22 @@
 
 import { useEffect } from "react";
 import { SITE_CONFIG } from "@/config/site";
-import { TIMELINE_TIERS } from "@/lib/timeline";
-import type { TimelineTier } from "@/lib/types";
+import {
+  PAID_TIER_ORDER,
+  TIMELINE_TIERS,
+  timelineLabelsForTier,
+  type PaidTier,
+} from "@/lib/timeline";
 
-export type PaidTier = Exclude<TimelineTier, "free">;
+export type { PaidTier };
 
 /**
- * 유료 티어(베이직 990원 / 프리미엄 3,900원) 출시 알림 신청 모달.
+ * 유료 팩 출시 알림 신청 모달.
  * 타임라인 잠금 카드와 하단 유료 리포트 안내 카드가 함께 사용합니다.
+ * - 라이트 팩 (3개월 · 예정가 990원)
+ * - 스탠다드 팩 (6개월 · 예정가 3,900원)
+ * - 골드 팩 (1년 · 예정가 6,900원)
+ * - 프리미엄 팩 (3년·5년 · 예정가 9,900원)
  */
 export function ReleaseAlertModal({
   tier,
@@ -29,6 +37,8 @@ export function ReleaseAlertModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const periodText = timelineLabelsForTier(tier).join(" · ");
+
   const mailtoHref = contact.email
     ? `mailto:${contact.email}?subject=${encodeURIComponent(
         `[${brand.name}] ${info.name} 출시 알림 신청`,
@@ -39,15 +49,16 @@ export function ReleaseAlertModal({
 
   const hasChannel = Boolean(premium.alertFormUrl || contact.kakaoChannelUrl || mailtoHref);
   const isPremium = tier === "premium";
+  const isGoldTier = tier === "gold" || isPremium;
 
   const included = isPremium
     ? [
-        "3년 · 5년 중장기 대운 전환점 전체",
+        `${periodText} 중장기 대운 전환점 전체`,
         "기간별 점수·키워드·흐름 그래프",
         ...premium.highlights.slice(1, 3).map((item) => item.title),
       ]
     : [
-        "6개월 · 1년 점진적 운세 타임라인",
+        `${periodText} 운세 타임라인`,
         "기간별 점수·키워드와 4단계 흐름 그래프",
         "구간별 핵심 조언과 행동 가이드",
       ];
@@ -86,10 +97,30 @@ export function ReleaseAlertModal({
           채널에서 가장 먼저 출시 소식을 받아보세요.
         </p>
 
+        {/* 4단 가격 사다리 — 현재 선택한 팩 강조 */}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {PAID_TIER_ORDER.map((t) => {
+            const tierInfo = TIMELINE_TIERS[t];
+            const active = t === tier;
+            return (
+              <span
+                key={t}
+                className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold ${
+                  active
+                    ? "border-gold/60 bg-gold/15 text-gold-soft"
+                    : "border-white/10 bg-white/5 text-white/45"
+                }`}
+              >
+                {tierInfo.name.replace(" 팩", "")} {tierInfo.priceLabel.replace("예정가 ", "")}
+              </span>
+            );
+          })}
+        </div>
+
         <ul className="mt-3 space-y-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
           {included.map((line) => (
             <li key={line} className="flex gap-2 text-[11.5px] leading-relaxed text-white/70">
-              <span className={isPremium ? "text-gold/80" : "text-lilac"}>✦</span>
+              <span className={isGoldTier ? "text-gold/80" : "text-lilac"}>✦</span>
               {line}
             </li>
           ))}

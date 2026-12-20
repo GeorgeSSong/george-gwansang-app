@@ -204,7 +204,7 @@ function ReportView({ result }: { result: AnalysisResult }) {
     [result.saju.elements],
   );
 
-  // 이전 세션에 저장된 결과나 일부 필드가 비어 있어도 5개 구간 타임라인을 항상 보장
+  // 이전 세션에 저장된 결과나 일부 필드가 비어 있어도 6개 구간 타임라인을 항상 보장
   const timeline = useMemo(
     () =>
       normalizeTimeline(result.timeline, {
@@ -553,7 +553,7 @@ function ReportView({ result }: { result: AnalysisResult }) {
         </article>
       </section>
 
-      {/* 앞으로의 운세 타임라인 (1개월 무료 · 6개월/1년 베이직 · 3년/5년 프리미엄) */}
+      {/* 앞으로의 운세 타임라인 (1개월 무료 맛보기 · 3개월/6개월/1년/3·5년 4단 가격 사다리) */}
       <FortuneTimeline items={timeline} />
 
       {/* 유료 리포트 안내 카드 */}

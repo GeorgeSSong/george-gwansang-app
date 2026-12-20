@@ -124,7 +124,7 @@ export function normalizeAiAnalysis(
 
   const energy = asString(obj.energy, "맑은 별빛의 기운", 30);
 
-  // 앞으로의 운세 타임라인 — 항상 1개월·6개월·1년·3년·5년 5개 구간을 보장
+  // 앞으로의 운세 타임라인 — 항상 1개월·3개월·6개월·1년·3년·5년 6개 구간을 보장
   const timeline = normalizeTimeline(obj.timeline, {
     score: fortunes.overall.score,
     energy,

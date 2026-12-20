@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { ReleaseAlertModal, type PaidTier } from "@/components/result/ReleaseAlertModal";
 import { SITE_CONFIG } from "@/config/site";
-import { TIMELINE_TIERS } from "@/lib/timeline";
-
-const TIER_ORDER: PaidTier[] = ["basic", "premium"];
+import { PAID_TIER_ORDER, TIMELINE_SPEC, TIMELINE_TIERS } from "@/lib/timeline";
 
 /**
  * 하단 유료 리포트 안내 카드.
- * 앞으로의 운세 타임라인과 같은 2단계 유료 티어(베이직 990원 / 프리미엄 3,900원)로 통일했습니다.
+ * 앞으로의 운세 타임라인과 같은 4단 가격 사다리로 정리했습니다.
+ * - 라이트 팩 (3개월 · 예정가 990원)
+ * - 스탠다드 팩 (6개월 · 예정가 3,900원)
+ * - 골드 팩 (1년 · 예정가 6,900원)
+ * - 프리미엄 팩 (3년·5년 · 예정가 9,900원)
  */
 export function PremiumLockCard() {
   const [openTier, setOpenTier] = useState<PaidTier | null>(null);
@@ -29,36 +31,52 @@ export function PremiumLockCard() {
           </span>
         </div>
 
-        <h2 className="section-title mt-2.5 text-[19px] leading-snug">{premium.name}</h2>
+        <h2 className="section-title mt-2.5 text-[19px] leading-snug">
+          운세 타임라인 4단 유료 리포트
+        </h2>
         <p className="mt-1.5 text-[12px] leading-relaxed text-white/60">
-          무료 1개월 타임라인에 이어, 앞으로의 흐름을 기간별로 길게 내다보는 2단계 유료
-          리포트예요.
+          무료 1개월 맛보기에 이어, 3개월 → 6개월 → 1년 → 3·5년으로 기간을 넓혀가는{" "}
+          <strong className="text-gold-soft">990원 · 3,900원 · 6,900원 · 9,900원</strong>{" "}
+          가격 사다리예요.
         </p>
 
         <div className="mt-4 space-y-2.5">
-          {TIER_ORDER.map((tier) => {
+          {PAID_TIER_ORDER.map((tier, index) => {
             const info = TIMELINE_TIERS[tier];
-            const isPremium = tier === "premium";
+            const specs = TIMELINE_SPEC.filter((spec) => spec.tier === tier);
+            const isGoldTier = tier === "gold" || tier === "premium";
+            const stepText = `STEP ${index + 1} · ${info.priceLabel.replace("예정가 ", "")}`;
             return (
               <div
                 key={tier}
                 className={`rounded-2xl border p-3.5 ${
-                  isPremium
+                  isGoldTier
                     ? "border-gold/35 bg-gold/[0.07]"
                     : "border-lilac/30 bg-violet-500/[0.08]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p
-                    className={`text-[13px] font-extrabold ${
-                      isPremium ? "text-gold-soft" : "text-lilac"
-                    }`}
-                  >
-                    🔒 {info.name}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[9px] font-extrabold ${
+                        isGoldTier
+                          ? "border-gold/40 bg-gold/10 text-gold-soft/80"
+                          : "border-lilac/35 bg-violet-500/10 text-lilac/85"
+                      }`}
+                    >
+                      {stepText}
+                    </span>
+                    <p
+                      className={`text-[13px] font-extrabold ${
+                        isGoldTier ? "text-gold-soft" : "text-lilac"
+                      }`}
+                    >
+                      🔒 {info.name}
+                    </p>
+                  </div>
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
-                      isPremium
+                      isGoldTier
                         ? "border-gold/45 bg-gold/10 text-gold-soft"
                         : "border-lilac/40 bg-violet-500/10 text-lilac"
                     }`}
@@ -70,48 +88,51 @@ export function PremiumLockCard() {
                   {info.summary}
                 </p>
 
-                {/* 잠금 미리보기 */}
+                {/* 잠금 미리보기 — 포함된 기간과 프리미엄 하이라이트 */}
                 <ul
                   className="mt-2.5 grid grid-cols-2 gap-1.5 blur-[2.5px] select-none"
                   aria-hidden="true"
                 >
-                  {isPremium ? (
-                    premium.highlights.map((item) => (
-                      <li
-                        key={item.title}
-                        className="rounded-xl border border-white/10 bg-white/5 p-2.5"
+                  {specs.map((spec) => (
+                    <li
+                      key={spec.key}
+                      className="rounded-xl border border-white/10 bg-white/5 p-2.5"
+                    >
+                      <p
+                        className={`text-[11px] font-extrabold ${
+                          isGoldTier ? "text-gold-soft" : "text-lilac"
+                        }`}
                       >
-                        <p className="text-[11px] font-extrabold text-gold-soft">
-                          🔒 {item.title}
-                        </p>
-                        <p className="mt-0.5 text-[10px] leading-snug text-white/55">
-                          {item.desc}
-                        </p>
-                      </li>
-                    ))
-                  ) : (
-                    <>
-                      <li className="rounded-xl border border-white/10 bg-white/5 p-2.5">
-                        <p className="text-[11px] font-extrabold text-lilac">🔒 6개월 흐름</p>
-                        <p className="mt-0.5 text-[10px] leading-snug text-white/55">
-                          점진적으로 드러나는 첫 번째 결실
-                        </p>
-                      </li>
-                      <li className="rounded-xl border border-white/10 bg-white/5 p-2.5">
-                        <p className="text-[11px] font-extrabold text-lilac">🔒 1년 흐름</p>
-                        <p className="mt-0.5 text-[10px] leading-snug text-white/55">
-                          한 해의 방향과 분기별 흐름 가이드
-                        </p>
-                      </li>
-                    </>
-                  )}
+                        🔒 앞으로 {spec.label} 흐름
+                      </p>
+                      <p className="mt-0.5 text-[10px] leading-snug text-white/55">
+                        {spec.range} · {spec.flowLabels[0]} ~{" "}
+                        {spec.flowLabels[spec.flowLabels.length - 1]}
+                      </p>
+                    </li>
+                  ))}
+                  {tier === "premium"
+                    ? premium.highlights.slice(0, 2).map((item) => (
+                        <li
+                          key={item.title}
+                          className="rounded-xl border border-white/10 bg-white/5 p-2.5"
+                        >
+                          <p className="text-[11px] font-extrabold text-gold-soft">
+                            🔒 {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[10px] leading-snug text-white/55">
+                            {item.desc}
+                          </p>
+                        </li>
+                      ))
+                    : null}
                 </ul>
 
                 <button
                   type="button"
                   onClick={() => setOpenTier(tier)}
                   className={`btn-ghost mt-3 w-full ${
-                    isPremium
+                    isGoldTier
                       ? "border-gold/40 bg-gold/10 text-gold-soft"
                       : "border-lilac/40 bg-violet-500/10 text-lilac"
                   }`}
