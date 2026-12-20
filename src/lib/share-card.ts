@@ -1,9 +1,11 @@
-import { SITE_CONFIG } from "@/config/site";
+import { SITE_CONFIG, honorificName } from "@/config/site";
+import { drawBeautifiedPortrait, loadPhotoForCanvas } from "./beautify";
 import type { AnalysisResult } from "./types";
 
 /**
  * 결과 공유 카드 이미지(1080 × 1350, 인스타그램 세로 비율)를 브라우저 canvas로 직접 그립니다.
  * - 외부 라이브러리 없이 그려서 의존성·비용 없이 바로 저장/공유할 수 있습니다.
+ * - 사진(dataUrl)이 있으면 카드 상단에 뽀샤시 보정된 인물 사진을 함께 그립니다.
  */
 
 const W = 1080;
@@ -147,7 +149,10 @@ function drawChip(
   return x + w;
 }
 
-export function buildShareCardCanvas(result: AnalysisResult): HTMLCanvasElement {
+export function buildShareCardCanvas(
+  result: AnalysisResult,
+  photoImg: HTMLImageElement | null = null,
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -225,18 +230,62 @@ export function buildShareCardCanvas(result: AnalysisResult): HTMLCanvasElement 
   // 5) 이름 줄
   ctx.fillStyle = GOLD_SOFT;
   ctx.font = `700 31px ${SANS}`;
-  ctx.fillText(`${result.profile.name}님의 관상 리포트`, PAD, 236);
+  ctx.fillText(`${honorificName(result.profile.name)}의 관상 리포트`, PAD, 236);
+
+  // 5-1) 뽀샤시 보정 인물 사진 (있을 때만) — 상단 오른쪽에 배치하고 글자 폭을 줄임
+  const photoSize = 224;
+  const photoX = W - PAD - photoSize;
+  const photoY = 196;
+  const textWidth = W - PAD * 2 - (photoImg ? photoSize + 28 : 0);
+  if (photoImg) {
+    drawBeautifiedPortrait(ctx, photoImg, photoX, photoY, photoSize, photoSize, 44);
+
+    // 사진 하단에 작은 "뽀샤시" 배지
+    const badgeW = 150;
+    const badgeH = 40;
+    const badgeX = photoX + (photoSize - badgeW) / 2;
+    const badgeY = photoY + photoSize - badgeH / 2;
+    roundRect(ctx, badgeX, badgeY, badgeW, badgeH, badgeH / 2);
+    ctx.fillStyle = "rgba(10, 6, 22, 0.78)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(242, 198, 109, 0.7)";
+    ctx.stroke();
+    ctx.fillStyle = GOLD_SOFT;
+    ctx.font = `700 21px ${SANS}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✦ 뽀샤시", badgeX + badgeW / 2, badgeY + badgeH / 2 + 1);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+  }
 
   // 6) 타이틀 (명조체)
   ctx.fillStyle = "#ffffff";
-  ctx.font = `800 70px ${SERIF}`;
+  ctx.font = photoImg ? `800 60px ${SERIF}` : `800 70px ${SERIF}`;
   ctx.textBaseline = "top";
-  let cursorY = drawWrapped(ctx, result.title, PAD, 268, W - PAD * 2, 88, 2);
+  let cursorY = drawWrapped(
+    ctx,
+    result.title,
+    PAD,
+    268,
+    textWidth,
+    photoImg ? 78 : 88,
+    photoImg ? 3 : 2,
+  );
 
   // 7) 요약
   ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
-  ctx.font = `600 29px ${SANS}`;
-  cursorY = drawWrapped(ctx, result.summary, PAD, cursorY + 20, W - PAD * 2, 45, 3);
+  ctx.font = `600 ${photoImg ? 27 : 29}px ${SANS}`;
+  cursorY = drawWrapped(
+    ctx,
+    result.summary,
+    PAD,
+    cursorY + (photoImg ? 16 : 20),
+    textWidth,
+    photoImg ? 43 : 45,
+    photoImg ? 4 : 3,
+  );
   ctx.textBaseline = "alphabetic";
 
   // 8) 점수 카드
@@ -343,7 +392,10 @@ export function buildShareCardCanvas(result: AnalysisResult): HTMLCanvasElement 
   return canvas;
 }
 
-export async function buildShareCardBlob(result: AnalysisResult): Promise<Blob | null> {
+export async function buildShareCardBlob(
+  result: AnalysisResult,
+  photoDataUrl?: string | null,
+): Promise<Blob | null> {
   try {
     if (typeof document !== "undefined" && "fonts" in document) {
       await document.fonts.ready;
@@ -351,7 +403,15 @@ export async function buildShareCardBlob(result: AnalysisResult): Promise<Blob |
   } catch {
     // 폰트 로드 대기 실패해도 기본 폰트로 계속
   }
-  const canvas = buildShareCardCanvas(result);
+  let photoImg: HTMLImageElement | null = null;
+  if (photoDataUrl) {
+    try {
+      photoImg = await loadPhotoForCanvas(photoDataUrl);
+    } catch {
+      photoImg = null;
+    }
+  }
+  const canvas = buildShareCardCanvas(result, photoImg);
   return await new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
   });
@@ -359,8 +419,11 @@ export async function buildShareCardBlob(result: AnalysisResult): Promise<Blob |
 
 export type SaveOrShareOutcome = "shared" | "downloaded" | "cancelled" | "failed";
 
-export async function saveOrShareCard(result: AnalysisResult): Promise<SaveOrShareOutcome> {
-  const blob = await buildShareCardBlob(result);
+export async function saveOrShareCard(
+  result: AnalysisResult,
+  photoDataUrl?: string | null,
+): Promise<SaveOrShareOutcome> {
+  const blob = await buildShareCardBlob(result, photoDataUrl);
   if (!blob) return "failed";
 
   const safeName = result.profile.name.replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 12) || "gwansang";
@@ -376,7 +439,7 @@ export async function saveOrShareCard(result: AnalysisResult): Promise<SaveOrSha
     try {
       await nav.share({
         files: [file],
-        title: `${result.profile.name}님의 관상 리포트`,
+        title: `${honorificName(result.profile.name)}의 관상 리포트`,
         text: `${result.title} — ${SITE_CONFIG.brand.name}`,
       });
       return "shared";

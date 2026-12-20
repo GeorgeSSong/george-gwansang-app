@@ -144,7 +144,7 @@ export function normalizeAiAnalysis(
     timeline,
     sajuInsight: asString(
       obj.sajuInsight,
-      "사주와 관상의 흐름을 함께 보면, 타고난 성향을 살리면서 서두르지 않을 때 좋은 기운이 열립니다.",
+      "관상과 기운의 흐름을 함께 보면, 타고난 성향을 살리면서 서두르지 않을 때 좋은 기운이 열립니다.",
       400,
     ),
     luckyTip: asString(

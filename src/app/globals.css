@@ -272,6 +272,36 @@
     white-space: nowrap;
   }
 
+  /* ---------- 뽀샤시(화사 보정) ---------- */
+  .beauty-frame {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .beauty-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background:
+      radial-gradient(
+        120% 90% at 50% 18%,
+        rgba(255, 247, 238, 0.3),
+        rgba(255, 228, 240, 0.09) 55%,
+        transparent 78%
+      );
+    mix-blend-mode: screen;
+  }
+
+  .beauty-photo {
+    filter: brightness(1.08) contrast(0.95) saturate(1.07) sepia(0.07) hue-rotate(-8deg);
+  }
+
+  .beauty-glow {
+    box-shadow: 0 0 26px -4px rgba(255, 216, 190, 0.45);
+  }
+
   .star-divider {
     display: flex;
     align-items: center;

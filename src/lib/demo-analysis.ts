@@ -30,6 +30,8 @@ interface Archetype {
   threeZones: { upper: number; middle: number; lower: number; comment: string };
   fortunes: Record<"wealth" | "love" | "career" | "yearly" | "overall", Omit<FortuneItem, "score">>;
   sajuInsightLead: string;
+  /** 생년월일 없이 사진만으로 본 경우의 관상 인사이트 도입 문장 */
+  faceInsightLead: string;
   luckyTip: string;
   /** 앞으로의 운세 타임라인 맛보기 — [1개월, 3개월, 6개월, 1년, 3년, 5년] */
   timeline: Array<{ keyword: string; advice: string }>;
@@ -104,6 +106,8 @@ const ARCHETYPES: Archetype[] = [
     },
     sajuInsightLead:
       "관상의 맑은 물 기운과 사주의 균형 잡힌 기운이 만나 '차분한 통찰형'으로 풀이됩니다.",
+    faceInsightLead:
+      "관상의 맑은 물 기운이 '차분한 통찰형'으로 풀이됩니다.",
     luckyTip: "아침에 물 한 잔을 천천히 마시며 그날의 가장 중요한 일 하나만 정해보세요.",
     timeline: [
       {
@@ -200,6 +204,8 @@ const ARCHETYPES: Archetype[] = [
     },
     sajuInsightLead:
       "관상의 따뜻한 불 기운이 사주의 기운과 어우러져 '사람을 살리는 온기형'으로 풀이됩니다.",
+    faceInsightLead:
+      "관상의 따뜻한 불 기운이 '사람을 살리는 온기형'으로 풀이됩니다.",
     luckyTip: "감사한 사람에게 오늘 짧은 안부 메시지 한 통을 보내보세요.",
     timeline: [
       {
@@ -296,6 +302,8 @@ const ARCHETYPES: Archetype[] = [
     },
     sajuInsightLead:
       "관상의 예리한 금 기운이 사주의 기운과 만나 '또렷한 실행형'으로 풀이됩니다.",
+    faceInsightLead:
+      "관상의 예리한 금 기운이 '또렷한 실행형'으로 풀이됩니다.",
     luckyTip: "머릿속 생각을 종이에 적고, 당장 시작할 수 있는 것 하나에 표시해보세요.",
     timeline: [
       {
@@ -392,6 +400,8 @@ const ARCHETYPES: Archetype[] = [
     },
     sajuInsightLead:
       "관상의 묵직한 토 기운이 사주의 기운과 어우러져 '기둥 같은 안정형'으로 풀이됩니다.",
+    faceInsightLead:
+      "관상의 묵직한 토 기운이 '기둥 같은 안정형'으로 풀이됩니다.",
     luckyTip: "오늘은 미뤄둔 정리 하나를 끝내보세요. 내 공간이 정돈되면 운도 함께 정돈됩니다.",
     timeline: [
       {
@@ -488,6 +498,8 @@ const ARCHETYPES: Archetype[] = [
     },
     sajuInsightLead:
       "관상의 싱그러운 나무 기운이 사주의 기운과 어우러져 '감성 성장형'으로 풀이됩니다.",
+    faceInsightLead:
+      "관상의 싱그러운 나무 기운이 '감성 성장형'으로 풀이됩니다.",
     luckyTip: "오늘 좋았던 순간 하나를 사진이나 짧은 글로 남겨보세요. 행운은 기록을 좋아해요.",
     timeline: [
       {
@@ -553,7 +565,8 @@ export interface DemoBuildInput {
   name: string;
   gender: Gender;
   focus: FocusId;
-  birthDate: string;
+  /** 생년월일을 입력하지 않았으면 null (관상 단독 데모) */
+  birthDate: string | null;
   calendarType: "solar" | "lunar";
   birthTimeKnown: boolean;
 }
@@ -580,7 +593,7 @@ function buildDemoTimelineDetail(
   index: number,
   archetype: Archetype,
   fortunes: AnalysisResult["fortunes"],
-  saju: SajuSummary,
+  saju: SajuSummary | null,
   focus: FocusId,
 ): string[] {
   switch (index) {
@@ -604,7 +617,7 @@ function buildDemoTimelineDetail(
       ];
     case 3:
       return [
-        `${saju.thisYear.label}의 흐름 속에서 ${fortunes.yearly.headline} — 그 기운이 한 해 동안 현실로 다가와요.`,
+        `${saju ? `${saju.thisYear.label}의 흐름 속에서` : "올해의 흐름 속에서"} ${fortunes.yearly.headline} — 그 기운이 한 해 동안 현실로 다가와요.`,
         `${fortunes.career.headline}: 일과 사업에서 ${archetype.keywords[0]} 강점이 인정받는 해예요.`,
         `${fortunes.love.headline}: 중요한 인연은 하반기로 갈수록 더 깊어질 수 있어요.`,
       ];
@@ -625,7 +638,7 @@ function buildDemoTimelineDetail(
 
 function buildDemoTimeline(params: {
   archetype: Archetype;
-  saju: SajuSummary;
+  saju: SajuSummary | null;
   fortunes: AnalysisResult["fortunes"];
   score: number;
   focus: FocusId;
@@ -672,9 +685,10 @@ function buildDemoTimeline(params: {
   });
 }
 
-export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): AnalysisResult {
+export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary | null): AnalysisResult {
+  const callName = input.name.endsWith("님") ? input.name : `${input.name}님`;
   const seed = hashString(
-    `${input.name}|${input.birthDate}|${input.calendarType}|${input.birthTimeKnown}|${input.focus}`,
+    `${input.name}|${input.birthDate ?? ""}|${input.calendarType}|${input.birthTimeKnown}|${input.focus}`,
   );
   const rng = mulberry32(seed);
   const archetype = ARCHETYPES[seed % ARCHETYPES.length];
@@ -699,17 +713,22 @@ export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): Ana
     advice: `${fortunes[focusKey].advice} ${FOCUS_ADVICE_SUFFIX[input.focus]}`,
   };
 
-  const yearly = {
-    ...fortunes.yearly,
-    advice: `올해는 ${saju.thisYear.label}이에요. ${fortunes.yearly.advice}`,
-  };
+  const yearly = saju
+    ? {
+        ...fortunes.yearly,
+        advice: `올해는 ${saju.thisYear.label}이에요. ${fortunes.yearly.advice}`,
+      }
+    : fortunes.yearly;
 
-  const elementSentence =
-    saju.lackingElements.length > 0
+  const elementSentence = saju
+    ? saju.lackingElements.length > 0
       ? `일간 ${saju.dayMaster} 기준으로 ${saju.dominantElement} 기운이 가장 강하고, ${saju.lackingElements.join("·")} 기운은 상대적으로 옅은 사주예요. 부족한 기운은 주변 사람과 환경, 습관으로 채워가면 균형이 좋아집니다.`
-      : `일간 ${saju.dayMaster} 기준으로 다섯 기운이 고르게 자리한 사주예요. 어느 한쪽으로 치우치지 않는 안정감이 강점입니다.`;
+      : `일간 ${saju.dayMaster} 기준으로 다섯 기운이 고르게 자리한 사주예요. 어느 한쪽으로 치우치지 않는 안정감이 강점입니다.`
+    : "";
 
-  const sajuInsight = `${archetype.sajuInsightLead} ${elementSentence} ${input.name}님의 관상에서 읽히는 인상과 사주의 흐름을 겹쳐보면, 타고난 성향을 살리면서 서두르지 않을 때 운이 가장 자연스럽게 열립니다.`;
+  const sajuInsight = saju
+    ? `${archetype.sajuInsightLead} ${elementSentence} ${callName}의 관상에서 읽히는 인상과 사주의 흐름을 겹쳐보면, 타고난 성향을 살리면서 서두르지 않을 때 운이 가장 자연스럽게 열립니다.`
+    : `${archetype.faceInsightLead} ${callName}의 관상에서 읽히는 이목구비와 기운을 겹쳐보면, 타고난 성향을 살리면서 자신만의 리듬을 지킬 때 운이 가장 자연스럽게 열립니다.`;
 
   const threeZones = {
     upper: clampScore(archetype.threeZones.upper + Math.floor((rng() - 0.5) * 6), 60, 98),
@@ -729,7 +748,7 @@ export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary): Ana
 
   return {
     title: archetype.title,
-    summary: `${input.name}님, ${archetype.summary}`,
+    summary: `${callName}, ${archetype.summary}`,
     score,
     animal: {
       name: archetype.animal.name,

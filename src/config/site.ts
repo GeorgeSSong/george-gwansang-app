@@ -8,10 +8,12 @@ export const SITE_CONFIG = {
     nameEn: process.env.NEXT_PUBLIC_BRAND_NAME_EN ?? "Gwansang Lab",
     /** 로고·공유 카드에 쓰는 한자 표식 */
     mark: "相",
-    tagline: "얼굴 한 장과 생년월일로 읽는 나의 관상과 사주",
+    tagline: "얼굴 사진 한 장으로 읽는 나의 관상과 사주",
     description:
-      "AI가 얼굴 사진으로 관상(삼정·이목구비·동물상)을 읽고, 생년월일 사주와 결합해 재물운·연애운·올해 대운을 무료로 풀어드려요.",
+      "AI가 얼굴 사진 한 장으로 관상(삼정·이목구비·동물상)을 읽고, 생년월일을 입력하면 사주와 결합해 재물운·연애운·올해 대운까지 무료로 풀어드려요.",
   },
+  /** 이름을 입력하지 않았을 때 표시하는 기본 호칭 */
+  defaultName: "회원님",
   /** 배포 도메인. Vercel 배포 시 NEXT_PUBLIC_SITE_URL 을 설정하세요. (끝에 / 없이) */
   url: (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
   contact: {
@@ -68,4 +70,11 @@ export function focusLabel(id: string): string {
 
 export function genderLabel(id: string): string {
   return GENDER_OPTIONS.find((o) => o.id === id)?.label ?? "선택 안 함";
+}
+
+/** 결과 문구에 붙일 호칭 — "회원님"·"별이님"처럼 '님'을 한 번만 붙입니다. */
+export function honorificName(name: string | null | undefined): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return SITE_CONFIG.defaultName;
+  return trimmed.endsWith("님") ? trimmed : `${trimmed}님`;
 }

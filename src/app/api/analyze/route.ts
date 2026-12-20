@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
+import { SITE_CONFIG } from "@/config/site";
 import { buildDemoAnalysis } from "@/lib/demo-analysis";
 import { analyzeWithOpenAi, OpenAiError } from "@/lib/openai";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { computeSaju, SajuInputError } from "@/lib/saju";
-import type { AnalysisResult } from "@/lib/types";
+import type { AnalysisResult, SajuSummary } from "@/lib/types";
 import {
   analyzeRequestSchema,
   dataUrlByteLength,
   firstIssueMessage,
   MAX_IMAGE_BYTES,
+  normalizeOptionalText,
 } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -29,7 +31,11 @@ function clientIp(request: Request): string {
 
 /**
  * POST /api/analyze
- * - 얼굴 사진(data URL)과 생년월일·사주 정보를 받아 AI 관상·사주 리포트를 JSON으로 반환합니다.
+ * - 얼굴 사진(data URL)만으로 AI 관상 리포트를 JSON으로 반환합니다.
+ * - 이름·생년월일·태어난 시간·성별·관심 분야는 선택 입력입니다.
+ *   · 이름이 비면 기본 호칭("회원님")으로 표시합니다.
+ *   · 생년월일이 있으면 사주 팔자·오행을 계산해 관상과 결합 분석하고,
+ *     없으면 사주 없이 관상철학(이목구비·기운·아키타입·타임라인)만으로 분석합니다.
  * - 사진은 메모리에서만 사용하며 어디에도 저장/로깅하지 않습니다.
  * - OPENAI_API_KEY 가 없거나 demo=true 이면 샘플 데모 결과를 반환합니다.
  */
@@ -47,11 +53,24 @@ export async function POST(request: Request) {
       return errorResponse(400, "요청 형식을 읽지 못했어요.");
     }
 
+    // 공백만 있는 생년월일·태어난 시간은 미입력(null)으로 취급
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      const record = body as Record<string, unknown>;
+      if (typeof record.birthDate === "string" && record.birthDate.trim() === "") {
+        record.birthDate = null;
+      }
+      if (typeof record.birthTime === "string" && record.birthTime.trim() === "") {
+        record.birthTime = null;
+      }
+    }
+
     const parsed = analyzeRequestSchema.safeParse(body);
     if (!parsed.success) {
       return errorResponse(400, firstIssueMessage(parsed.error));
     }
     const data = parsed.data;
+    const birthDate = normalizeOptionalText(data.birthDate);
+    const birthTime = birthDate ? normalizeOptionalText(data.birthTime) : null;
 
     const imageBytes = dataUrlByteLength(data.image);
     if (imageBytes === 0 || imageBytes > MAX_IMAGE_BYTES) {
@@ -68,21 +87,25 @@ export async function POST(request: Request) {
       });
     }
 
-    // 사주 계산 (음력 변환 실패·미래 날짜 등은 400으로 안내)
-    let saju;
-    try {
-      saju = computeSaju({
-        birthDate: data.birthDate,
-        calendarType: data.calendarType,
-        isLeapMonth: data.isLeapMonth,
-        birthTime: data.birthTime,
-      });
-    } catch (error) {
-      if (error instanceof SajuInputError) {
-        return errorResponse(400, error.message);
+    // 생년월일을 입력한 경우에만 사주를 계산 (음력 변환 실패·미래 날짜 등은 400으로 안내)
+    let saju: SajuSummary | null = null;
+    if (birthDate) {
+      try {
+        saju = computeSaju({
+          birthDate,
+          calendarType: data.calendarType,
+          isLeapMonth: data.isLeapMonth,
+          birthTime,
+        });
+      } catch (error) {
+        if (error instanceof SajuInputError) {
+          return errorResponse(400, error.message);
+        }
+        throw error;
       }
-      throw error;
     }
+
+    const displayName = data.name.trim() || SITE_CONFIG.defaultName;
 
     const url = new URL(request.url);
     const wantsDemo = data.demo === true || url.searchParams.get("demo") === "1";
@@ -90,12 +113,12 @@ export async function POST(request: Request) {
     const useDemo = wantsDemo || !hasKey;
 
     const profileInput = {
-      name: data.name,
+      name: displayName,
       gender: data.gender,
       focus: data.focus,
-      birthDate: data.birthDate,
+      birthDate,
       calendarType: data.calendarType,
-      birthTimeKnown: Boolean(data.birthTime),
+      birthTimeKnown: Boolean(birthTime),
     };
 
     if (useDemo) {
@@ -118,8 +141,10 @@ export async function POST(request: Request) {
       const result = await analyzeWithOpenAi({
         request: {
           ...data,
+          name: displayName,
+          birthDate,
           isLeapMonth: data.isLeapMonth,
-          birthTime: data.birthTime,
+          birthTime,
         },
         saju,
       });

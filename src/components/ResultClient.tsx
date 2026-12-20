@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FortuneTimeline } from "@/components/result/FortuneTimeline";
 import { PremiumLockCard } from "@/components/result/PremiumLockCard";
+import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel } from "@/config/site";
+import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel, honorificName } from "@/config/site";
 import { ELEMENT_HANJA, ELEMENT_ORDER } from "@/lib/elements";
 import { decodeSharePayload, encodeSharePayload, copyText, type SharePayload } from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
-import { loadLastResult } from "@/lib/storage";
+import { loadLastPhoto, loadLastResult } from "@/lib/storage";
 import { normalizeTimeline } from "@/lib/timeline";
 import type { AnalysisResult, FortuneKey } from "@/lib/types";
 
@@ -34,6 +35,10 @@ const FORTUNE_ORDER: FortuneKey[] = ["wealth", "love", "career", "yearly", "over
 export function ResultClient({ shareParam }: { shareParam: string | null }) {
   const [state, setState] = useState<ViewState>({ kind: "loading" });
 
+  const handleResultUpdate = useCallback((result: AnalysisResult) => {
+    setState({ kind: "ready", result });
+  }, []);
+
   useEffect(() => {
     if (shareParam) {
       const payload = decodeSharePayload(shareParam);
@@ -47,7 +52,7 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
   if (state.kind === "loading") return <LoadingView />;
   if (state.kind === "shared") return <SharedView payload={state.payload} />;
   if (state.kind === "empty") return <EmptyView />;
-  return <ReportView result={state.result} />;
+  return <ReportView result={state.result} onResultUpdate={handleResultUpdate} />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -90,11 +95,11 @@ function EmptyView() {
         </span>
         <h1 className="section-title mt-3 text-[22px]">아직 불러올 리포트가 없어요</h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
-          관상과 사주는 서버에 저장되지 않아요. 얼굴 사진 한 장과 생년월일로 지금 바로 무료로
-          확인해 보세요.
+          관상과 사주는 서버에 저장되지 않아요. 얼굴 사진 한 장만 올리면 바로 무료로 확인할 수
+          있고, 생년월일을 넣으면 사주 결합 풀이까지 더해져요.
         </p>
         <Link href="/reading" className="btn-primary mt-5">
-          ✦ 내 관상·사주 무료로 보기
+          ✦ 내 관상 무료로 보기
         </Link>
         <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
           사진 없이 데모로 체험하기
@@ -110,6 +115,7 @@ function EmptyView() {
 /* ------------------------------------------------------------------ */
 
 function SharedView({ payload }: { payload: SharePayload }) {
+  const callName = honorificName(payload.n);
   return (
     <div className="app-shell">
       <SiteHeader
@@ -126,7 +132,7 @@ function SharedView({ payload }: { payload: SharePayload }) {
       <div className="mt-8 fade-up">
         <span className="label-eyebrow">SHARED READING</span>
         <h1 className="section-title mt-2 text-[24px] leading-snug">
-          {payload.n}님의 관상 요약이
+          {callName}의 관상 요약이
           <br />
           도착했어요 ✦
         </h1>
@@ -135,7 +141,7 @@ function SharedView({ payload }: { payload: SharePayload }) {
       <section className="glass-strong mt-5 p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-gold-soft/90">{payload.n}님의 한 줄 관상</p>
+            <p className="text-[11px] font-bold text-gold-soft/90">{callName}의 한 줄 관상</p>
             <h2 className="section-title mt-1.5 text-[22px] leading-snug">{payload.t}</h2>
           </div>
           <ScoreRing score={payload.s} size={96} />
@@ -155,11 +161,11 @@ function SharedView({ payload }: { payload: SharePayload }) {
       <section className="glass mt-4 p-5 text-center">
         <h2 className="section-title text-[18px]">나도 궁금하지 않으세요?</h2>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/65">
-          얼굴 사진 한 장과 생년월일로 이목구비 3대 포인트, 사주와 결합한 재물운·연애운·올해
-          대운까지 무료로 확인해 보세요.
+          얼굴 사진 한 장만으로 이목구비 3대 포인트와 관상 운세를, 생년월일을 넣으면 사주
+          결합 풀이까지 무료로 확인해 보세요.
         </p>
         <Link href="/reading" className="btn-primary mt-4">
-          ✦ 나도 내 관상·사주 무료로 보기
+          ✦ 나도 내 관상 무료로 보기
         </Link>
         <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
           사진 없이 데모로 체험하기
@@ -175,11 +181,25 @@ function SharedView({ payload }: { payload: SharePayload }) {
 /* 전체 리포트                                                          */
 /* ------------------------------------------------------------------ */
 
-function ReportView({ result }: { result: AnalysisResult }) {
+function ReportView({
+  result,
+  onResultUpdate,
+}: {
+  result: AnalysisResult;
+  onResultUpdate: (result: AnalysisResult) => void;
+}) {
   const [toast, setToast] = useState<string | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 결과 화면 미리보기·공유 카드·사주 보완 재분석에 쓸 사진 (현재 탭에만 보관된 압축본)
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [sajuOpen, setSajuOpen] = useState(false);
+
+  useEffect(() => {
+    setPhoto(loadLastPhoto());
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -199,9 +219,11 @@ function ReportView({ result }: { result: AnalysisResult }) {
     return [focus, ...rest];
   }, [result.profile.focus]);
 
+  const saju = result.saju;
+
   const elementMax = useMemo(
-    () => Math.max(1, ...ELEMENT_ORDER.map((k) => result.saju.elements[k])),
-    [result.saju.elements],
+    () => Math.max(1, ...ELEMENT_ORDER.map((k) => saju?.elements[k] ?? 0)),
+    [saju],
   );
 
   // 이전 세션에 저장된 결과나 일부 필드가 비어 있어도 6개 구간 타임라인을 항상 보장
@@ -218,7 +240,7 @@ function ReportView({ result }: { result: AnalysisResult }) {
     if (cardBusy) return;
     setCardBusy(true);
     try {
-      const outcome = await saveOrShareCard(result);
+      const outcome = await saveOrShareCard(result, photo);
       if (outcome === "shared") showToast("공유 시트를 열었어요");
       else if (outcome === "downloaded") showToast("결과 카드 이미지를 저장했어요");
       else if (outcome === "failed") showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
@@ -243,12 +265,37 @@ function ReportView({ result }: { result: AnalysisResult }) {
     }
   }
 
-  const pillars: Array<{ key: string; label: string; value: string | null; sub?: string }> = [
-    { key: "year", label: "년주", value: result.saju.pillars.year, sub: "타고난 뿌리" },
-    { key: "month", label: "월주", value: result.saju.pillars.month, sub: "성장의 환경" },
-    { key: "day", label: "일주", value: result.saju.pillars.day, sub: "나 자신 · 배우자" },
-    { key: "hour", label: "시주", value: result.saju.pillars.hour, sub: "후반 운 · 자식" },
-  ];
+  function handleQuickUpdated(next: AnalysisResult) {
+    onResultUpdate(next);
+    setSajuOpen(false);
+    showToast("사주 결합 풀이로 리포트를 새로 만들었어요 ✨");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function openSajuForm() {
+    setSajuOpen(true);
+    if (typeof window !== "undefined") {
+      document
+        .getElementById("saju-boost-banner")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  const callName = honorificName(result.profile.name);
+  const demo = result.meta.mode === "demo";
+  const sajuMissing = saju === null;
+  const canQuickReanalyze = Boolean(photo) || demo;
+
+  const pillars: Array<{ key: string; label: string; value: string | null; sub: string }> = saju
+    ? [
+        { key: "year", label: "년주", value: saju.pillars.year, sub: "타고난 뿌리" },
+        { key: "month", label: "월주", value: saju.pillars.month, sub: "성장의 환경" },
+        { key: "day", label: "일주", value: saju.pillars.day, sub: "나 자신 · 배우자" },
+        { key: "hour", label: "시주", value: saju.pillars.hour, sub: "후반 운 · 자식" },
+      ]
+    : [];
 
   const calendarText =
     result.profile.calendarType === "lunar" ? "음력 입력" : "양력 입력";
@@ -266,7 +313,41 @@ function ReportView({ result }: { result: AnalysisResult }) {
         }
       />
 
-      {result.meta.mode === "demo" ? (
+      {/* 사진만으로 본 경우 — 맨 위 강조 배너: 개인 사주 정보 입력 + 바로 재분석 */}
+      {sajuMissing ? (
+        <section
+          id="saju-boost-banner"
+          className="mt-4 scroll-mt-4 rounded-2xl border border-gold/60 bg-linear-to-br from-gold/20 via-violet-500/15 to-gold/10 p-4 shadow-[0_14px_44px_-20px_rgba(242,198,109,0.85)] fade-up"
+        >
+          <p className="text-[12.5px] font-extrabold leading-relaxed text-gold-soft">
+            ✨ 이름·생년월일 등 개인 사주 정보를 입력하시면 훨씬 더 정확한 맞춤 풀이를 받아보실
+            수 있어요
+          </p>
+          <button
+            type="button"
+            onClick={() => setSajuOpen((v) => !v)}
+            aria-expanded={sajuOpen}
+            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-linear-to-r from-gold-soft to-gold px-4 py-2.5 text-[12.5px] font-extrabold text-[#1a1025] shadow-[0_8px_24px_-10px_rgba(242,198,109,0.9)] transition active:scale-[0.98]"
+          >
+            {sajuOpen ? "접기 ▲" : "🪐 사주 정보 바로 입력하기"}
+          </button>
+          {sajuOpen ? (
+            canQuickReanalyze ? (
+              <SajuQuickForm result={result} photoDataUrl={photo} onUpdated={handleQuickUpdated} />
+            ) : (
+              <div className="mt-3 rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-white/70">
+                업로드한 사진 정보가 유실되어 바로 재분석할 수 없어요. 번거롭지만 사진을 다시
+                올려 주세요.
+                <Link href="/reading" className="btn-ghost mt-2.5 w-full text-[12.5px]">
+                  📷 사진 다시 올리고 분석하기
+                </Link>
+              </div>
+            )
+          ) : null}
+        </section>
+      ) : null}
+
+      {demo ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[11.5px] leading-relaxed text-gold-soft">
           <strong className="font-extrabold">데모 모드</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
         </div>
@@ -279,10 +360,28 @@ function ReportView({ result }: { result: AnalysisResult }) {
           aria-hidden="true"
         />
         <div className="relative">
+          {photo ? (
+            <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-2.5">
+              <div className="beauty-frame beauty-glow relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-gold/45">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo}
+                  alt="뽀샤시 보정된 셀카"
+                  className="beauty-photo h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-extrabold text-gold-soft">✨ 뽀샤시 필터 적용</p>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-white/50">
+                  화면과 결과 카드에서만 화사하게 보정했어요. AI 분석에는 보정 전 원본(압축본)이
+                  쓰이고, 사진은 서버에 저장되지 않아요.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex items-center justify-between gap-2">
-            <span className="label-eyebrow">
-              {result.profile.name}님의 관상 리포트
-            </span>
+            <span className="label-eyebrow">{callName}의 관상 리포트</span>
             <span className="rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white/55">
               {focusLabel(result.profile.focus)} 관심
             </span>
@@ -389,116 +488,144 @@ function ReportView({ result }: { result: AnalysisResult }) {
         </article>
       </section>
 
-      {/* 사주 요약 */}
-      <section className="mt-8">
-        <div className="star-divider">SAJU</div>
-        <h2 className="section-title mt-4 text-center text-[20px]">
-          사주 팔자 한눈에 보기
-        </h2>
+      {/* 사주 요약 — 생년월일을 입력한 경우 / 사진만으로 본 경우 안내로 대체 */}
+      {saju ? (
+        <section className="mt-8">
+          <div className="star-divider">SAJU</div>
+          <h2 className="section-title mt-4 text-center text-[20px]">
+            사주 팔자 한눈에 보기
+          </h2>
 
-        <div className="glass-strong mt-4 p-4">
-          <div className="grid grid-cols-4 gap-2">
-            {pillars.map((pillar) => (
-              <div
-                key={pillar.key}
-                className={`rounded-2xl border p-2.5 text-center ${
-                  pillar.key === "day"
-                    ? "border-gold/45 bg-gold/10"
-                    : "border-white/10 bg-white/5"
-                }`}
-              >
-                <p className="text-[10px] font-bold tracking-wide text-white/45">{pillar.label}</p>
-                {pillar.value ? (
-                  <p className="mt-1 font-serif text-[19px] font-extrabold leading-none tracking-tight">
-                    <span className="text-gold-soft">{pillar.value.charAt(0)}</span>
-                    <span className="text-white">{pillar.value.charAt(1)}</span>
-                  </p>
-                ) : (
-                  <p className="mt-1 text-[13px] font-bold leading-[19px] text-white/40">모름</p>
-                )}
-                <p className="mt-1.5 text-[9px] leading-tight text-white/35">{pillar.sub}</p>
+          <div className="glass-strong mt-4 p-4">
+            <div className="grid grid-cols-4 gap-2">
+              {pillars.map((pillar) => (
+                <div
+                  key={pillar.key}
+                  className={`rounded-2xl border p-2.5 text-center ${
+                    pillar.key === "day"
+                      ? "border-gold/45 bg-gold/10"
+                      : "border-white/10 bg-white/5"
+                  }`}
+                >
+                  <p className="text-[10px] font-bold tracking-wide text-white/45">{pillar.label}</p>
+                  {pillar.value ? (
+                    <p className="mt-1 font-serif text-[19px] font-extrabold leading-none tracking-tight">
+                      <span className="text-gold-soft">{pillar.value.charAt(0)}</span>
+                      <span className="text-white">{pillar.value.charAt(1)}</span>
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[13px] font-bold leading-[19px] text-white/40">모름</p>
+                  )}
+                  <p className="mt-1.5 text-[9px] leading-tight text-white/35">{pillar.sub}</p>
+                </div>
+              ))}
+            </div>
+
+            <dl className="mt-4 space-y-1.5 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-[11.5px]">
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-white/45">일간(나의 중심)</dt>
+                <dd className="text-right font-bold text-white">{saju.dayMaster}</dd>
               </div>
-            ))}
-          </div>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-white/45">생년월일</dt>
+                <dd className="text-right font-semibold text-white/80">
+                  {calendarText} {result.profile.birthDate} → 양력 {saju.solarDate}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-white/45">음력 환산</dt>
+                <dd className="text-right font-semibold text-white/80">{saju.lunarDate}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-white/45">띠 · 나이</dt>
+                <dd className="text-right font-semibold text-white/80">
+                  {saju.zodiac}띠 · 만 {saju.age}세
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-white/45">올해</dt>
+                <dd className="text-right font-semibold text-white/80">
+                  {saju.thisYear.label}
+                </dd>
+              </div>
+            </dl>
 
-          <dl className="mt-4 space-y-1.5 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-[11.5px]">
-            <div className="flex justify-between gap-3">
-              <dt className="shrink-0 text-white/45">일간(나의 중심)</dt>
-              <dd className="text-right font-bold text-white">{result.saju.dayMaster}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="shrink-0 text-white/45">생년월일</dt>
-              <dd className="text-right font-semibold text-white/80">
-                {calendarText} {result.profile.birthDate} → 양력 {result.saju.solarDate}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="shrink-0 text-white/45">음력 환산</dt>
-              <dd className="text-right font-semibold text-white/80">{result.saju.lunarDate}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="shrink-0 text-white/45">띠 · 나이</dt>
-              <dd className="text-right font-semibold text-white/80">
-                {result.saju.zodiac}띠 · 만 {result.saju.age}세
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="shrink-0 text-white/45">올해</dt>
-              <dd className="text-right font-semibold text-white/80">
-                {result.saju.thisYear.label}
-              </dd>
-            </div>
-          </dl>
-
-          {/* 오행 분포 */}
-          <div className="mt-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[13px] font-extrabold text-white">오행 분포</h3>
-              <span className="text-[10px] text-white/40">사진이 아닌 사주 기준</span>
-            </div>
-            <div className="mt-2.5 grid grid-cols-5 gap-1.5">
-              {ELEMENT_ORDER.map((key) => {
-                const count = result.saju.elements[key];
-                const heightPct = Math.round((count / elementMax) * 100);
-                return (
-                  <div key={key} className="flex flex-col items-center gap-1">
-                    <span className="text-[11px] font-extrabold text-white/80">{count}</span>
-                    <div className="flex h-14 w-full items-end overflow-hidden rounded-lg bg-white/5">
-                      <div
-                        className="w-full rounded-lg bg-linear-to-t from-violet-500/70 to-gold/90"
-                        style={{ height: `${count === 0 ? 4 : Math.max(12, heightPct)}%` }}
-                      />
+            {/* 오행 분포 */}
+            <div className="mt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-extrabold text-white">오행 분포</h3>
+                <span className="text-[10px] text-white/40">사진이 아닌 사주 기준</span>
+              </div>
+              <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+                {ELEMENT_ORDER.map((key) => {
+                  const count = saju.elements[key];
+                  const heightPct = Math.round((count / elementMax) * 100);
+                  return (
+                    <div key={key} className="flex flex-col items-center gap-1">
+                      <span className="text-[11px] font-extrabold text-white/80">{count}</span>
+                      <div className="flex h-14 w-full items-end overflow-hidden rounded-lg bg-white/5">
+                        <div
+                          className="w-full rounded-lg bg-linear-to-t from-violet-500/70 to-gold/90"
+                          style={{ height: `${count === 0 ? 4 : Math.max(12, heightPct)}%` }}
+                        />
+                      </div>
+                      <span className="text-[10.5px] font-bold text-white/55">
+                        {ELEMENT_HANJA[key]}
+                        <span className="ml-0.5 text-white/35">{["목", "화", "토", "금", "수"][ELEMENT_ORDER.indexOf(key)]}</span>
+                      </span>
                     </div>
-                    <span className="text-[10.5px] font-bold text-white/55">
-                      {ELEMENT_HANJA[key]}
-                      <span className="ml-0.5 text-white/35">{["목", "화", "토", "금", "수"][ELEMENT_ORDER.indexOf(key)]}</span>
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[11px] text-white/50">
+                가장 강한 기운은 <strong className="text-gold-soft">{saju.dominantElement}</strong>
+                {saju.lackingElements.length > 0
+                  ? `, 상대적으로 옅은 기운은 ${saju.lackingElements.join("·")}이에요.`
+                  : " — 다섯 기운이 고르게 자리했어요."}
+              </p>
             </div>
-            <p className="mt-2 text-[11px] text-white/50">
-              가장 강한 기운은 <strong className="text-gold-soft">{result.saju.dominantElement}</strong>
-              {result.saju.lackingElements.length > 0
-                ? `, 상대적으로 옅은 기운은 ${result.saju.lackingElements.join("·")}이에요.`
-                : " — 다섯 기운이 고르게 자리했어요."}
-            </p>
-          </div>
 
-          <div className="mt-4 rounded-2xl border border-lilac/25 bg-violet-500/10 p-3.5">
-            <p className="text-[11px] font-extrabold tracking-wide text-lilac">사주 × 관상 인사이트</p>
+            <div className="mt-4 rounded-2xl border border-lilac/25 bg-violet-500/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-lilac">사주 × 관상 인사이트</p>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/78">
+                {result.sajuInsight}
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="mt-8">
+          <div className="star-divider">SAJU</div>
+          <h2 className="section-title mt-4 text-center text-[20px]">사주 결합 풀이</h2>
+          <div className="glass-strong mt-4 p-4 text-center">
+            <span className="text-[26px]" aria-hidden="true">
+              🪐
+            </span>
+            <p className="mt-2 text-[13.5px] font-extrabold text-gold-soft">
+              생년월일을 입력하면 사주 결합 풀이가 추가돼요
+            </p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-white/60">
+              지금 보신 관상 풀이에 사주 팔자·오행 분포·올해 대운까지 엮어 한층 더 정밀한
+              리포트를 받아보세요. 방금 올린 사진 그대로 바로 다시 풀 수 있어요.
+            </p>
+            <button type="button" className="btn-ghost mt-3 w-full" onClick={openSajuForm}>
+              🪐 사주 정보 바로 입력하기
+            </button>
+          </div>
+          <div className="mt-3 rounded-2xl border border-lilac/25 bg-violet-500/10 p-3.5">
+            <p className="text-[11px] font-extrabold tracking-wide text-lilac">관상 핵심 인사이트</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/78">
               {result.sajuInsight}
             </p>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 운세 풀이 */}
       <section className="mt-8">
         <div className="star-divider">FORTUNE</div>
         <h2 className="section-title mt-4 text-center text-[20px]">
-          관상 × 사주 운세 풀이
+          {saju ? "관상 × 사주 운세 풀이" : "관상 운세 풀이"}
         </h2>
 
         <div className="mt-4 space-y-2.5">
@@ -518,7 +645,7 @@ function ReportView({ result }: { result: AnalysisResult }) {
                     </span>
                     <h3 className="text-[13.5px] font-extrabold text-white">
                       {meta.label}
-                      {key === "yearly" ? ` · ${result.saju.thisYear.label}` : ""}
+                      {key === "yearly" ? ` · ${saju ? saju.thisYear.label : "올해"}` : ""}
                     </h3>
                     {isFocus ? (
                       <span className="rounded-full border border-gold/50 bg-gold/15 px-2 py-0.5 text-[9.5px] font-extrabold text-gold-soft">
@@ -607,7 +734,7 @@ function ReportView({ result }: { result: AnalysisResult }) {
           </Link>
           <p className="pt-1 text-center text-[10.5px] leading-relaxed text-white/40">
             링크에는 한 줄 관상·점수·동물상·기운 요약만 담기며, 사진과 생년월일은 포함되지
-            않아요.
+            않아요. 결과 카드는 뽀샤시 보정된 사진이 함께 들어가요.
           </p>
         </div>
       </section>

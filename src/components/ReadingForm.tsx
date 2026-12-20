@@ -9,10 +9,11 @@ import { FOCUS_OPTIONS, GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
 import {
   formatBytes,
   ImagePrepError,
+  makeDemoPlaceholderImage,
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
-import { saveLastResult } from "@/lib/storage";
+import { clearLastPhoto, saveLastPhoto, saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, FocusId, Gender } from "@/lib/types";
 
 const LOADING_MESSAGES = [
@@ -23,27 +24,13 @@ const LOADING_MESSAGES = [
   "마지막으로 리포트를 다듬고 있어요",
 ];
 
-function makeDemoPlaceholderImage(): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = 200;
-  canvas.height = 240;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  const grad = ctx.createLinearGradient(0, 0, 200, 240);
-  grad.addColorStop(0, "#2a1b56");
-  grad.addColorStop(0.55, "#5b3fb0");
-  grad.addColorStop(1, "#c79a52");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 200, 240);
-  ctx.fillStyle = "rgba(255,255,255,0.92)";
-  ctx.font = "700 22px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("DEMO", 100, 118);
-  ctx.font = "500 13px sans-serif";
-  ctx.fillStyle = "rgba(255,255,255,0.7)";
-  ctx.fillText("sample", 100, 142);
-  return canvas.toDataURL("image/jpeg", 0.7);
-}
+const LOADING_MESSAGES_FACE_ONLY = [
+  "얼굴의 삼정과 이목구비를 읽고 있어요",
+  "동물상과 아키타입을 찾고 있어요",
+  "타고난 기운의 결을 살펴보는 중이에요",
+  "관상의 흐름을 하나의 이야기로 엮는 중이에요",
+  "마지막으로 리포트를 다듬고 있어요",
+];
 
 export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const router = useRouter();
@@ -53,6 +40,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [beautify, setBeautify] = useState(true);
 
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("unspecified");
@@ -67,6 +55,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [submitting, setSubmitting] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const hasBirthDate = Boolean(birthDate);
+  const loadingMessages = hasBirthDate ? LOADING_MESSAGES : LOADING_MESSAGES_FACE_ONLY;
 
   const todayIso = useMemo(() => {
     const now = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -109,11 +100,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   function validate(): string | null {
     if (!photo && !demoMode) return "얼굴 사진을 추가해 주세요.";
-    if (!name.trim()) return "이름(닉네임)을 입력해 주세요.";
-    if (!birthDate) return "생년월일을 입력해 주세요.";
-    if (!timeUnknown && !birthTime) {
-      return "태어난 시간을 입력하거나 '모름'을 선택해 주세요.";
-    }
     if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
     return null;
   }
@@ -143,12 +129,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           image: imageData,
+          // 이름·성별·생년월일 등은 모두 선택 입력 — 비어 있으면 서버가 기본값으로 처리해요.
           name: name.trim(),
           gender,
-          birthDate,
+          birthDate: birthDate || null,
           calendarType,
           isLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
-          birthTime: timeUnknown ? null : birthTime,
+          birthTime: birthDate && !timeUnknown && birthTime ? birthTime : null,
           focus,
           demo: demoMode,
         }),
@@ -164,6 +151,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         throw new Error(data?.error || "분석에 실패했어요. 잠시 후 다시 시도해 주세요.");
       }
 
+      // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
+      if (photo) saveLastPhoto(photo.dataUrl);
+      else clearLastPhoto();
       saveLastResult(data.result);
       router.push("/result");
     } catch (error) {
@@ -205,7 +195,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           읽어드릴게요
         </h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
-          아래 정보를 채우면 AI가 얼굴 관상과 생년월일 사주를 함께 풀어드려요.
+          얼굴 사진 한 장만 올려도 AI가 바로 관상을 읽어드려요. 이름·생년월일을 넣으면 사주
+          결합 풀이까지 더해져요.
         </p>
       </div>
 
@@ -257,13 +248,30 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
           {photo ? (
             <div className="mt-3">
-              <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-black/30">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo.dataUrl}
-                  alt="업로드한 얼굴 사진 미리보기"
-                  className="mx-auto max-h-[320px] w-full object-contain"
-                />
+              <div
+                className={`relative overflow-hidden rounded-2xl border border-white/12 bg-black/30 ${
+                  beautify ? "beauty-glow" : ""
+                }`}
+              >
+                <div className={beautify ? "beauty-frame" : undefined}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.dataUrl}
+                    alt="업로드한 얼굴 사진 미리보기"
+                    className={`mx-auto max-h-[320px] w-full object-contain ${
+                      beautify ? "beauty-photo" : ""
+                    }`}
+                  />
+                </div>
+                <span
+                  className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
+                    beautify
+                      ? "border-gold/50 bg-gold/20 text-gold-soft"
+                      : "border-white/20 bg-black/50 text-white/70"
+                  }`}
+                >
+                  {beautify ? "✨ 뽀샤시" : "원본"}
+                </span>
                 <button
                   type="button"
                   onClick={() => setPhoto(null)}
@@ -273,7 +281,36 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   ✕ 삭제
                 </button>
               </div>
-              <p className="mt-2 text-[11px] text-white/50">
+
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <div className="flex overflow-hidden rounded-xl border border-white/12 bg-white/5 p-0.5 text-[11px] font-extrabold">
+                  <button
+                    type="button"
+                    aria-pressed={beautify}
+                    onClick={() => setBeautify(true)}
+                    className={`rounded-lg px-2.5 py-1.5 transition ${
+                      beautify ? "bg-gold/25 text-gold-soft" : "text-white/55"
+                    }`}
+                  >
+                    ✨ 뽀샤시
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!beautify}
+                    onClick={() => setBeautify(false)}
+                    className={`rounded-lg px-2.5 py-1.5 transition ${
+                      !beautify ? "bg-white/15 text-white" : "text-white/55"
+                    }`}
+                  >
+                    원본
+                  </button>
+                </div>
+                <span className="text-right text-[10px] leading-snug text-white/40">
+                  화면·결과 카드에만 보정 · AI 분석은 원본 사용
+                </span>
+              </div>
+
+              <p className="mt-1.5 text-[11px] text-white/50">
                 {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
                 재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
               </p>
@@ -336,22 +373,33 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           </p>
         </section>
 
-        {/* 2. 기본 정보 */}
+        {/* 2. 기본 정보 (선택) */}
         <section className="glass-strong space-y-4 p-4">
-          <h2 className="field-label text-[14px]">
-            <span className="text-gold">02</span> 기본 정보
-          </h2>
+          <div>
+            <h2 className="field-label text-[14px]">
+              <span className="text-gold">02</span> 기본 정보
+              <span className="font-medium text-white/40">(선택)</span>
+            </h2>
+            <div className="mt-2 rounded-2xl border border-lilac/30 bg-violet-500/10 px-3.5 py-3 text-[11.5px] leading-relaxed text-white/80">
+              <strong className="font-extrabold text-gold-soft">
+                이름·생년월일은 선택이에요 (사진만 올려도 바로 볼 수 있어요)
+              </strong>
+              <br />
+              비워 두면 사진만으로 관상철학 풀이를, 생년월일을 넣으면 사주 팔자·오행 결합
+              풀이까지 보여드려요.
+            </div>
+          </div>
 
           {/* 닉네임 */}
           <div>
             <label htmlFor="name" className="field-label">
-              이름 <span className="font-medium text-white/40">(닉네임)</span>
+              이름 <span className="font-medium text-white/40">(닉네임 · 선택)</span>
             </label>
             <input
               id="name"
               type="text"
               className="field-input mt-1.5"
-              placeholder="관상에 불려질 이름 (예: 별이)"
+              placeholder="비워두면 '회원님'으로 불러드려요 (예: 별이)"
               maxLength={16}
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -364,7 +412,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
           {/* 성별 */}
           <div>
-            <span className="field-label">성별</span>
+            <span className="field-label">
+              성별 <span className="font-medium text-white/40">(선택)</span>
+            </span>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="성별 선택">
               {GENDER_OPTIONS.map((option) => {
                 const active = gender === option.id;
@@ -390,7 +440,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           {/* 생년월일 */}
           <div>
             <label htmlFor="birthDate" className="field-label">
-              생년월일
+              생년월일 <span className="font-medium text-white/40">(선택 · 사주 결합)</span>
             </label>
             <div className="mt-1.5 flex gap-2">
               <input
@@ -433,14 +483,16 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               </label>
             ) : null}
             <p className="mt-1 text-[10.5px] text-white/40">
-              {calendarType === "lunar"
-                ? "한국 음력 기준으로 양력 생일을 계산해 사주를 풀어요."
-                : "양력 생일 그대로 사주를 풀어요. 음력이면 오른쪽 '음력'을 눌러주세요."}
+              {hasBirthDate
+                ? calendarType === "lunar"
+                  ? "한국 음력 기준으로 양력 생일을 계산해 사주를 풀어요."
+                  : "양력 생일 그대로 사주를 풀어요. 음력이면 오른쪽 '음력'을 눌러주세요."
+                : "비워두면 사진만으로 관상 풀이를 진행해요. 입력하면 사주 팔자·오행 결합 풀이가 추가돼요."}
             </p>
           </div>
 
           {/* 태어난 시간 */}
-          <div>
+          <div className={hasBirthDate ? undefined : "opacity-60"}>
             <label htmlFor="birthTime" className="field-label">
               태어난 시간 <span className="font-medium text-white/40">(선택)</span>
             </label>
@@ -450,12 +502,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 type="time"
                 className="field-input flex-1"
                 value={birthTime}
-                disabled={timeUnknown}
+                disabled={timeUnknown || !hasBirthDate}
                 onChange={(e) => setBirthTime(e.target.value)}
               />
               <button
                 type="button"
                 aria-pressed={timeUnknown}
+                disabled={!hasBirthDate}
                 onClick={() => setTimeUnknown((v) => !v)}
                 className={`shrink-0 rounded-2xl border px-4 text-[12.5px] font-extrabold transition ${
                   timeUnknown
@@ -467,9 +520,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               </button>
             </div>
             <p className="mt-1 text-[10.5px] text-white/40">
-              {timeUnknown
-                ? "시간을 모르면 시주를 제외한 세 기둥으로 풀어드려요."
-                : "모르면 '모름'을 눌러주세요. 태어난 시간이 있으면 시주까지 더 정밀하게 봐요."}
+              {!hasBirthDate
+                ? "생년월일을 입력하면 태어난 시간도 함께 반영할 수 있어요."
+                : timeUnknown || !birthTime
+                  ? "시간을 몰라도 괜찮아요. 시주를 제외한 세 기둥으로 풀어드려요."
+                  : "태어난 시간이 있으면 시주까지 더 정밀하게 봐요. 모르면 '모름'을 눌러주세요."}
             </p>
           </div>
 
@@ -540,7 +595,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         ) : null}
 
         <button type="submit" className="btn-primary" disabled={submitting}>
-          {submitting ? "관상을 읽는 중…" : "✦ 내 관상·사주 무료로 보기"}
+          {submitting
+            ? "관상을 읽는 중…"
+            : hasBirthDate
+              ? "✦ 관상·사주 무료로 보기"
+              : "✦ 내 관상 무료로 보기"}
         </button>
 
         <p className="text-center text-[10.5px] leading-relaxed text-white/40">
@@ -562,7 +621,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               aria-hidden="true"
             />
             <p className="section-title mt-5 text-[18px] leading-snug">
-              {LOADING_MESSAGES[loadingStep]}
+              {loadingMessages[loadingStep]}
             </p>
             <p className="mt-2 text-[12px] text-white/55">
               얼굴 사진은 분석이 끝나는 즉시 서버에서 폐기돼요.
@@ -571,7 +630,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <div
                 className="h-full rounded-full bg-linear-to-r from-lilac to-gold transition-all duration-700"
                 style={{
-                  width: `${Math.round(((loadingStep + 1) / LOADING_MESSAGES.length) * 100)}%`,
+                  width: `${Math.round(((loadingStep + 1) / loadingMessages.length) * 100)}%`,
                 }}
               />
             </div>

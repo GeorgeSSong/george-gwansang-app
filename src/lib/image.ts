@@ -141,3 +141,26 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
   return `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
+
+/** 데모 체험 모드에서 사진 대신 보여지는 샘플 이미지 data URL */
+export function makeDemoPlaceholderImage(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 200;
+  canvas.height = 240;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const grad = ctx.createLinearGradient(0, 0, 200, 240);
+  grad.addColorStop(0, "#2a1b56");
+  grad.addColorStop(0.55, "#5b3fb0");
+  grad.addColorStop(1, "#c79a52");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 200, 240);
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.font = "700 22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("DEMO", 100, 118);
+  ctx.font = "500 13px sans-serif";
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillText("sample", 100, 142);
+  return canvas.toDataURL("image/jpeg", 0.7);
+}

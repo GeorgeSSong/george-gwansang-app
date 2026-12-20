@@ -8,9 +8,11 @@ export type TimelineTier = "free" | "lite" | "standard" | "gold" | "premium";
 
 export interface AnalyzeRequest {
   image: string; // data:image/jpeg;base64,...
+  /** 비어 있으면 서버에서 기본 호칭("회원님")으로 채웁니다. */
   name: string;
   gender: Gender;
-  birthDate: string; // YYYY-MM-DD
+  /** null 이면 사주 없이 관상 단독 분석 (사진만으로 진행) */
+  birthDate: string | null; // YYYY-MM-DD
   calendarType: CalendarType;
   isLeapMonth?: boolean;
   birthTime: string | null; // "HH:MM" | null (모름)
@@ -94,6 +96,7 @@ export interface AnalysisResult {
   fortunes: Record<FortuneKey, FortuneItem>;
   /** 앞으로의 운세 타임라인 — 항상 1개월·3개월·6개월·1년·3년·5년 6개 구간 */
   timeline: TimelineItem[];
+  /** 생년월일을 입력한 경우 사주 × 관상 인사이트, 사진만으로 본 경우 관상 핵심 인사이트 */
   sajuInsight: string;
   luckyTip: string;
   meta: {
@@ -102,12 +105,15 @@ export interface AnalysisResult {
     generatedAt: string;
     notice?: string;
   };
-  saju: SajuSummary;
+  /** 생년월일을 입력하지 않으면 null (관상 단독 리포트) */
+  saju: SajuSummary | null;
   profile: {
+    /** 표시용 호칭 — 이름을 비워 두면 기본 호칭("회원님") */
     name: string;
     gender: Gender;
     focus: FocusId;
-    birthDate: string;
+    /** 생년월일을 입력하지 않았으면 null */
+    birthDate: string | null;
     calendarType: CalendarType;
     birthTimeKnown: boolean;
   };
