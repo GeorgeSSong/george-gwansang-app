@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { PaymentModal } from "@/components/result/PaymentModal";
 import { SITE_CONFIG } from "@/config/site";
+import { getUnlockingPurchase, type PurchaseRecord } from "@/lib/payment";
 import { TIMELINE_SPEC, TIMELINE_TIERS, timelineLabelsForTier, type PaidTier } from "@/lib/timeline";
 import { usePurchasedTiers } from "@/lib/use-purchases";
 import type { TimelineItem, TimelineTier } from "@/lib/types";
@@ -35,6 +36,9 @@ const TIER_SHORT_NAME: Record<TimelineTier, string> = {
  * - 6개월: 6개월 운세 리포트 (3,900원) — 결제하면 바로 열림
  * - 1년: 1년 운세 리포트 (6,900원) — 결제하면 바로 열림
  * - 3년·5년: 3·5년 대운 심층 리포트 팩 (9,900원) — 결제하면 바로 열림
+ *
+ * 상위 유료 리포트를 결제하면 하위 기간 리포트도 모두 함께 열립니다.
+ * (3·5년 팩 → 1년·6개월·3개월 / 1년 → 6개월·3개월 / 6개월 → 3개월)
  */
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
@@ -44,10 +48,15 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const lockedItems = items.filter((item) => item.locked);
   const freeTiers = new Set(freeItems.map((item) => item.tier));
 
-  function isPurchased(item: TimelineItem): boolean {
-    return Boolean(
-      item.locked && item.tier !== "free" && purchases[item.tier as PaidTier],
-    );
+  /** 이 구간을 잠금 해제해 주는 결제 기록 (직접 결제이거나, 상위 리포트 결제) */
+  function unlockingPurchaseFor(item: TimelineItem): PurchaseRecord | null {
+    if (!item.locked || item.tier === "free") return null;
+    return getUnlockingPurchase(item.tier as PaidTier, purchases);
+  }
+
+  /** 같은 티어의 첫 번째 잠금 카드에만 포함 안내 문구를 표시 */
+  function isFirstLockedOfTier(item: TimelineItem): boolean {
+    return lockedItems.find((it) => it.tier === item.tier)?.key === item.key;
   }
 
   return (
@@ -96,12 +105,16 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
           const isFree = freeTiers.has(tier);
           const isPreopenLite = isFree && tier === "lite";
           const isGoldTier = tier === "gold" || tier === "premium";
-          const purchased = tier !== "free" && Boolean(purchases[tier as PaidTier]);
+          const directlyPurchased = tier !== "free" && Boolean(purchases[tier as PaidTier]);
+          const unlocked =
+            tier !== "free" &&
+            Boolean(getUnlockingPurchase(tier as PaidTier, purchases));
+          const isUnlocked = isFree || unlocked;
           return (
             <div
               key={tier}
               className={`rounded-xl border px-1 py-2 text-center ${
-                isFree || purchased
+                isUnlocked
                   ? "border-mint/40 bg-mint/10"
                   : isGoldTier
                     ? "border-gold/35 bg-gold/[0.07]"
@@ -110,7 +123,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
             >
               <p
                 className={`text-[10px] font-extrabold ${
-                  isFree || purchased ? "text-mint" : isGoldTier ? "text-gold-soft" : "text-lilac"
+                  isUnlocked ? "text-mint" : isGoldTier ? "text-gold-soft" : "text-lilac"
                 }`}
               >
                 {labels.join("·")}
@@ -132,9 +145,11 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
                   ? "무료 맛보기"
                   : isFree
                     ? "프리오픈 무료"
-                    : purchased
+                    : directlyPurchased
                       ? "결제 완료"
-                      : TIER_SHORT_NAME[tier]}
+                      : unlocked
+                        ? "상위 결제 포함"
+                        : TIER_SHORT_NAME[tier]}
               </p>
             </div>
           );
@@ -142,24 +157,30 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
       </div>
       <p className="mt-2 text-center text-[10.5px] leading-relaxed text-white/40">
         모든 유료 리포트는 결제 즉시 1회 제공되는 디지털 콘텐츠이며, 카카오페이·토스페이로
-        결제할 수 있어요.
+        결제할 수 있어요. 상위 리포트를 결제하면 하위 기간 리포트도 모두 함께 열려요.
       </p>
 
       <div className="mt-4 space-y-2.5">
         {freeItems.map((item) => (
           <FreeTimelineCard key={item.key} item={item} />
         ))}
-        {lockedItems.map((item) =>
-          isPurchased(item) ? (
-            <UnlockedTimelineCard key={item.key} item={item} />
+        {lockedItems.map((item) => {
+          const unlockingPurchase = unlockingPurchaseFor(item);
+          return unlockingPurchase ? (
+            <UnlockedTimelineCard
+              key={item.key}
+              item={item}
+              purchase={unlockingPurchase}
+            />
           ) : (
             <LockedTimelineCard
               key={item.key}
               item={item}
+              showIncludesNote={isFirstLockedOfTier(item)}
               onOpen={() => setModalTier(item.tier as PaidTier)}
             />
-          ),
-        )}
+          );
+        })}
       </div>
 
       {modalTier ? (
@@ -213,18 +234,40 @@ function FreeTimelineCard({ item }: { item: TimelineItem }) {
 /* 결제 완료로 열린 유료 리포트 카드                                       */
 /* ------------------------------------------------------------------ */
 
-function UnlockedTimelineCard({ item }: { item: TimelineItem }) {
+function UnlockedTimelineCard({
+  item,
+  purchase,
+}: {
+  item: TimelineItem;
+  purchase: PurchaseRecord;
+}) {
   const tier = TIMELINE_TIERS[item.tier];
+  const purchaseTier = TIMELINE_TIERS[purchase.tier];
+  const directlyPurchased = purchase.tier === item.tier;
   return (
     <OpenTimelineCard
       item={item}
       badge={
         <span className="rounded-full border border-mint/45 bg-mint/10 px-2.5 py-1 text-[10px] font-extrabold text-mint">
-          ✅ 결제 완료 · {tier.name}
+          {directlyPurchased
+            ? `✅ 결제 완료 · ${tier.name}`
+            : `✅ ${purchaseTier.name} 결제 포함`}
         </span>
       }
       preopenBox={false}
-      purchasedBox
+      purchasedBox={
+        <div className="mt-3 rounded-2xl border border-mint/40 bg-mint/[0.08] px-3.5 py-3">
+          <p className="text-[11px] font-extrabold text-mint">
+            {purchaseTier.name} · {purchaseTier.priceLabel} 결제 완료
+            {directlyPurchased ? "" : ` · ${item.label} 리포트 포함`}
+          </p>
+          <p className="mt-1 text-[10.5px] leading-relaxed text-white/65">
+            {directlyPurchased
+              ? "결제 즉시 1회 제공된 디지털 리포트예요. 결제한 이 브라우저에서 계속 열람할 수 있어요."
+              : `상위 상품(${purchaseTier.name}) 결제로 함께 열린 ${item.label} 리포트예요. 결제한 이 브라우저에서 계속 열람할 수 있어요.`}
+          </p>
+        </div>
+      }
     />
   );
 }
@@ -237,17 +280,16 @@ function OpenTimelineCard({
   item,
   badge,
   preopenBox,
-  purchasedBox = false,
+  purchasedBox,
   footerNote,
 }: {
   item: TimelineItem;
   badge: ReactNode;
   preopenBox: boolean;
-  purchasedBox?: boolean;
+  purchasedBox?: ReactNode;
   footerNote?: string;
 }) {
   const flowLabels = flowLabelsFor(item);
-  const tier = TIMELINE_TIERS[item.tier];
   const { preopen } = SITE_CONFIG;
 
   return (
@@ -286,18 +328,8 @@ function OpenTimelineCard({
           </div>
         ) : null}
 
-        {/* 결제 완료 안내 */}
-        {purchasedBox ? (
-          <div className="mt-3 rounded-2xl border border-mint/40 bg-mint/[0.08] px-3.5 py-3">
-            <p className="text-[11px] font-extrabold text-mint">
-              {tier.name} · {tier.priceLabel} 결제 완료
-            </p>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-white/65">
-              결제 즉시 1회 제공된 디지털 리포트예요. 결제한 이 브라우저에서 계속 열람할 수
-              있어요.
-            </p>
-          </div>
-        ) : null}
+        {/* 결제 완료 안내 (직접 결제 · 상위 결제 포함) */}
+        {purchasedBox ?? null}
 
         <div className="mt-3 flex items-end justify-between gap-3">
           <div className="min-w-0">
@@ -390,9 +422,11 @@ function OpenTimelineCard({
 
 function LockedTimelineCard({
   item,
+  showIncludesNote = false,
   onOpen,
 }: {
   item: TimelineItem;
+  showIncludesNote?: boolean;
   onOpen: () => void;
 }) {
   const tier = TIMELINE_TIERS[item.tier];
@@ -432,6 +466,13 @@ function LockedTimelineCard({
           🔒 {tier.name} · {tier.priceLabel}
         </span>
       </div>
+
+      {/* 상위 결제 시 하위 기간 리포트 포함 안내 */}
+      {showIncludesNote && tier.includesNote ? (
+        <p className="mt-2.5 inline-flex rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-[10.5px] font-extrabold leading-snug text-gold-soft">
+          🎁 {tier.includesNote}
+        </p>
+      ) : null}
 
       <div className="mt-3 flex items-end justify-between gap-3">
         <div className="min-w-0">

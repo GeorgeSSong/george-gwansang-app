@@ -1,7 +1,13 @@
 "use client";
 
 import { gaEvent } from "@/lib/ga";
-import { TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
+import {
+  PAID_TIER_ORDER,
+  TIMELINE_TIERS,
+  tiersUnlockedByPurchase,
+  unlockingTierFor,
+  type PaidTier,
+} from "@/lib/timeline";
 
 /**
  * 포트원(PortOne) V2 간편결제 연동 — 카카오페이 · 토스페이.
@@ -90,11 +96,36 @@ export function savePurchase(record: PurchaseRecord): void {
   }
 }
 
-export function isTierPurchased(
+/** 이 브라우저에서 해당 상품을 직접 결제한 기록이 있는지 (상위 결제 포함 여부는 제외) */
+export function isTierDirectlyPurchased(
   tier: PaidTier,
   purchases: Partial<Record<PaidTier, PurchaseRecord>> = loadPurchases(),
 ): boolean {
   return Boolean(purchases[tier]);
+}
+
+/**
+ * `tier` 잠금을 해제해 주는 결제 기록을 찾습니다 (직접 결제 포함).
+ * 상위 상품(예: 1년·3·5년 팩)을 결제했으면 그 결제 기록이 하위 기간 리포트도 해제합니다.
+ */
+export function getUnlockingPurchase(
+  tier: PaidTier,
+  purchases: Partial<Record<PaidTier, PurchaseRecord>> = loadPurchases(),
+): PurchaseRecord | null {
+  const ownedTiers = PAID_TIER_ORDER.filter((t) => Boolean(purchases[t]));
+  const unlockingTier = unlockingTierFor(tier, ownedTiers);
+  return unlockingTier ? (purchases[unlockingTier] ?? null) : null;
+}
+
+/**
+ * `tier` 가 잠금 해제 상태인지 — 직접 결제했거나 상위 상품을 결제했으면 true.
+ * (3·5년 팩 → 1년·6개월·3개월 / 1년 → 6개월·3개월 / 6개월 → 3개월)
+ */
+export function isTierPurchased(
+  tier: PaidTier,
+  purchases: Partial<Record<PaidTier, PurchaseRecord>> = loadPurchases(),
+): boolean {
+  return Boolean(getUnlockingPurchase(tier, purchases));
 }
 
 /* ------------------------------------------------------------------ */
@@ -226,6 +257,7 @@ export function completePurchase(params: {
     value: info.price,
     currency: "KRW",
     payment_id: record.paymentId,
+    unlocked_tiers: tiersUnlockedByPurchase(params.tier).join(","),
   });
   return record;
 }

@@ -11,11 +11,18 @@ import {
   completePurchase,
   type PaymentMethodId,
 } from "@/lib/payment";
-import { TIMELINE_TIERS, isPaidTier } from "@/lib/timeline";
+import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
   | { kind: "loading" }
-  | { kind: "success"; tierName: string; methodLabel: string; paymentId: string }
+  | {
+      kind: "success";
+      tierName: string;
+      methodLabel: string;
+      paymentId: string;
+      /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 1년 → ["6개월", "3개월"]) */
+      includedLabels: string[];
+    }
   | { kind: "error"; message: string };
 
 /**
@@ -65,6 +72,7 @@ export function PaymentRedirectClient() {
       tierName: TIMELINE_TIERS[tierParam].name,
       methodLabel: PAYMENT_METHOD_LABELS[method],
       paymentId,
+      includedLabels: includedPeriodLabels(tierParam),
     });
   }, [searchParams]);
 
@@ -102,8 +110,16 @@ export function PaymentRedirectClient() {
             <h1 className="section-title mt-3 text-[22px]">결제가 완료되었어요</h1>
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
               {state.methodLabel} 결제 완료 · <strong className="text-gold-soft">{state.tierName}</strong>{" "}
-              리포트가 지금 열렸어요. 결제 즉시 1회 제공되는 디지털 콘텐츠이며, 결제한 이 브라우저에서
-              계속 열람할 수 있어요.
+              리포트가 지금 열렸어요.
+              {state.includedLabels.length > 0 ? (
+                <>
+                  {" "}
+                  <strong className="text-mint">{state.includedLabels.join("·")} 리포트</strong>도
+                  함께 열렸어요.
+                </>
+              ) : null}{" "}
+              결제 즉시 1회 제공되는 디지털 콘텐츠이며, 결제한 이 브라우저에서 계속 열람할 수
+              있어요.
             </p>
             <p className="mt-1 break-all text-[10.5px] text-white/35">
               결제번호: {state.paymentId}

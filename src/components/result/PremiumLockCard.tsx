@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { PaymentModal } from "@/components/result/PaymentModal";
 import { PREOPEN_FREE_3M, SITE_CONFIG } from "@/config/site";
+import { getUnlockingPurchase } from "@/lib/payment";
 import { PAID_TIER_ORDER, TIMELINE_SPEC, TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
 import { usePurchasedTiers } from "@/lib/use-purchases";
 
@@ -15,6 +16,8 @@ import { usePurchasedTiers } from "@/lib/use-purchases";
  * - 6개월 운세 리포트 (3,900원)
  * - 1년 운세 리포트 (6,900원)
  * - 3·5년 대운 심층 리포트 팩 (9,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
+ *
+ * 상위 유료 리포트를 결제하면 하위 기간 리포트도 모두 함께 잠금 해제됩니다.
  */
 export function PremiumLockCard() {
   const [openTier, setOpenTier] = useState<PaidTier | null>(null);
@@ -61,6 +64,10 @@ export function PremiumLockCard() {
             </>
           )}
         </p>
+        <p className="mt-1.5 text-[11.5px] font-bold leading-relaxed text-mint/90">
+          🎁 상위 리포트를 결제하면 하위 기간 리포트도 모두 함께 열려요 (1년 → 6개월·3개월 /
+          3·5년 팩 → 1년·6개월·3개월).
+        </p>
 
         {PREOPEN_FREE_3M ? (
           <div className="mt-4 rounded-2xl border border-mint/40 bg-mint/[0.08] p-3.5">
@@ -92,7 +99,12 @@ export function PremiumLockCard() {
             const isGoldTier = tier === "gold" || tier === "premium";
             const stepNo = PAID_TIER_ORDER.indexOf(tier) + 1;
             const stepText = `STEP ${stepNo} · ${info.priceLabel}`;
-            const purchased = Boolean(purchases[tier]);
+            const unlockingPurchase = getUnlockingPurchase(tier, purchases);
+            const purchased = Boolean(unlockingPurchase);
+            const directlyPurchased = Boolean(purchases[tier]);
+            const unlockedByName = unlockingPurchase
+              ? TIMELINE_TIERS[unlockingPurchase.tier].name
+              : null;
             return (
               <div
                 key={tier}
@@ -132,12 +144,21 @@ export function PremiumLockCard() {
                           : "border-lilac/40 bg-violet-500/10 text-lilac"
                     }`}
                   >
-                    {purchased ? "결제 완료" : info.priceLabel}
+                    {purchased
+                      ? directlyPurchased
+                        ? "결제 완료"
+                        : "포함 해금"
+                      : info.priceLabel}
                   </span>
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
                   {info.summary}
                 </p>
+                {info.includesNote ? (
+                  <p className="mt-1.5 inline-flex rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-[10.5px] font-extrabold leading-snug text-gold-soft">
+                    🎁 {info.includesNote}
+                  </p>
+                ) : null}
 
                 {/* 잠금 미리보기 — 포함된 기간과 프리미엄 하이라이트 */}
                 <ul
@@ -183,7 +204,9 @@ export function PremiumLockCard() {
 
                 {purchased ? (
                   <p className="mt-3 rounded-xl border border-mint/35 bg-mint/10 px-3 py-2.5 text-center text-[11.5px] font-extrabold text-mint">
-                    ✓ 결제 완료 — 위 타임라인에서 {info.name} 본문이 열려 있어요
+                    {directlyPurchased
+                      ? `✓ 결제 완료 — 위 타임라인에서 ${info.name} 본문이 열려 있어요`
+                      : `✓ ${unlockedByName} 결제로 함께 열렸어요 — 위 타임라인에서 ${info.name} 본문이 열려 있어요`}
                   </p>
                 ) : (
                   <button

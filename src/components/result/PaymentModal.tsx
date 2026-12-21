@@ -13,7 +13,12 @@ import {
   requestTierPayment,
   type PaymentMethodId,
 } from "@/lib/payment";
-import { TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
+import {
+  TIMELINE_TIERS,
+  includedPeriodLabels,
+  tiersUnlockedByPurchase,
+  type PaidTier,
+} from "@/lib/timeline";
 
 /**
  * 유료 운세 리포트 결제 모달 — 포트원 V2 간편결제(카카오페이 · 토스페이).
@@ -30,6 +35,9 @@ export function PaymentModal({
   onPurchased?: (tier: PaidTier) => void;
 }) {
   const info = TIMELINE_TIERS[tier];
+  /** 이 결제로 함께 잠금 해제되는 하위 기간 라벨 (예: 1년 → ["6개월", "3개월"]) */
+  const includedLabels = includedPeriodLabels(tier);
+  const includedTiers = tiersUnlockedByPurchase(tier).filter((t) => t !== tier);
   const { business } = SITE_CONFIG;
   const config = useMemo(() => getPortOneClientConfig(), []);
   const methods = useMemo(() => availablePaymentMethods(config), [config]);
@@ -119,12 +127,23 @@ export function PaymentModal({
           <p className="mt-2.5 text-[11.5px] leading-relaxed text-white/65">
             {info.summary}
           </p>
+          {includedLabels.length > 0 ? (
+            <p className="mt-2.5 rounded-xl border border-mint/35 bg-mint/10 px-3 py-2 text-[11px] font-extrabold leading-relaxed text-mint">
+              🎁 이 결제 하나로 {includedLabels.join("·")} 리포트도 함께 열려요
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 text-[11px] leading-relaxed text-white/60">
           <p className="font-bold text-white/75">결제 즉시 제공되는 디지털 운세 리포트예요</p>
           <p className="mt-1">
-            결제가 완료되면 이 화면의 <strong className="text-white/80">{info.name}</strong>{" "}
+            결제가 완료되면 이 화면의 <strong className="text-white/80">{info.name}</strong>
+            {includedTiers.length > 0 ? (
+              <>
+                {" "}과{" "}
+                <strong className="text-white/80">{includedLabels.join("·")} 리포트</strong>
+              </>
+            ) : null}{" "}
             본문이 바로 열리고, 결제한 브라우저에서 계속 다시 볼 수 있어요.
           </p>
           {config?.testMode ? (
