@@ -110,7 +110,7 @@ export function PaymentRedirectClient() {
             <h1 className="section-title mt-3 text-[22px]">결제가 완료되었어요</h1>
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
               {state.methodLabel} 결제 완료 · <strong className="text-gold-soft">{state.tierName}</strong>{" "}
-              리포트가 지금 열렸어요.
+              본문이 지금 열렸어요.
               {state.includedLabels.length > 0 ? (
                 <>
                   {" "}
