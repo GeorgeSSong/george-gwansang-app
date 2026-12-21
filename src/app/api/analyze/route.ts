@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { SITE_CONFIG } from "@/config/site";
 import { buildDemoAnalysis } from "@/lib/demo-analysis";
-import { analyzeWithOpenAi, OpenAiError } from "@/lib/openai";
+import {
+  FACE_REJECTION_CODE,
+  FACE_REJECTION_MESSAGE,
+  sanitizeRejectionDetail,
+} from "@/lib/face-rejection";
+import { analyzeWithOpenAi, FaceRejectedError, OpenAiError } from "@/lib/openai";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { computeSaju, SajuInputError } from "@/lib/saju";
 import type { AnalysisResult, SajuSummary } from "@/lib/types";
@@ -38,6 +43,9 @@ function clientIp(request: Request): string {
  *     없으면 사주 없이 관상철학(이목구비·기운·아키타입·타임라인)만으로 분석합니다.
  * - 사진은 메모리에서만 사용하며 어디에도 저장/로깅하지 않습니다.
  * - OPENAI_API_KEY 가 없거나 demo=true 이면 샘플 데모 결과를 반환합니다.
+ * - AI가 사진을 사람 얼굴이 아닌(동물·사물·풍경·캐릭터·빈 이미지 등) 것으로 판별하면
+ *   관상 결과를 만들지 않고 422 { error, code: "NOT_HUMAN_FACE", detail } 로 반려합니다.
+ *   (demo=true 체험 모드는 사진 판별 없이 기존처럼 동작합니다.)
  */
 export async function POST(request: Request) {
   try {
@@ -153,6 +161,20 @@ export async function POST(request: Request) {
         headers: NO_STORE,
       });
     } catch (error) {
+      // 2차 사람 얼굴 검증 반려 — 관상 결과를 내려주지 않고 422로 안내
+      if (error instanceof FaceRejectedError) {
+        const detail = sanitizeRejectionDetail(error.reason);
+        // 사진·키 등 민감 정보는 남기지 않고 짧은 사유만 기록
+        console.warn("[api/analyze] 사람 얼굴 아님 반려:", detail ?? "사유 미제공");
+        return NextResponse.json(
+          {
+            error: FACE_REJECTION_MESSAGE,
+            code: FACE_REJECTION_CODE,
+            detail,
+          },
+          { status: 422, headers: NO_STORE },
+        );
+      }
       const message = error instanceof OpenAiError ? error.message : "unknown error";
       // 사진·키 등 민감 정보는 남기지 않고 오류 메시지만 기록
       console.error("[api/analyze] OpenAI 분석 실패:", message.slice(0, 200));

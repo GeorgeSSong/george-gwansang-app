@@ -20,6 +20,15 @@ import {
   renderBeautifiedPreview,
   type BeautyMode,
 } from "@/lib/beautify";
+import { checkHumanFaceOnClient } from "@/lib/face-check";
+import {
+  FACE_REJECTION_CODE,
+  FACE_REJECTION_MESSAGE,
+  FACE_REJECTION_TIP,
+  FACE_REJECTION_TITLE,
+  sanitizeRejectionDetail,
+  type FaceRejection,
+} from "@/lib/face-rejection";
 import { gaEvent } from "@/lib/ga";
 import {
   clearLastPhoto,
@@ -83,10 +92,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
+  const photoSectionRef = useRef<HTMLElement>(null);
 
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  /** 사람 얼굴이 아니라는 1차(클라이언트)·2차(서버 AI) 반려 안내 */
+  const [faceRejection, setFaceRejection] = useState<FaceRejection | null>(null);
+  /** 1차 검사에서 반려된 사진 — 정상 셀카 오탐에 대비해 "그래도 계속"으로 서버 확인을 받을 수 있음 */
+  const [retryPhoto, setRetryPhoto] = useState<PreparedImage | null>(null);
   const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
@@ -210,6 +224,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   async function handleFile(file: File | undefined | null) {
     if (!file) return;
     setPhotoError(null);
+    setFaceRejection(null);
+    setRetryPhoto(null);
     setPhotoBusy(true);
     // 셔터 직후: 흰 화면 플래시 대신 다크 배경 위에 골드 링을 0.18초만 짧게 펄스
     setShutterRing(true);
@@ -230,6 +246,25 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         window.setTimeout(done, 120);
       });
       const prepared = await prepareFaceImage(file);
+      // 1차 사람 얼굴 검사 (사진 선택/촬영 직후). 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
+      if (!demoMode) {
+        const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
+        if (!verdict.ok) {
+          beautyCacheRef.current = null;
+          setBeautyPreview(null);
+          setPhoto(null);
+          setRetryPhoto(prepared);
+          setFaceRejection({
+            code: FACE_REJECTION_CODE,
+            message: FACE_REJECTION_MESSAGE,
+            detail: verdict.detail ?? null,
+            source: "client",
+            reason: verdict.reason,
+          });
+          gaEvent("face_rejected", { source: "client", reason: verdict.reason ?? "unknown" });
+          return;
+        }
+      }
       beautyCacheRef.current = null;
       setBeautyPreview(prepared.dataUrl);
       setPhoto(prepared);
@@ -247,6 +282,17 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   function resetInputs() {
     if (cameraInputRef.current) cameraInputRef.current.value = "";
     if (albumInputRef.current) albumInputRef.current.value = "";
+  }
+
+  /** 1차 검사에서 반려된 사진을 사용자가 "얼굴이 맞다"고 확인한 경우 서버 AI 판별로 넘김 */
+  function continueWithRejectedPhoto() {
+    if (!retryPhoto) return;
+    const prepared = retryPhoto;
+    setFaceRejection(null);
+    setRetryPhoto(null);
+    beautyCacheRef.current = null;
+    setBeautyPreview(prepared.dataUrl);
+    setPhoto(prepared);
   }
 
   function validate(): string | null {
@@ -276,6 +322,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       demo: demoMode,
     });
 
+    setFaceRejection(null);
     setSubmitting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 75_000);
@@ -301,8 +348,28 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       });
 
       const data = (await response.json().catch(() => null)) as
-        | { result?: AnalysisResult; error?: string }
+        | { result?: AnalysisResult; error?: string; code?: string; detail?: string | null }
         | null;
+
+      // 2차 사람 얼굴 검증 반려 — 결과 화면으로 넘어가지 않고 촬영·업로드 화면에 안내
+      if (response.status === 422 || data?.code === FACE_REJECTION_CODE) {
+        setSubmitting(false);
+        setRetryPhoto(null);
+        beautyCacheRef.current = null;
+        setBeautyPreview(null);
+        setPhoto(null);
+        setFaceRejection({
+          code: FACE_REJECTION_CODE,
+          message: data?.error || FACE_REJECTION_MESSAGE,
+          detail: sanitizeRejectionDetail(data?.detail),
+          source: "server",
+        });
+        gaEvent("face_rejected", { source: "server" });
+        window.setTimeout(() => {
+          photoSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 60);
+        return;
+      }
 
       if (!response.ok || !data?.result) {
         throw new Error(data?.error || "분석에 실패했어요. 잠시 후 다시 시도해 주세요.");
@@ -393,7 +460,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-5" noValidate>
         {/* 1. 얼굴 사진 */}
-        <section className="glass-strong p-4">
+        <section ref={photoSectionRef} className="glass-strong p-4">
           <div className="flex items-center justify-between">
             <h2 className="field-label text-[14px]">
               <span className="text-gold">01</span> 얼굴 사진
@@ -402,6 +469,55 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               768px · 300KB 이하 자동 압축
             </span>
           </div>
+
+          {faceRejection ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-2xl border border-rose-400/45 bg-rose-500/10 px-4 py-3.5"
+            >
+              <p className="flex items-center gap-2 text-[13.5px] font-extrabold text-rose-100">
+                <span aria-hidden="true">📷</span> {FACE_REJECTION_TITLE}
+              </p>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-rose-50/85">
+                동물·사물·풍경 사진 대신{" "}
+                <strong className="text-white">사람 얼굴이 또렷하게 나온 사진</strong>으로 다시 찍거나
+                올려 주세요.
+              </p>
+              {faceRejection.detail ? (
+                <p className="mt-1 text-[11px] leading-relaxed text-rose-100/70">
+                  판별 사유: {faceRejection.detail}
+                </p>
+              ) : null}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="btn-primary text-[12.5px]"
+                >
+                  🤳 다시 찍기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => albumInputRef.current?.click()}
+                  className="btn-ghost text-[12.5px]"
+                >
+                  🖼️ 다른 사진 고르기
+                </button>
+              </div>
+              {faceRejection.source === "client" && retryPhoto ? (
+                <button
+                  type="button"
+                  onClick={continueWithRejectedPhoto}
+                  className="mt-2 w-full text-center text-[10.5px] font-semibold text-white/50 underline decoration-white/20 underline-offset-2"
+                >
+                  사람 얼굴이 맞는데요? 이 사진으로 계속 확인하기
+                </button>
+              ) : null}
+              <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">
+                {FACE_REJECTION_TIP}
+              </p>
+            </div>
+          ) : null}
 
           <input
             ref={cameraInputRef}
@@ -470,6 +586,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   onClick={() => {
                     setPhoto(null);
                     setBeautyPreview(null);
+                    setFaceRejection(null);
+                    setRetryPhoto(null);
                     beautyCacheRef.current = null;
                   }}
                   aria-label="사진 삭제"

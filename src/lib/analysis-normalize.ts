@@ -119,7 +119,11 @@ export function normalizeAiAnalysis(
   const animal = {
     name: asString(rawAnimal.name, "고양이상", 24),
     emoji: asString(rawAnimal.emoji, "🐱", 8),
-    reason: asString(rawAnimal.reason, "이목구비의 인상이 또렷한 편이에요.", 200),
+    reason: asString(
+      rawAnimal.reason,
+      "동글동글한 눈매와 부드러운 인상이 사람을 편안하게 만드는 포인트예요.",
+      200,
+    ),
   };
 
   const energy = asString(obj.energy, "맑은 별빛의 기운", 30);
