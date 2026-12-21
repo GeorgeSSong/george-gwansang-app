@@ -250,6 +250,27 @@ export default function TermsPage() {
           </p>
         </section>
 
+        <section id="delivery" className="glass scroll-mt-4 p-4">
+          <h2 className="text-[13.5px] font-extrabold text-gold-soft">
+            제10조의3 (디지털 콘텐츠의 제공 방법·제공 기간 및 배송비)
+          </h2>
+          <p className="mt-2">
+            회사의 유료 서비스는 실물 상품이 아닌 디지털 콘텐츠로, 실물의 배송은 이루어지지
+            않습니다.
+          </p>
+          <p className="mt-2">
+            제공 방법: 이용자가 결제를 완료하면 별도의 배송 절차 없이 즉시 웹사이트 결과 화면을
+            통해 해당 유료 리포트가 1회 제공됩니다.
+          </p>
+          <p className="mt-2">
+            제공 기간(배송 기간): 결제 완료 시점에 제공이 완료되며, 결제일로부터 1년 이내에
+            제공이 완료되는 디지털 콘텐츠입니다.
+          </p>
+          <p className="mt-2">
+            배송비: 디지털 콘텐츠이므로 배송비는 없습니다(0원).
+          </p>
+        </section>
+
         <section id="refund" className="glass scroll-mt-4 p-4">
           <h2 className="text-[13.5px] font-extrabold text-gold-soft">
             제11조 (환불 및 청약철회)
