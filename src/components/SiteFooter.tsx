@@ -55,6 +55,19 @@ export function SiteFooter() {
           >
             {email}
           </a>
+          {contact.kakaoChannelUrl ? (
+            <>
+              {" "}·{" "}
+              <a
+                href={contact.kakaoChannelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-white/60 underline decoration-white/20 underline-offset-2 hover:text-white/80"
+              >
+                카카오톡 1:1 문의
+              </a>
+            </>
+          ) : null}
         </p>
       </div>
 

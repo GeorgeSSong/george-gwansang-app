@@ -911,7 +911,7 @@ function ReportView({
                 rel="noopener noreferrer"
                 className="btn-ghost"
               >
-                💬 카카오톡 채널
+                💬 카카오톡 1:1 문의
               </a>
             ) : (
               <span

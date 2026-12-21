@@ -45,7 +45,7 @@ const SECTIONS = [
     body: [
       `고객센터: ${SITE_CONFIG.business.phone} (${SITE_CONFIG.business.customerServiceHours}) · 이메일: ${SITE_CONFIG.contact.email}`,
       SITE_CONFIG.contact.kakaoChannelUrl
-        ? `카카오톡 채널: ${SITE_CONFIG.contact.kakaoChannelLabel}`
+        ? `카카오톡 1:1 문의: ${SITE_CONFIG.contact.kakaoChannelLabel} (${SITE_CONFIG.contact.kakaoChannelUrl})`
         : "카카오톡 채널은 준비 중입니다.",
       `상호: ${SITE_CONFIG.business.tradeName} · 대표자: ${SITE_CONFIG.business.representative} · 사업자등록번호: ${SITE_CONFIG.business.businessRegistrationNumber} · 주소: ${SITE_CONFIG.business.address}`,
     ],
