@@ -95,6 +95,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const photoSectionRef = useRef<HTMLElement>(null);
 
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
+  /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
+  const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
+  const rawPreviewUrlRef = useRef<string | null>(null);
+  /** 백그라운드 사진 준비(압축·얼굴 검사) 작업 — 제출 시 완료를 기다릴 수 있게 보관 */
+  const prepJobRef = useRef<Promise<{ photo: PreparedImage | null; rejected: boolean }> | null>(
+    null,
+  );
+  /** 다시 찍기/삭제 시 이전 백그라운드 작업 결과를 버리기 위한 세대 번호 */
+  const prepGenRef = useRef(0);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   /** 사람 얼굴이 아니라는 1차(클라이언트)·2차(서버 AI) 반려 안내 */
@@ -105,7 +114,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
-  const [shutterRing, setShutterRing] = useState(false);
 
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("unspecified");
@@ -144,6 +152,27 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const saved = loadLastBeautyMode();
     if (saved) setBeautyMode(saved);
   }, []);
+
+  // 화면을 떠날 때 원본 미리보기 object URL 정리
+  useEffect(() => {
+    return () => {
+      if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
+    };
+  }, []);
+
+  function clearRawPreview() {
+    if (rawPreviewUrlRef.current) {
+      URL.revokeObjectURL(rawPreviewUrlRef.current);
+      rawPreviewUrlRef.current = null;
+    }
+    setRawPreviewUrl(null);
+  }
+
+  // 압축본으로 교체된 뒤에는 원본 object URL을 정리합니다.
+  useEffect(() => {
+    if (photo && rawPreviewUrlRef.current) clearRawPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo]);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
   // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
@@ -197,86 +226,116 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     };
   }, [photo, beautyMode]);
 
-  // 사진이 올라오면 나머지 프리셋도 미리 계산해 두어 칩 전환이 즉시 이뤄지게 함
-  useEffect(() => {
-    if (!photo) return;
-    const dataUrl = photo.dataUrl;
-    let cancelled = false;
-    const modes: ProcessedBeautyMode[] = ["natural", "radiant", "sharp"];
-    void (async () => {
-      for (const m of modes) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        if (cancelled) return;
-        const cache = beautyCacheRef.current;
-        if (!cache || cache.photoDataUrl !== dataUrl || cache.outputs[m]) continue;
-        try {
-          await ensureBeautified(cache, m);
-        } catch {
-          // 미리 계산 실패는 해당 모드를 누를 때 다시 시도
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [photo]);
+  // 나머지 프리셋은 미리 계산하지 않습니다. 촬영 직후 백그라운드 연산은
+  // 선택된 프리셋 하나만 하고, 다른 프리셋은 칩을 누를 때 계산해 교체합니다.
+  // (사진은 그 동안 원본/이전 보정본 그대로 화면에 떠 있습니다.)
 
-  async function handleFile(file: File | undefined | null) {
+  /**
+   * 촬영/선택 직후에는 아무 처리도 하지 않고 찍은 사진 원본을 그대로 보여줍니다.
+   * 압축·얼굴 검사·뷰티 보정은 화면이 그려진 뒤 백그라운드에서 진행하고,
+   * 준비가 끝나면 미리보기를 교체합니다. (촬영 직후 흰 화면 방지)
+   */
+  function handleFile(file: File | undefined | null) {
     if (!file) return;
+    const gen = ++prepGenRef.current;
     setPhotoError(null);
     setFaceRejection(null);
     setRetryPhoto(null);
+    beautyCacheRef.current = null;
+    setBeautyPreview(null);
+    setBeautyBusy(false);
+    setPhoto(null);
+
+    // 1) 원본 그대로 즉시 표시 (디코딩은 브라우저가 비동기로 처리)
+    const url = URL.createObjectURL(file);
+    if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
+    rawPreviewUrlRef.current = url;
+    setRawPreviewUrl(url);
     setPhotoBusy(true);
-    // 셔터 직후: 흰 화면 플래시 대신 다크 배경 위에 골드 링을 0.18초만 짧게 펄스
-    setShutterRing(true);
-    window.setTimeout(() => setShutterRing(false), 220);
-    try {
-      // 다크 처리 오버레이가 먼저 한 프레임 그려진 뒤에 이미지 디코딩·압축을 시작
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        const done = () => {
-          if (!settled) {
-            settled = true;
-            resolve();
+
+    // 2) 백그라운드 준비: 원본이 화면에 그려진 뒤에 압축·검사를 시작
+    const job = (async (): Promise<{ photo: PreparedImage | null; rejected: boolean }> => {
+      try {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          };
+          // 카메라에서 돌아온 직후에는 rAF가 늦을 수 있어 타이머와 경합시킵니다.
+          window.setTimeout(() => {
+            if (typeof requestAnimationFrame === "function") {
+              requestAnimationFrame(() => requestAnimationFrame(done));
+              window.setTimeout(done, 150);
+            } else {
+              done();
+            }
+          }, 60);
+        });
+        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+
+        const prepared = await prepareFaceImage(file);
+        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+
+        // 1차 사람 얼굴 검사. 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
+        if (!demoMode) {
+          const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
+          if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+          if (!verdict.ok) {
+            beautyCacheRef.current = null;
+            setBeautyPreview(null);
+            setPhoto(null);
+            clearRawPreview();
+            setRetryPhoto(prepared);
+            setFaceRejection({
+              code: FACE_REJECTION_CODE,
+              message: FACE_REJECTION_MESSAGE,
+              detail: verdict.detail ?? null,
+              source: "client",
+              reason: verdict.reason,
+            });
+            gaEvent("face_rejected", { source: "client", reason: verdict.reason ?? "unknown" });
+            return { photo: null, rejected: true };
           }
-        };
-        if (typeof requestAnimationFrame === "function") {
-          requestAnimationFrame(() => requestAnimationFrame(done));
         }
-        window.setTimeout(done, 120);
-      });
-      const prepared = await prepareFaceImage(file);
-      // 1차 사람 얼굴 검사 (사진 선택/촬영 직후). 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
-      if (!demoMode) {
-        const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
-        if (!verdict.ok) {
-          beautyCacheRef.current = null;
-          setBeautyPreview(null);
-          setPhoto(null);
-          setRetryPhoto(prepared);
-          setFaceRejection({
-            code: FACE_REJECTION_CODE,
-            message: FACE_REJECTION_MESSAGE,
-            detail: verdict.detail ?? null,
-            source: "client",
-            reason: verdict.reason,
-          });
-          gaEvent("face_rejected", { source: "client", reason: verdict.reason ?? "unknown" });
-          return;
+
+        // 준비 완료: 원본 미리보기를 압축본으로 교체하고, 뷰티 보정은
+        // photo 변경을 감지한 effect가 백그라운드에서 이어서 계산합니다.
+        beautyCacheRef.current = null;
+        setBeautyPreview(prepared.dataUrl);
+        setPhoto(prepared);
+        return { photo: prepared, rejected: false };
+      } catch (error) {
+        if (gen === prepGenRef.current) {
+          clearRawPreview();
+          setPhotoError(
+            error instanceof ImagePrepError
+              ? error.message
+              : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
+          );
         }
+        return { photo: null, rejected: false };
+      } finally {
+        if (gen === prepGenRef.current) setPhotoBusy(false);
       }
-      beautyCacheRef.current = null;
-      setBeautyPreview(prepared.dataUrl);
-      setPhoto(prepared);
-    } catch (error) {
-      setPhotoError(
-        error instanceof ImagePrepError
-          ? error.message
-          : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
-      );
-    } finally {
-      setPhotoBusy(false);
-    }
+    })();
+    prepJobRef.current = job;
+  }
+
+  /** 사진 삭제/초기화 — 진행 중인 백그라운드 작업 결과도 함께 버립니다. */
+  function clearPhoto() {
+    prepGenRef.current += 1;
+    prepJobRef.current = null;
+    setPhotoBusy(false);
+    setPhoto(null);
+    setBeautyPreview(null);
+    setBeautyBusy(false);
+    setFaceRejection(null);
+    setRetryPhoto(null);
+    beautyCacheRef.current = null;
+    clearRawPreview();
   }
 
   function resetInputs() {
@@ -290,13 +349,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const prepared = retryPhoto;
     setFaceRejection(null);
     setRetryPhoto(null);
+    clearRawPreview();
     beautyCacheRef.current = null;
     setBeautyPreview(prepared.dataUrl);
     setPhoto(prepared);
   }
 
   function validate(): string | null {
-    if (!photo && !demoMode) return "얼굴 사진을 추가해 주세요.";
+    // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
+    if (!photo && !rawPreviewUrl && !demoMode) return "얼굴 사진을 추가해 주세요.";
     if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
     return null;
   }
@@ -310,7 +371,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       return;
     }
 
-    const imageData = photo?.dataUrl ?? (demoMode ? makeDemoPlaceholderImage() : "");
+    // 사진이 아직 백그라운드 준비 중이면 끝날 때까지 기다린 뒤 제출합니다.
+    let currentPhoto = photo;
+    if (!currentPhoto && prepJobRef.current) {
+      const outcome = await prepJobRef.current;
+      currentPhoto = outcome.photo;
+      if (!currentPhoto && outcome.rejected) return; // 반려 안내는 이미 표시됨
+    }
+
+    const imageData = currentPhoto?.dataUrl ?? (demoMode ? makeDemoPlaceholderImage() : "");
     if (!imageData) {
       setSubmitError("얼굴 사진을 추가해 주세요.");
       return;
@@ -358,6 +427,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         beautyCacheRef.current = null;
         setBeautyPreview(null);
         setPhoto(null);
+        clearRawPreview();
         setFaceRejection({
           code: FACE_REJECTION_CODE,
           message: data?.error || FACE_REJECTION_MESSAGE,
@@ -377,7 +447,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
       saveLastBeautyMode(beautyMode);
-      if (photo) saveLastPhoto(photo.dataUrl);
+      if (currentPhoto) saveLastPhoto(currentPhoto.dataUrl);
       else clearLastPhoto();
       saveLastResult(data.result);
       gaEvent("free_analysis_complete", {
@@ -528,7 +598,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             tabIndex={-1}
             aria-hidden="true"
             onChange={(e) => {
-              void handleFile(e.target.files?.[0]);
+              handleFile(e.target.files?.[0]);
               resetInputs();
             }}
           />
@@ -540,16 +610,16 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             tabIndex={-1}
             aria-hidden="true"
             onChange={(e) => {
-              void handleFile(e.target.files?.[0]);
+              handleFile(e.target.files?.[0]);
               resetInputs();
             }}
           />
 
-          {photo ? (
+          {photo || rawPreviewUrl ? (
             <div className="mt-3">
               <div
                 className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
-                  beautyMode === "original"
+                  !photo || beautyMode === "original"
                     ? ""
                     : beautyMode === "sharp"
                       ? "beauty-glow-sharp"
@@ -558,38 +628,35 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               >
                 <div
                   className={
-                    beautyMode === "original"
+                    !photo || beautyMode === "original"
                       ? undefined
                       : `beauty-frame beauty-frame-${beautyMode}`
                   }
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={beautyPreview ?? photo.dataUrl}
+                    src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
                     alt="업로드한 얼굴 사진 미리보기"
+                    decoding="async"
                     className="mx-auto max-h-[320px] w-full object-contain"
                   />
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
-                    beautyMode !== "original"
+                    photo && beautyMode !== "original"
                       ? "border-gold/50 bg-black/45 text-gold-soft"
                       : "border-white/20 bg-black/50 text-white/70"
                   }`}
                 >
-                  {beautyMode === "original"
-                    ? "원본"
-                    : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
+                  {!photo
+                    ? "원본 · 백그라운드 정리 중…"
+                    : beautyMode === "original"
+                      ? "원본"
+                      : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPhoto(null);
-                    setBeautyPreview(null);
-                    setFaceRejection(null);
-                    setRetryPhoto(null);
-                    beautyCacheRef.current = null;
-                  }}
+                  onClick={clearPhoto}
                   aria-label="사진 삭제"
                   className="absolute right-2.5 top-2.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur"
                 >
@@ -597,11 +664,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 </button>
               </div>
 
-              <div
-                className="mt-2.5 grid grid-cols-4 gap-1.5"
-                role="group"
-                aria-label="뷰티 프리셋 선택"
-              >
+              {photo ? (
+                <>
+                  <div
+                    className="mt-2.5 grid grid-cols-4 gap-1.5"
+                    role="group"
+                    aria-label="뷰티 프리셋 선택"
+                  >
                 {BEAUTY_PRESETS.map((preset) => {
                   const active = beautyMode === preset.id;
                   return (
@@ -629,10 +698,17 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 </span>
               </p>
 
-              <p className="mt-1.5 text-[11px] text-white/50">
-                {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
-                재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
-              </p>
+                  <p className="mt-1.5 text-[11px] text-white/50">
+                    {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
+                    재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-[11px] leading-relaxed text-white/50">
+                  찍은 사진 그대로 보여드리고 있어요. 압축과 뷰티 보정은 백그라운드에서
+                  진행 중이며, 끝나면 자동으로 교체돼요.
+                </p>
+              )}
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -679,9 +755,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             </div>
           )}
 
-          {photoBusy ? (
+          {photoBusy && !photo ? (
             <p className="mt-2 text-[11.5px] font-semibold text-lilac">
-              사진을 768px·300KB 이하로 압축하는 중이에요…
+              백그라운드에서 사진을 정리하는 중이에요…
             </p>
           ) : null}
           {photoError ? (
@@ -931,38 +1007,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       </form>
 
       <SiteFooter />
-
-      {/* 사진 준비(카메라 촬영 직후 디코딩·압축) 중에는 화면 전체를 다크 배경으로 유지 */}
-      {photoBusy ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6"
-          role="status"
-          aria-live="polite"
-          aria-busy="true"
-        >
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(90% 55% at 50% 38%, rgba(139,92,246,0.16), transparent 70%), linear-gradient(180deg, #07040f 0%, #120b26 55%, #07040f 100%)",
-            }}
-            aria-hidden="true"
-          />
-          <div className="glass-strong relative w-full max-w-xs p-6 text-center">
-            <div className="relative mx-auto h-16 w-16" aria-hidden="true">
-              <div className="absolute inset-0 rounded-full border-2 border-gold/25" />
-              <div className="absolute inset-0 animate-spin-slow rounded-full border-2 border-transparent border-t-gold" />
-              {shutterRing ? (
-                <div className="animate-shutter-ring absolute -inset-1 rounded-full border-2 border-gold-soft/80" />
-              ) : null}
-            </div>
-            <p className="mt-4 text-[14px] font-extrabold text-white">사진을 정리하고 있어요…</p>
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/55">
-              화면은 잠시 어둡게 유지돼요. 위치·촬영 정보를 지우고 용량을 줄이는 중이에요.
-            </p>
-          </div>
-        </div>
-      ) : null}
 
       {submitting ? (
         <div
