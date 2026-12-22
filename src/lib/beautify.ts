@@ -650,7 +650,8 @@ export async function applyBeautyPipelineAsync(
 /* 이미지/canvas 연동                                                   */
 /* ------------------------------------------------------------------ */
 
-export const PREVIEW_MAX_SIDE = 720;
+// 미리보기 연산량을 줄여 촬영 직후 메인 스레드 부담을 낮춥니다 (화면 표시 크기 대비 충분한 해상도).
+export const PREVIEW_MAX_SIDE = 600;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -691,6 +692,11 @@ export async function renderBeautifiedPreview(
   options?: { maxSide?: number; quality?: number },
 ): Promise<string> {
   if (mode === "original") return dataUrl;
+  // 촬영 복귀 직후 원본 미리보기와 화면 전환이 먼저 그려지도록 보정 연산 시작을 늦춥니다.
+  // (작은 썸네일 연산은 가벼워 지연 없이 바로 처리)
+  if (!options?.maxSide || options.maxSide > 224) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+  }
   const img = await loadPhotoForCanvas(dataUrl);
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
