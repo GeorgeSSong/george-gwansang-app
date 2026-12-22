@@ -101,7 +101,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [faceRejection, setFaceRejection] = useState<FaceRejection | null>(null);
   /** 1차 검사에서 반려된 사진 — 정상 셀카 오탐에 대비해 "그래도 계속"으로 서버 확인을 받을 수 있음 */
   const [retryPhoto, setRetryPhoto] = useState<PreparedImage | null>(null);
-  const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
+  const [beautyMode, setBeautyMode] = useState<BeautyMode>("radiant");
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
@@ -142,7 +142,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   useEffect(() => {
     const saved = loadLastBeautyMode();
-    if (saved) setBeautyMode(saved);
+    // 예전에 "원본"을 골랐던 기록 때문에 필터가 안 먹는 것처럼 보이지 않도록 원본은 복원하지 않음
+    if (saved && saved !== "original") setBeautyMode(saved);
   }, []);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
@@ -173,23 +174,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyPreview((prev) => prev ?? photo.dataUrl);
     void (async () => {
       try {
-        await new Promise<void>((resolve) => {
-          if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(() => resolve());
-          } else {
-            setTimeout(resolve, 0);
-          }
-        });
+        // 원본 미리보기가 먼저 그려진 뒤 보정 연산을 시작 (촬영 복귀 직후 흰 화면 방지)
+        await new Promise<void>((resolve) => setTimeout(resolve, 350));
         const out = await ensureBeautified(cache, beautyMode);
         if (!cancelled) {
           setBeautyPreview(out);
           setBeautyBusy(false);
-        }
+            }
       } catch {
         if (!cancelled) {
           setBeautyPreview(photo.dataUrl);
           setBeautyBusy(false);
-        }
+            }
       }
     })();
     return () => {
@@ -197,29 +193,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     };
   }, [photo, beautyMode]);
 
-  // 사진이 올라오면 나머지 프리셋도 미리 계산해 두어 칩 전환이 즉시 이뤄지게 함
-  useEffect(() => {
-    if (!photo) return;
-    const dataUrl = photo.dataUrl;
-    let cancelled = false;
-    const modes: ProcessedBeautyMode[] = ["natural", "radiant", "sharp"];
-    void (async () => {
-      for (const m of modes) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        if (cancelled) return;
-        const cache = beautyCacheRef.current;
-        if (!cache || cache.photoDataUrl !== dataUrl || cache.outputs[m]) continue;
-        try {
-          await ensureBeautified(cache, m);
-        } catch {
-          // 미리 계산 실패는 해당 모드를 누를 때 다시 시도
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [photo]);
+  // 나머지 프리셋 사전 계산은 하지 않습니다.
+  // 촬영 복귀 직후 무거운 픽셀 연산이 연달아 돌면 iOS에서 화면이 하얗게 번쩍이고
+  // 원본이 오래 보여 필터가 안 먹는 것처럼 보이기 때문입니다. 선택한 프리셋만 계산합니다.
 
   async function handleFile(file: File | undefined | null) {
     if (!file) return;
@@ -568,6 +544,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                     src={beautyPreview ?? photo.dataUrl}
                     alt="업로드한 얼굴 사진 미리보기"
                     className="mx-auto max-h-[320px] w-full object-contain"
+                    style={
+                      beautyMode === "original"
+                        ? undefined
+                        : {
+                            filter:
+                              beautyMode === "sharp"
+                                ? "brightness(1.05) contrast(1.06) saturate(1.04)"
+                                : beautyMode === "natural"
+                                  ? "brightness(1.06) contrast(1.03) saturate(1.07)"
+                                  : "brightness(1.03) contrast(1.01) saturate(1.03)",
+                          }
+                    }
                   />
                 </div>
                 <span
