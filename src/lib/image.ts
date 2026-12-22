@@ -110,20 +110,9 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;
 
-      // toDataURL 동기 인코딩을 반복하면 iOS에서 메인 스레드가 오래 막혀 흰 화면이 보일 수 있어
-      // 비동기 toBlob으로 인코딩하고 품질 시도 횟수도 줄입니다.
-      for (const quality of [0.86, 0.74, 0.62]) {
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, "image/jpeg", quality),
-        );
-        if (!blob) continue;
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new ImagePrepError("사진을 처리하지 못했어요."));
-          reader.readAsDataURL(blob);
-        });
-        const bytes = blob.size;
+      for (const quality of [0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54]) {
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const bytes = base64Bytes(dataUrl);
         if (bytes < smallestBytes) {
           smallest = dataUrl;
           smallestBytes = bytes;
@@ -131,7 +120,6 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
         if (bytes <= MAX_BYTES) {
           return { dataUrl, width, height, bytes };
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
 
       // 품질을 최소까지 낮춰도 300KB를 넘으면 한 단계 더 축소

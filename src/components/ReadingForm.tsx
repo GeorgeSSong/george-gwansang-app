@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FOCUS_OPTIONS, GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
@@ -106,13 +105,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
-  const processingPhotoRef = useRef(false);
-  /** 카메라/앨범을 열어 파일 선택을 기다리는 중인지 (복귀 이벤트와 change 이벤트 순서가 엇갈릴 수 있음) */
-  const awaitingPickRef = useRef(false);
-  const pickReturnTimerRef = useRef<number | null>(null);
-  /** 촬영 직후 보정 미리보기까지 끝날 때까지 다크 오버레이를 유지할 사진 */
-  const pendingPreviewRef = useRef<string | null>(null);
-  const overlaySafetyTimerRef = useRef<number | null>(null);
   const [shutterRing, setShutterRing] = useState(false);
 
   const [name, setName] = useState("");
@@ -154,17 +146,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     if (saved && saved !== "original") setBeautyMode(saved);
   }, []);
 
-  /** 촬영 직후 유지하던 다크 오버레이를 걷습니다 (미리보기 준비 완료 시점에만 호출). */
-  function finishPendingPreview(photoDataUrl: string) {
-    if (pendingPreviewRef.current !== photoDataUrl) return;
-    pendingPreviewRef.current = null;
-    if (overlaySafetyTimerRef.current !== null) {
-      window.clearTimeout(overlaySafetyTimerRef.current);
-      overlaySafetyTimerRef.current = null;
-    }
-    setPhotoBusy(false);
-  }
-
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
   // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
   useEffect(() => {
@@ -179,14 +160,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     if (beautyMode === "original") {
       setBeautyPreview(photo.dataUrl);
       setBeautyBusy(false);
-      finishPendingPreview(photo.dataUrl);
       return;
     }
     const cached = cache.outputs[beautyMode];
     if (cached) {
       setBeautyPreview(cached);
       setBeautyBusy(false);
-      finishPendingPreview(photo.dataUrl);
       return;
     }
     let cancelled = false;
@@ -195,37 +174,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyPreview((prev) => prev ?? photo.dataUrl);
     void (async () => {
       try {
-        await new Promise<void>((resolve) => {
-          if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(() => resolve());
-          } else {
-            setTimeout(resolve, 0);
-          }
-        });
+        // 원본 미리보기가 먼저 그려진 뒤 보정 연산을 시작 (촬영 복귀 직후 흰 화면 방지)
+        await new Promise<void>((resolve) => setTimeout(resolve, 350));
         const out = await ensureBeautified(cache, beautyMode);
-        // 보정본 이미지를 오버레이 뒤에서 미리 디코딩한 뒤에야 화면을 전환
-        await Promise.race([
-          new Promise<void>((resolve) => {
-            const img = new Image();
-            img.onload = () => resolve();
-            img.onerror = () => resolve();
-            img.src = out;
-            if (typeof img.decode === "function") img.decode().then(resolve, resolve);
-          }),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
-        ]);
         if (!cancelled) {
           setBeautyPreview(out);
           setBeautyBusy(false);
-          // 보정본이 준비된 뒤에야 오버레이를 걷어, 무거운 연산 중 흰 화면이 보이지 않게 함
-          finishPendingPreview(photo.dataUrl);
-        }
+            }
       } catch {
         if (!cancelled) {
           setBeautyPreview(photo.dataUrl);
           setBeautyBusy(false);
-          finishPendingPreview(photo.dataUrl);
-        }
+            }
       }
     })();
     return () => {
@@ -237,87 +197,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   // 촬영 복귀 직후 무거운 픽셀 연산이 연달아 돌면 iOS에서 화면이 하얗게 번쩍이고
   // 원본이 오래 보여 필터가 안 먹는 것처럼 보이기 때문입니다. 선택한 프리셋만 계산합니다.
 
-  /**
-   * 카메라/앨범을 열기 전에 다크 처리 오버레이를 먼저 띄웁니다.
-   * iOS는 네이티브 카메라에서 돌아올 때 페이지를 다시 그리며 흰 화면을 보여줄 수 있는데,
-   * 오버레이가 이미 DOM에 그려져 있으면 복귀 직후에도 어두운 화면이 유지됩니다.
-   */
-  function startPhotoPick(input: HTMLInputElement | null) {
-    setPhotoError(null);
-    awaitingPickRef.current = true;
-    // 상태 반영을 동기 커밋해 오버레이 DOM이 카메라를 열기 전에 반드시 존재하게 함
-    flushSync(() => {
-      setPhotoBusy(true);
-      setShutterRing(true);
-    });
-    window.setTimeout(() => setShutterRing(false), 220);
-    // 오버레이가 실제로 한 프레임 그려진 뒤 카메라를 엶
-    requestAnimationFrame(() => requestAnimationFrame(() => input?.click()));
-  }
-
-  /** 카메라/앨범에서 취소한 경우 (cancel 이벤트를 지원하는 브라우저는 즉시 걷음) */
-  function handlePickCancel() {
-    awaitingPickRef.current = false;
-    if (pickReturnTimerRef.current !== null) {
-      window.clearTimeout(pickReturnTimerRef.current);
-      pickReturnTimerRef.current = null;
-    }
-    if (!processingPhotoRef.current) setPhotoBusy(false);
-  }
-
-  // 파일 input의 cancel 이벤트(React 타입에 없어 직접 연결) — 취소 시 오버레이 즉시 해제
-  useEffect(() => {
-    const inputs = [cameraInputRef.current, albumInputRef.current].filter(
-      (el): el is HTMLInputElement => el !== null,
-    );
-    for (const el of inputs) el.addEventListener("cancel", handlePickCancel);
-    return () => {
-      for (const el of inputs) el.removeEventListener("cancel", handlePickCancel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // 카메라/앨범에서 돌아온 뒤의 오버레이 해제.
-  // iOS에서는 focus/pageshow가 파일 change 이벤트보다 먼저 오고, 큰 사진(HEIC 변환 등)은
-  // change가 1초 이상 늦게 올 수 있어, 짧은 타이머로 걷으면 그 사이 흰 화면이 번쩍입니다.
-  // 취소는 cancel 이벤트로 즉시 걷고, 이 타이머는 cancel을 지원하지 않는 경우의 폴백으로만
-  // 넉넉히(2.5초) 둡니다. 파일이 실제로 오면 handleFile이 awaiting 플래그를 끕니다.
-  useEffect(() => {
-    function onReturn() {
-      if (!awaitingPickRef.current) return;
-      if (pickReturnTimerRef.current !== null) {
-        window.clearTimeout(pickReturnTimerRef.current);
-      }
-      pickReturnTimerRef.current = window.setTimeout(() => {
-        pickReturnTimerRef.current = null;
-        if (awaitingPickRef.current && !processingPhotoRef.current) {
-          awaitingPickRef.current = false;
-          setPhotoBusy(false);
-        }
-      }, 2500);
-    }
-    function onVisibility() {
-      if (document.visibilityState === "visible") onReturn();
-    }
-    window.addEventListener("focus", onReturn);
-    window.addEventListener("pageshow", onReturn);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("focus", onReturn);
-      window.removeEventListener("pageshow", onReturn);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, []);
-
   async function handleFile(file: File | undefined | null) {
     if (!file) return;
-    awaitingPickRef.current = false;
-    if (pickReturnTimerRef.current !== null) {
-      window.clearTimeout(pickReturnTimerRef.current);
-      pickReturnTimerRef.current = null;
-    }
-    processingPhotoRef.current = true;
-    let keepOverlayUntilPreview = false;
     setPhotoError(null);
     setFaceRejection(null);
     setRetryPhoto(null);
@@ -360,31 +241,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           return;
         }
       }
-      // 미리보기 이미지를 오버레이 뒤에서 미리 디코딩해, 오버레이를 걷는 순간
-      // 빈 이미지 타일(흰 화면처럼 보임)이 그려지지 않게 함
-      await Promise.race([
-        new Promise<void>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve();
-          img.onerror = () => resolve();
-          img.src = prepared.dataUrl;
-          if (typeof img.decode === "function") {
-            img.decode().then(resolve, resolve);
-          }
-        }),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
-      ]);
       beautyCacheRef.current = null;
-      // 보정 미리보기가 끝날 때까지 다크 오버레이 유지 (finishPendingPreview가 걷음).
-      // 혹시 보정이 멈춰도 화면이 잠기지 않도록 안전 타이머를 둠.
-      pendingPreviewRef.current = prepared.dataUrl;
-      keepOverlayUntilPreview = true;
-      if (overlaySafetyTimerRef.current !== null) {
-        window.clearTimeout(overlaySafetyTimerRef.current);
-      }
-      overlaySafetyTimerRef.current = window.setTimeout(() => {
-        finishPendingPreview(prepared.dataUrl);
-      }, 8000);
       setBeautyPreview(prepared.dataUrl);
       setPhoto(prepared);
     } catch (error) {
@@ -394,8 +251,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
       );
     } finally {
-      processingPhotoRef.current = false;
-      if (!keepOverlayUntilPreview) setPhotoBusy(false);
+      setPhotoBusy(false);
     }
   }
 
@@ -611,14 +467,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => startPhotoPick(cameraInputRef.current)}
+                  onClick={() => cameraInputRef.current?.click()}
                   className="btn-primary text-[12.5px]"
                 >
                   🤳 다시 찍기
                 </button>
                 <button
                   type="button"
-                  onClick={() => startPhotoPick(albumInputRef.current)}
+                  onClick={() => albumInputRef.current?.click()}
                   className="btn-ghost text-[12.5px]"
                 >
                   🖼️ 다른 사진 고르기
@@ -769,14 +625,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
-                  onClick={() => startPhotoPick(cameraInputRef.current)}
+                  onClick={() => cameraInputRef.current?.click()}
                 >
                   🤳 다시 찍기
                 </button>
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
-                  onClick={() => startPhotoPick(albumInputRef.current)}
+                  onClick={() => albumInputRef.current?.click()}
                 >
                   🖼️ 다른 사진
                 </button>
@@ -787,7 +643,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <button
                 type="button"
                 disabled={photoBusy}
-                onClick={() => startPhotoPick(cameraInputRef.current)}
+                onClick={() => cameraInputRef.current?.click()}
                 className="flex flex-col items-center gap-1.5 rounded-2xl border border-lilac/35 bg-linear-to-b from-violet-500/25 to-violet-500/5 px-3 py-5 text-center transition active:scale-[0.98] disabled:opacity-50"
               >
                 <span className="text-[26px]" aria-hidden="true">
@@ -799,7 +655,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <button
                 type="button"
                 disabled={photoBusy}
-                onClick={() => startPhotoPick(albumInputRef.current)}
+                onClick={() => albumInputRef.current?.click()}
                 className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/12 bg-white/5 px-3 py-5 text-center transition active:scale-[0.98] disabled:opacity-50"
               >
                 <span className="text-[26px]" aria-hidden="true">
@@ -1065,10 +921,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       <SiteFooter />
 
       {/* 사진 준비(카메라 촬영 직후 디코딩·압축) 중에는 화면 전체를 다크 배경으로 유지 */}
-      <div
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6 [transform:translateZ(0)] ${
-            photoBusy ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
-          }`}
+      {photoBusy ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6"
           role="status"
           aria-live="polite"
           aria-busy="true"
@@ -1095,6 +950,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             </p>
           </div>
         </div>
+      ) : null}
 
       {submitting ? (
         <div
