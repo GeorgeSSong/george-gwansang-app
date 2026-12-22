@@ -335,6 +335,7 @@ function* beautyPipelineStages(
 
   // 1) RGB → YCbCr (BT.601 full range)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 65535) === 65535) yield;
     const r = data[p];
     const g = data[p + 1];
     const b = data[p + 2];
@@ -355,6 +356,7 @@ function* beautyPipelineStages(
     const invW = 1 / w;
     const invH = 1 / h;
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const cy = (y + 0.5) * invH - 0.46;
       const cyTerm = (cy * cy) / (2 * 0.4 * 0.4);
       const rowOff = y * w;
@@ -391,6 +393,7 @@ function* beautyPipelineStages(
   {
     boxMean(Y, rLocal, meanY);
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const yUp = y > 0 ? y - 1 : 0;
       const yDn = y < h - 1 ? y + 1 : h - 1;
       const rowOff = y * w;
@@ -420,6 +423,7 @@ function* beautyPipelineStages(
   // 4) Guided Filter(자기 유도) 엣지 보존 피부 스무딩
   {
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const v = Y[i];
       scratch[i] = v * v;
     }
@@ -427,6 +431,7 @@ function* beautyPipelineStages(
     boxMean(scratch, rSmooth, meanII); // meanII
     // a = var / (var + eps), b = mean * (1 - a) → meanI=a, meanII=b
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const m = meanI[i];
       let variance = meanII[i] - m * m;
       if (variance < 0) variance = 0;
@@ -437,6 +442,7 @@ function* beautyPipelineStages(
     boxMean(meanI, rSmooth, scratch); // meanA
     boxMean(meanII, rSmooth, meanY); // meanB (재사용)
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const smoothed = scratch[i] * Y[i] + meanY[i];
       const sk = skin[i];
       if (sk <= 0.001) continue;
@@ -452,6 +458,7 @@ function* beautyPipelineStages(
     boxMean(Cb, rChroma, meanI);
     boxMean(Cr, rChroma, meanII);
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const weight = skin[i] * cfg.chromaSmooth;
       if (weight <= 0.001) continue;
       Cb[i] += (meanI[i] - Cb[i]) * weight;
@@ -465,6 +472,7 @@ function* beautyPipelineStages(
     boxMean(Y, rSharp, meanI); // blurFine
     boxMean(Y, rClarity, meanII); // blurMid
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const f = feature[i];
       const sk = skin[i];
       const detail = Y[i] - meanI[i]; // 고주파 미세 디테일
@@ -492,6 +500,7 @@ function* beautyPipelineStages(
     const invW2 = 1 / w;
     const invH2 = 1 / h;
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const ny = (y + 0.5) * invH2;
       const rowOff = y * w;
       for (let x = 0; x < w; x += 1) {
@@ -543,6 +552,7 @@ function* beautyPipelineStages(
   // 7) 톤/혈색/광택 보정
   const lut = buildToneLut(cfg.curvePower, cfg.contrast);
   for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
     const sk = skin[i];
     const rawY = Y[i];
     const idx = rawY < 0 ? 0 : rawY > 255 ? 255 : rawY | 0;
@@ -581,6 +591,7 @@ function* beautyPipelineStages(
   let glow: Float32Array | null = null;
   if (cfg.bloom > 0) {
     for (let i = 0; i < n; i += 1) {
+    if ((i & 65535) === 65535) yield;
       const v = (Y[i] - 178) / 70;
       meanI[i] = v <= 0 ? 0 : v >= 1 ? 1 : v;
     }
@@ -591,6 +602,7 @@ function* beautyPipelineStages(
   yield;
   // 9) YCbCr → RGB (+ 전역 틴트 + 블룸 스크린 합성)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 65535) === 65535) yield;
     const yy = Y[i];
     const cb = Cb[i] - 128;
     const cr = Cr[i] - 128;
@@ -656,7 +668,7 @@ export async function applyBeautyPipelineAsync(
 /* 이미지/canvas 연동                                                   */
 /* ------------------------------------------------------------------ */
 
-export const PREVIEW_MAX_SIDE = 720;
+export const PREVIEW_MAX_SIDE = 560;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

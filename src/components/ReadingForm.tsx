@@ -203,6 +203,17 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           }
         });
         const out = await ensureBeautified(cache, beautyMode);
+        // 보정본 이미지를 오버레이 뒤에서 미리 디코딩한 뒤에야 화면을 전환
+        await Promise.race([
+          new Promise<void>((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = out;
+            if (typeof img.decode === "function") img.decode().then(resolve, resolve);
+          }),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        ]);
         if (!cancelled) {
           setBeautyPreview(out);
           setBeautyBusy(false);
@@ -1054,9 +1065,10 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       <SiteFooter />
 
       {/* 사진 준비(카메라 촬영 직후 디코딩·압축) 중에는 화면 전체를 다크 배경으로 유지 */}
-      {photoBusy ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6"
+      <div
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6 [transform:translateZ(0)] ${
+            photoBusy ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
+          }`}
           role="status"
           aria-live="polite"
           aria-busy="true"
@@ -1083,7 +1095,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             </p>
           </div>
         </div>
-      ) : null}
 
       {submitting ? (
         <div
