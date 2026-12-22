@@ -101,10 +101,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [faceRejection, setFaceRejection] = useState<FaceRejection | null>(null);
   /** 1차 검사에서 반려된 사진 — 정상 셀카 오탐에 대비해 "그래도 계속"으로 서버 확인을 받을 수 있음 */
   const [retryPhoto, setRetryPhoto] = useState<PreparedImage | null>(null);
-  const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
+  const [beautyMode, setBeautyMode] = useState<BeautyMode>("radiant");
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
+  const processingPhotoRef = useRef(false);
   const [shutterRing, setShutterRing] = useState(false);
 
   const [name, setName] = useState("");
@@ -142,7 +143,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   useEffect(() => {
     const saved = loadLastBeautyMode();
-    if (saved) setBeautyMode(saved);
+    // 예전에 "원본"을 골랐던 기록 때문에 필터가 안 먹는 것처럼 보이지 않도록 원본은 복원하지 않음
+    if (saved && saved !== "original") setBeautyMode(saved);
   }, []);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
@@ -197,32 +199,42 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     };
   }, [photo, beautyMode]);
 
-  // 사진이 올라오면 나머지 프리셋도 미리 계산해 두어 칩 전환이 즉시 이뤄지게 함
+  // 나머지 프리셋 사전 계산은 하지 않습니다.
+  // 촬영 복귀 직후 무거운 픽셀 연산이 연달아 돌면 iOS에서 화면이 하얗게 번쩍이고
+  // 원본이 오래 보여 필터가 안 먹는 것처럼 보이기 때문입니다. 선택한 프리셋만 계산합니다.
+
+  /**
+   * 카메라/앨범을 열기 전에 다크 처리 오버레이를 먼저 띄웁니다.
+   * iOS는 네이티브 카메라에서 돌아올 때 페이지를 다시 그리며 흰 화면을 보여줄 수 있는데,
+   * 오버레이가 이미 DOM에 그려져 있으면 복귀 직후에도 어두운 화면이 유지됩니다.
+   */
+  function startPhotoPick(input: HTMLInputElement | null) {
+    setPhotoError(null);
+    setPhotoBusy(true);
+    setShutterRing(true);
+    window.setTimeout(() => setShutterRing(false), 220);
+    // 오버레이가 한 프레임 그려진 뒤 카메라를 엶
+    requestAnimationFrame(() => requestAnimationFrame(() => input?.click()));
+  }
+
+  // 카메라/앨범에서 취소하고 돌아오면 오버레이를 걷음 (파일이 실제로 오면 handleFile이 처리)
   useEffect(() => {
-    if (!photo) return;
-    const dataUrl = photo.dataUrl;
-    let cancelled = false;
-    const modes: ProcessedBeautyMode[] = ["natural", "radiant", "sharp"];
-    void (async () => {
-      for (const m of modes) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        if (cancelled) return;
-        const cache = beautyCacheRef.current;
-        if (!cache || cache.photoDataUrl !== dataUrl || cache.outputs[m]) continue;
-        try {
-          await ensureBeautified(cache, m);
-        } catch {
-          // 미리 계산 실패는 해당 모드를 누를 때 다시 시도
-        }
-      }
-    })();
+    function onReturn() {
+      window.setTimeout(() => {
+        if (!processingPhotoRef.current) setPhotoBusy(false);
+      }, 900);
+    }
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
     return () => {
-      cancelled = true;
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
     };
-  }, [photo]);
+  }, []);
 
   async function handleFile(file: File | undefined | null) {
     if (!file) return;
+    processingPhotoRef.current = true;
     setPhotoError(null);
     setFaceRejection(null);
     setRetryPhoto(null);
@@ -275,6 +287,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
       );
     } finally {
+      processingPhotoRef.current = false;
       setPhotoBusy(false);
     }
   }
@@ -491,14 +504,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => startPhotoPick(cameraInputRef.current)}
                   className="btn-primary text-[12.5px]"
                 >
                   🤳 다시 찍기
                 </button>
                 <button
                   type="button"
-                  onClick={() => albumInputRef.current?.click()}
+                  onClick={() => startPhotoPick(albumInputRef.current)}
                   className="btn-ghost text-[12.5px]"
                 >
                   🖼️ 다른 사진 고르기
@@ -568,6 +581,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                     src={beautyPreview ?? photo.dataUrl}
                     alt="업로드한 얼굴 사진 미리보기"
                     className="mx-auto max-h-[320px] w-full object-contain"
+                    style={
+                      beautyMode === "original"
+                        ? undefined
+                        : {
+                            filter:
+                              beautyMode === "sharp"
+                                ? "brightness(1.05) contrast(1.06) saturate(1.04)"
+                                : beautyMode === "natural"
+                                  ? "brightness(1.06) contrast(1.03) saturate(1.07)"
+                                  : "brightness(1.09) contrast(1.03) saturate(1.12)",
+                          }
+                    }
                   />
                 </div>
                 <span
@@ -637,14 +662,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => startPhotoPick(cameraInputRef.current)}
                 >
                   🤳 다시 찍기
                 </button>
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
-                  onClick={() => albumInputRef.current?.click()}
+                  onClick={() => startPhotoPick(albumInputRef.current)}
                 >
                   🖼️ 다른 사진
                 </button>
@@ -655,7 +680,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <button
                 type="button"
                 disabled={photoBusy}
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={() => startPhotoPick(cameraInputRef.current)}
                 className="flex flex-col items-center gap-1.5 rounded-2xl border border-lilac/35 bg-linear-to-b from-violet-500/25 to-violet-500/5 px-3 py-5 text-center transition active:scale-[0.98] disabled:opacity-50"
               >
                 <span className="text-[26px]" aria-hidden="true">
@@ -667,7 +692,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <button
                 type="button"
                 disabled={photoBusy}
-                onClick={() => albumInputRef.current?.click()}
+                onClick={() => startPhotoPick(albumInputRef.current)}
                 className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/12 bg-white/5 px-3 py-5 text-center transition active:scale-[0.98] disabled:opacity-50"
               >
                 <span className="text-[26px]" aria-hidden="true">

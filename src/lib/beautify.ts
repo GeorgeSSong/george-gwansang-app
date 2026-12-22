@@ -193,10 +193,10 @@ interface ModeConfig {
 const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   // ✨ 화사뷰티 — 맑은 피치/로즈 톤 피부 리프트 + 부드러운 글로우 + 생기 있는 혈색
   radiant: {
-    smoothRadius: 6,
+    smoothRadius: 9,
     smoothEps: 320,
     smoothStrength: 0.97,
-    chromaRadius: 7,
+    chromaRadius: 9,
     chromaSmooth: 0.75,
     sharpenGlobal: 0.22,
     featureSharpen: 0.95,
@@ -223,10 +223,10 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   },
   // 💎 샤프뷰티 — 핑크기 없이 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감
   sharp: {
-    smoothRadius: 6,
+    smoothRadius: 9,
     smoothEps: 380,
     smoothStrength: 0.97,
-    chromaRadius: 7,
+    chromaRadius: 9,
     chromaSmooth: 0.8,
     sharpenGlobal: 0.38,
     featureSharpen: 1.25,
@@ -253,10 +253,10 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   },
   // 🌟 내추럴 — 남녀 모두 자연스럽고 깔끔한 균형 보정
   natural: {
-    smoothRadius: 6,
+    smoothRadius: 9,
     smoothEps: 240,
     smoothStrength: 0.92,
-    chromaRadius: 7,
+    chromaRadius: 9,
     chromaSmooth: 0.65,
     sharpenGlobal: 0.2,
     featureSharpen: 0.8,
@@ -301,12 +301,12 @@ function buildToneLut(power: number, contrast: number): Uint8ClampedArray {
  * RGBA 픽셀 버퍼(data, 길이 w*h*4)를 제자리에서 뷰티 보정합니다.
  * mode === "original" 이면 아무것도 하지 않습니다.
  */
-export function applyBeautyPipeline(
+function* beautyPipelineStages(
   data: Uint8ClampedArray,
   width: number,
   height: number,
   mode: BeautyMode,
-): void {
+): Generator<void, void, void> {
   if (mode === "original") return;
   const w = Math.floor(width);
   const h = Math.floor(height);
@@ -365,17 +365,17 @@ export function applyBeautyPipeline(
         const yy = Y[i];
         // 고전적인 YCbCr 피부 범위(Cb 77~127, Cr 133~173)를 여유 있게 넓힌 소프트 밴드
         let m =
-          smoothstep(68, 84, cb) *
-          (1 - smoothstep(122, 136, cb)) *
-          smoothstep(128, 142, cr) *
-          (1 - smoothstep(168, 184, cr)) *
+          smoothstep(60, 78, cb) *
+          (1 - smoothstep(126, 142, cb)) *
+          smoothstep(120, 134, cr) *
+          (1 - smoothstep(176, 192, cr)) *
           smoothstep(20, 44, yy) *
-          (1 - smoothstep(236, 252, yy)) *
-          smoothstep(2, 20, cr - cb);
+          (1 - smoothstep(244, 255, yy)) *
+          smoothstep(-4, 14, cr - cb);
         if (m > 0) {
           // 배경/모서리의 우연한 살구색을 줄이기 위한 완만한 중앙 가중치
           const cx = (x + 0.5) * invW - 0.5;
-          const prior = 0.6 + 0.4 * Math.exp(-((cx * cx) / (2 * 0.36 * 0.36) + cyTerm));
+          const prior = 0.78 + 0.22 * Math.exp(-((cx * cx) / (2 * 0.36 * 0.36) + cyTerm));
           m *= prior;
         }
         skin[i] = m;
@@ -385,6 +385,7 @@ export function applyBeautyPipeline(
     boxMean(skin, rMask, skin);
   }
 
+  yield;
   // 3) 이목구비(엣지 + 어두운 디테일) 마스크
   const feature = new Float32Array(n);
   {
@@ -415,6 +416,7 @@ export function applyBeautyPipeline(
     boxMean(feature, rFeather, feature);
   }
 
+  yield;
   // 4) Guided Filter(자기 유도) 엣지 보존 피부 스무딩
   {
     for (let i = 0; i < n; i += 1) {
@@ -444,6 +446,7 @@ export function applyBeautyPipeline(
     }
   }
 
+  yield;
   // 5) 색차(Cb/Cr) 스무딩 — 붉은기 얼룩/혈색 번짐을 피부 안에서만 정리
   {
     boxMean(Cb, rChroma, meanI);
@@ -456,6 +459,7 @@ export function applyBeautyPipeline(
     }
   }
 
+  yield;
   // 6) 이목구비 미세 또렷함 (Unsharp Mask + Clarity)
   {
     boxMean(Y, rSharp, meanI); // blurFine
@@ -479,6 +483,7 @@ export function applyBeautyPipeline(
   }
 
 
+  yield;
   // 6.5) 스노우급 포인트 보정 — 입술 틴트 · 눈 또렷함 · 볼 홍조
   {
     // 입술: 피부보다 Cr가 확실히 높은 영역만 소프트 마스크로 잡아 붉은기/채도 강화
@@ -534,6 +539,7 @@ export function applyBeautyPipeline(
     }
   }
 
+  yield;
   // 7) 톤/혈색/광택 보정
   const lut = buildToneLut(cfg.curvePower, cfg.contrast);
   for (let i = 0; i < n; i += 1) {
@@ -570,6 +576,7 @@ export function applyBeautyPipeline(
     Cb[i] = cb2;
   }
 
+  yield;
   // 8) 하이라이트 블룸(소프트 글로우) — radiant/natural 만
   let glow: Float32Array | null = null;
   if (cfg.bloom > 0) {
@@ -581,6 +588,7 @@ export function applyBeautyPipeline(
     boxMean(meanI, rBloom, glow);
   }
 
+  yield;
   // 9) YCbCr → RGB (+ 전역 틴트 + 블룸 스크린 합성)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
     const yy = Y[i];
@@ -611,11 +619,44 @@ export function applyBeautyPipeline(
   }
 }
 
+/** 동기 실행 (공유 카드 등) */
+export function applyBeautyPipeline(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mode: BeautyMode,
+): void {
+  for (const _ of beautyPipelineStages(data, width, height, mode)) {
+    // 단계 사이 양보 없이 끝까지 실행
+  }
+}
+
+/**
+ * 비동기 실행 (미리보기): 단계마다 한 프레임씩 양보해
+ * 촬영 복귀 직후 메인 스레드가 오래 막히며 흰 화면으로 번쩍이는 현상을 막습니다.
+ */
+export async function applyBeautyPipelineAsync(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mode: BeautyMode,
+): Promise<void> {
+  for (const _ of beautyPipelineStages(data, width, height, mode)) {
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => resolve());
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* 이미지/canvas 연동                                                   */
 /* ------------------------------------------------------------------ */
 
-export const PREVIEW_MAX_SIDE = 900;
+export const PREVIEW_MAX_SIDE = 720;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -678,7 +719,7 @@ export async function renderBeautifiedPreview(
 
   try {
     const imageData = ctx.getImageData(0, 0, w, h);
-    applyBeautyPipeline(imageData.data, w, h, mode);
+    await applyBeautyPipelineAsync(imageData.data, w, h, mode);
     ctx.putImageData(imageData, 0, 0);
   } catch {
     return dataUrl;
