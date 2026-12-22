@@ -194,32 +194,32 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   // ✨ 화사뷰티 — 맑은 피치/로즈 톤 피부 리프트 + 부드러운 글로우 + 생기 있는 혈색
   radiant: {
     smoothRadius: 9,
-    smoothEps: 320,
-    smoothStrength: 0.97,
+    smoothEps: 280,
+    smoothStrength: 0.93,
     chromaRadius: 9,
-    chromaSmooth: 0.75,
-    sharpenGlobal: 0.22,
-    featureSharpen: 0.95,
-    clarityAmount: 0.06,
-    curvePower: 0.88,
+    chromaSmooth: 0.7,
+    sharpenGlobal: 0.2,
+    featureSharpen: 0.8,
+    clarityAmount: 0.05,
+    curvePower: 0.92,
     contrast: 1.0,
-    skinLift: 13,
-    shadowLift: 11,
-    shine: 20,
+    skinLift: 9,
+    shadowLift: 7,
+    shine: 10,
     shineDamp: 0,
-    skinCr: 5.5,
-    skinCb: -0.8,
-    globalCr: 0.5,
-    globalCb: -0.2,
-    skinSat: 0.12,
-    globalSat: 0.04,
-    tintR: 1.2,
-    tintG: 0.4,
-    tintB: 1.4,
-    bloom: 1.0,
-    lipBoost: 0.85,
-    eyeBoost: 0.8,
-    blush: 0.55,
+    skinCr: 2.2,
+    skinCb: -0.4,
+    globalCr: 0.2,
+    globalCb: -0.1,
+    skinSat: 0.05,
+    globalSat: 0.02,
+    tintR: 0.6,
+    tintG: 0.3,
+    tintB: 0.8,
+    bloom: 0.5,
+    lipBoost: 0.45,
+    eyeBoost: 0.6,
+    blush: 0.22,
   },
   // 💎 샤프뷰티 — 핑크기 없이 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감
   sharp: {
@@ -508,9 +508,9 @@ function* beautyPipelineStages(
           (1 - smoothstep(0.2, 0.34, Math.abs(nx - 0.5)));
         if (lip > 0.01 && cfg.lipBoost > 0) {
           const wgt = lip * cfg.lipBoost;
-          Cr[i] += (Cr[i] - 128) * 0.45 * wgt + 7 * wgt;
-          Cb[i] -= 3.5 * wgt;
-          Y[i] -= 4 * wgt; // 살짝 어둡게 해 입술 윤곽 강조
+          Cr[i] += (Cr[i] - 128) * 0.32 * wgt + 4.5 * wgt;
+          Cb[i] -= 2.5 * wgt;
+          Y[i] -= 3 * wgt; // 살짝 어둡게 해 입술 윤곽 강조
         }
         // 눈 디테일: 어두운 feature를 더 깊게
         if (cfg.eyeBoost > 0) {
@@ -530,9 +530,9 @@ function* beautyPipelineStages(
           );
           const wgt = g * skin[i] * cfg.blush;
           if (wgt > 0.01) {
-            Cr[i] += 9 * wgt;
-            Cb[i] -= 2 * wgt;
-            Y[i] += 2.5 * wgt;
+            Cr[i] += 6.5 * wgt;
+            Cb[i] -= 1.5 * wgt;
+            Y[i] += 2 * wgt;
           }
         }
       }

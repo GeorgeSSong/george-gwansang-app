@@ -590,7 +590,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                                 ? "brightness(1.05) contrast(1.06) saturate(1.04)"
                                 : beautyMode === "natural"
                                   ? "brightness(1.06) contrast(1.03) saturate(1.07)"
-                                  : "brightness(1.09) contrast(1.03) saturate(1.12)",
+                                  : "brightness(1.03) contrast(1.01) saturate(1.03)",
                           }
                     }
                   />
