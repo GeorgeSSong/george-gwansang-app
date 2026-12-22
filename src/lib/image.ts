@@ -3,6 +3,12 @@
  * - 브라우저 canvas에서 최대 변 768px 이하로 리사이즈
  * - JPEG 품질을 조절해 300KB 이하로 압축
  * - canvas 재인코딩 과정에서 EXIF(위치·촬영정보) 메타데이터가 자동 제거됩니다.
+ *
+ * 촬영 직후 흰 화면 방지 원칙:
+ * - 찍은 사진은 호출 측에서 원본 그대로 먼저 보여주고, 이 준비 작업은
+ *   화면이 그려진 뒤 백그라운드에서 진행합니다.
+ * - 인코딩은 동기 toDataURL 반복 대신 비동기 toBlob 을 사용해
+ *   메인 스레드를 오래 막지 않습니다.
  */
 
 export class ImagePrepError extends Error {
@@ -30,8 +36,34 @@ interface LoadedImage {
   cleanup: () => void;
 }
 
+/** 다음 프레임이 그려질 틈을 줍니다 (백그라운드 처리 단계 사이 양보용). */
+function yieldToMain(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, 0);
+  });
+}
+
 async function loadImage(file: File): Promise<LoadedImage> {
   if (typeof createImageBitmap === "function") {
+    // 디코딩+축소를 브라우저 파이프라인(비동기)에 맡겨 메인 스레드 부담을 줄입니다.
+    // resizeWidth 만 지정하면 비율이 유지됩니다. 세로 사진은 높이가 768을 넘을 수 있어
+    // 이후 canvas 단계에서 한 번 더 맞춥니다. 옵션을 모르는 브라우저는 무시하거나
+    // 예외를 던지므로, 실패하면 옵션 없이 다시 시도합니다.
+    try {
+      const bitmap = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+        resizeWidth: MAX_SIDE,
+        resizeQuality: "high",
+      });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // 아래 일반 디코딩으로 재시도
+    }
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
       return {
@@ -65,13 +97,35 @@ async function loadImage(file: File): Promise<LoadedImage> {
   }
 }
 
-function base64Bytes(dataUrl: string): number {
+/** canvas를 비동기로 JPEG 인코딩해 data URL로 돌려줍니다 (동기 toDataURL 반복 회피). */
+async function encodeJpegDataUrl(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<{ dataUrl: string; bytes: number }> {
+  const blob = await new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((b) => resolve(b), "image/jpeg", quality);
+    } else {
+      resolve(null);
+    }
+  });
+  if (blob) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new ImagePrepError("사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요."));
+      reader.readAsDataURL(blob);
+    });
+    return { dataUrl, bytes: blob.size };
+  }
+  // toBlob을 쓸 수 없는 환경 폴백 (한 번만 동기 인코딩)
+  const dataUrl = canvas.toDataURL("image/jpeg", quality);
   const comma = dataUrl.indexOf(",");
   const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
   let padding = 0;
   if (b64.endsWith("==")) padding = 2;
   else if (b64.endsWith("=")) padding = 1;
-  return Math.floor((b64.length * 3) / 4) - padding;
+  return { dataUrl, bytes: Math.floor((b64.length * 3) / 4) - padding };
 }
 
 export async function prepareFaceImage(file: File): Promise<PreparedImage> {
@@ -90,9 +144,12 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
 
     let scale = Math.min(1, MAX_SIDE / Math.max(loaded.width, loaded.height));
 
-    for (let attempt = 0; attempt < 6; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       const width = Math.max(1, Math.round(loaded.width * scale));
       const height = Math.max(1, Math.round(loaded.height * scale));
+
+      // 그리기 전에 한 번 양보해 화면(원본 미리보기)이 먼저 그려지게 합니다.
+      await yieldToMain();
 
       const canvas = document.createElement("canvas");
       canvas.width = width;
@@ -110,9 +167,9 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;
 
-      for (const quality of [0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54]) {
-        const dataUrl = canvas.toDataURL("image/jpeg", quality);
-        const bytes = base64Bytes(dataUrl);
+      // 768px JPEG는 보통 첫 품질에서 300KB 이하라 인코딩은 대개 1회로 끝납니다.
+      for (const quality of [0.86, 0.8, 0.74, 0.68, 0.6]) {
+        const { dataUrl, bytes } = await encodeJpegDataUrl(canvas, quality);
         if (bytes < smallestBytes) {
           smallest = dataUrl;
           smallestBytes = bytes;
@@ -120,6 +177,7 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
         if (bytes <= MAX_BYTES) {
           return { dataUrl, width, height, bytes };
         }
+        await yieldToMain();
       }
 
       // 품질을 최소까지 낮춰도 300KB를 넘으면 한 단계 더 축소

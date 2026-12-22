@@ -104,7 +104,11 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 function createBoxMean(w: number, h: number) {
   const stride = w + 1;
   const integral = new Float64Array((w + 1) * (h + 1));
-  return function boxMean(src: Float32Array, radius: number, dst: Float32Array): void {
+  return function* boxMean(
+    src: Float32Array,
+    radius: number,
+    dst: Float32Array,
+  ): Generator<void, void, void> {
     const r = Math.max(1, Math.round(radius));
     integral.fill(0);
     for (let y = 0; y < h; y += 1) {
@@ -116,6 +120,7 @@ function createBoxMean(w: number, h: number) {
         rowSum += src[rowOff + x];
         integral[curOff + x + 1] = integral[prevOff + x + 1] + rowSum;
       }
+      if ((y & 63) === 63) yield;
     }
     for (let y = 0; y < h; y += 1) {
       const y0 = y - r < 0 ? 0 : y - r;
@@ -134,6 +139,7 @@ function createBoxMean(w: number, h: number) {
           integral[top + x0];
         dst[rowOff + x] = sum / (rowH * (x1 - x0 + 1));
       }
+      if ((y & 63) === 63) yield;
     }
   };
 }
@@ -335,6 +341,7 @@ function* beautyPipelineStages(
 
   // 1) RGB → YCbCr (BT.601 full range)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const r = data[p];
     const g = data[p + 1];
     const b = data[p + 2];
@@ -355,6 +362,7 @@ function* beautyPipelineStages(
     const invW = 1 / w;
     const invH = 1 / h;
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const cy = (y + 0.5) * invH - 0.46;
       const cyTerm = (cy * cy) / (2 * 0.4 * 0.4);
       const rowOff = y * w;
@@ -382,15 +390,16 @@ function* beautyPipelineStages(
       }
     }
     // 마스크 가장자리를 부드럽게 (배경↔얼굴 경계에서 보정이 튀지 않도록). 박스 필터는 제자리 적용 가능
-    boxMean(skin, rMask, skin);
+    yield* boxMean(skin, rMask, skin);
   }
 
   yield;
   // 3) 이목구비(엣지 + 어두운 디테일) 마스크
   const feature = new Float32Array(n);
   {
-    boxMean(Y, rLocal, meanY);
+    yield* boxMean(Y, rLocal, meanY);
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const yUp = y > 0 ? y - 1 : 0;
       const yDn = y < h - 1 ? y + 1 : h - 1;
       const rowOff = y * w;
@@ -413,20 +422,22 @@ function* beautyPipelineStages(
       }
     }
     // 마스크 페더링 (제자리 적용)
-    boxMean(feature, rFeather, feature);
+    yield* boxMean(feature, rFeather, feature);
   }
 
   yield;
   // 4) Guided Filter(자기 유도) 엣지 보존 피부 스무딩
   {
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const v = Y[i];
       scratch[i] = v * v;
     }
-    boxMean(Y, rSmooth, meanI); // meanI
-    boxMean(scratch, rSmooth, meanII); // meanII
+    yield* boxMean(Y, rSmooth, meanI); // meanI
+    yield* boxMean(scratch, rSmooth, meanII); // meanII
     // a = var / (var + eps), b = mean * (1 - a) → meanI=a, meanII=b
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const m = meanI[i];
       let variance = meanII[i] - m * m;
       if (variance < 0) variance = 0;
@@ -434,9 +445,10 @@ function* beautyPipelineStages(
       meanI[i] = a;
       meanII[i] = m * (1 - a);
     }
-    boxMean(meanI, rSmooth, scratch); // meanA
-    boxMean(meanII, rSmooth, meanY); // meanB (재사용)
+    yield* boxMean(meanI, rSmooth, scratch); // meanA
+    yield* boxMean(meanII, rSmooth, meanY); // meanB (재사용)
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const smoothed = scratch[i] * Y[i] + meanY[i];
       const sk = skin[i];
       if (sk <= 0.001) continue;
@@ -449,9 +461,10 @@ function* beautyPipelineStages(
   yield;
   // 5) 색차(Cb/Cr) 스무딩 — 붉은기 얼룩/혈색 번짐을 피부 안에서만 정리
   {
-    boxMean(Cb, rChroma, meanI);
-    boxMean(Cr, rChroma, meanII);
+    yield* boxMean(Cb, rChroma, meanI);
+    yield* boxMean(Cr, rChroma, meanII);
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const weight = skin[i] * cfg.chromaSmooth;
       if (weight <= 0.001) continue;
       Cb[i] += (meanI[i] - Cb[i]) * weight;
@@ -462,9 +475,10 @@ function* beautyPipelineStages(
   yield;
   // 6) 이목구비 미세 또렷함 (Unsharp Mask + Clarity)
   {
-    boxMean(Y, rSharp, meanI); // blurFine
-    boxMean(Y, rClarity, meanII); // blurMid
+    yield* boxMean(Y, rSharp, meanI); // blurFine
+    yield* boxMean(Y, rClarity, meanII); // blurMid
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const f = feature[i];
       const sk = skin[i];
       const detail = Y[i] - meanI[i]; // 고주파 미세 디테일
@@ -492,6 +506,7 @@ function* beautyPipelineStages(
     const invW2 = 1 / w;
     const invH2 = 1 / h;
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const ny = (y + 0.5) * invH2;
       const rowOff = y * w;
       for (let x = 0; x < w; x += 1) {
@@ -543,6 +558,7 @@ function* beautyPipelineStages(
   // 7) 톤/혈색/광택 보정
   const lut = buildToneLut(cfg.curvePower, cfg.contrast);
   for (let i = 0; i < n; i += 1) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const sk = skin[i];
     const rawY = Y[i];
     const idx = rawY < 0 ? 0 : rawY > 255 ? 255 : rawY | 0;
@@ -581,16 +597,18 @@ function* beautyPipelineStages(
   let glow: Float32Array | null = null;
   if (cfg.bloom > 0) {
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const v = (Y[i] - 178) / 70;
       meanI[i] = v <= 0 ? 0 : v >= 1 ? 1 : v;
     }
     glow = meanII;
-    boxMean(meanI, rBloom, glow);
+    yield* boxMean(meanI, rBloom, glow);
   }
 
   yield;
   // 9) YCbCr → RGB (+ 전역 틴트 + 블룸 스크린 합성)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const yy = Y[i];
     const cb = Cb[i] - 128;
     const cr = Cr[i] - 128;
@@ -632,8 +650,10 @@ export function applyBeautyPipeline(
 }
 
 /**
- * 비동기 실행 (미리보기): 단계마다 한 프레임씩 양보해
- * 촬영 복귀 직후 메인 스레드가 오래 막히며 흰 화면으로 번쩍이는 현상을 막습니다.
+ * 비동기 실행 (미리보기): 파이프라인이 잘게 쪼개 양보 지점을 내주면
+ * 약 8ms 이상 연속으로 돌았을 때만 실제로 이벤트 루프에 양보합니다.
+ * 원본 사진이 화면에 그대로 떠 있는 동안 백그라운드에서 계산되므로,
+ * 메인 스레드가 오래 막혀 흰 화면으로 번쩍이는 현상을 막습니다.
  */
 export async function applyBeautyPipelineAsync(
   data: Uint8ClampedArray,
@@ -641,8 +661,13 @@ export async function applyBeautyPipelineAsync(
   height: number,
   mode: BeautyMode,
 ): Promise<void> {
+  let lastYield = performance.now();
   for (const _ of beautyPipelineStages(data, width, height, mode)) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const now = performance.now();
+    if (now - lastYield >= 8) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
   }
 }
 
@@ -656,9 +681,28 @@ export const PREVIEW_MAX_SIDE = 600;
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.decoding = "async";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("photo load failed"));
     img.src = dataUrl;
+  });
+}
+
+/** canvas를 비동기로 JPEG 인코딩해 data URL로 돌려줍니다 (동기 toDataURL 회피). */
+async function encodeCanvasJpeg(canvas: HTMLCanvasElement, quality: number): Promise<string> {
+  const blob = await new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((b) => resolve(b), "image/jpeg", quality);
+    } else {
+      resolve(null);
+    }
+  });
+  if (!blob) return canvas.toDataURL("image/jpeg", quality);
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("photo encode failed"));
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -682,7 +726,7 @@ function roundedRectPath(
 
 /**
  * 미리보기용: 원본(압축본) data URL 에 뷰티 엔진을 적용해 data URL 로 돌려줍니다.
- * - 최대 변을 maxSide(기본 900px) 이하로 제한해 0.3초 이내 처리.
+ * - 최대 변을 maxSide(기본 600px) 이하로 제한해 백그라운드에서 시간 분할 처리.
  * - mode === "original" 이면 원본 data URL을 그대로 반환.
  * - 픽셀 접근이 막히면(테인트 캔버스 등) 원본을 그대로 반환.
  */
@@ -692,10 +736,10 @@ export async function renderBeautifiedPreview(
   options?: { maxSide?: number; quality?: number },
 ): Promise<string> {
   if (mode === "original") return dataUrl;
-  // 촬영 복귀 직후 원본 미리보기와 화면 전환이 먼저 그려지도록 보정 연산 시작을 늦춥니다.
+  // 원본 미리보기가 화면에 먼저 그려진 뒤 백그라운드에서 보정을 시작합니다.
   // (작은 썸네일 연산은 가벼워 지연 없이 바로 처리)
   if (!options?.maxSide || options.maxSide > 224) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
   }
   const img = await loadPhotoForCanvas(dataUrl);
   const srcW = img.naturalWidth || img.width;
@@ -724,7 +768,11 @@ export async function renderBeautifiedPreview(
   } catch {
     return dataUrl;
   }
-  return canvas.toDataURL("image/jpeg", options?.quality ?? 0.9);
+  try {
+    return await encodeCanvasJpeg(canvas, options?.quality ?? 0.9);
+  } catch {
+    return dataUrl;
+  }
 }
 
 /**
