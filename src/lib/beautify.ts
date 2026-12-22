@@ -182,50 +182,59 @@ interface ModeConfig {
   tintB: number;
   /** 하이라이트 블룸(소프트 글로우) 강도 0~1 */
   bloom: number;
+  /** 입술 붉은기/채도 강화 0~1 (스노우 립 틴트) */
+  lipBoost: number;
+  /** 눈동자·속눈썹 어두운 디테일 강화 0~1 */
+  eyeBoost: number;
+  /** 볼 홍조(블러셔) 강도 0~1 */
+  blush: number;
 }
 
 const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   // ✨ 화사뷰티 — 맑은 피치/로즈 톤 피부 리프트 + 부드러운 글로우 + 생기 있는 혈색
   radiant: {
     smoothRadius: 6,
-    smoothEps: 125,
-    smoothStrength: 0.9,
+    smoothEps: 320,
+    smoothStrength: 0.97,
     chromaRadius: 7,
-    chromaSmooth: 0.55,
+    chromaSmooth: 0.75,
     sharpenGlobal: 0.22,
-    featureSharpen: 0.62,
+    featureSharpen: 0.95,
     clarityAmount: 0.06,
-    curvePower: 0.925,
+    curvePower: 0.88,
     contrast: 1.0,
-    skinLift: 7.5,
-    shadowLift: 6.5,
-    shine: 14,
+    skinLift: 13,
+    shadowLift: 11,
+    shine: 20,
     shineDamp: 0,
-    skinCr: 3.4,
+    skinCr: 5.5,
     skinCb: -0.8,
     globalCr: 0.5,
     globalCb: -0.2,
-    skinSat: 0.07,
+    skinSat: 0.12,
     globalSat: 0.04,
     tintR: 1.2,
     tintG: 0.4,
     tintB: 1.4,
     bloom: 1.0,
+    lipBoost: 0.85,
+    eyeBoost: 0.8,
+    blush: 0.55,
   },
   // 💎 샤프뷰티 — 핑크기 없이 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감
   sharp: {
     smoothRadius: 6,
-    smoothEps: 175,
-    smoothStrength: 0.92,
+    smoothEps: 380,
+    smoothStrength: 0.97,
     chromaRadius: 7,
-    chromaSmooth: 0.65,
+    chromaSmooth: 0.8,
     sharpenGlobal: 0.38,
-    featureSharpen: 0.88,
-    clarityAmount: 0.16,
+    featureSharpen: 1.25,
+    clarityAmount: 0.22,
     curvePower: 0.985,
     contrast: 1.05,
-    skinLift: 4.5,
-    shadowLift: 3,
+    skinLift: 8,
+    shadowLift: 6,
     shine: 0,
     shineDamp: 8,
     skinCr: -3.0,
@@ -238,22 +247,25 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
     tintG: 0,
     tintB: 1.4,
     bloom: 0,
+    lipBoost: 0.45,
+    eyeBoost: 1.0,
+    blush: 0.15,
   },
   // 🌟 내추럴 — 남녀 모두 자연스럽고 깔끔한 균형 보정
   natural: {
     smoothRadius: 6,
-    smoothEps: 100,
-    smoothStrength: 0.78,
+    smoothEps: 240,
+    smoothStrength: 0.92,
     chromaRadius: 7,
-    chromaSmooth: 0.45,
+    chromaSmooth: 0.65,
     sharpenGlobal: 0.2,
-    featureSharpen: 0.52,
+    featureSharpen: 0.8,
     clarityAmount: 0.07,
-    curvePower: 0.965,
+    curvePower: 0.93,
     contrast: 1.0,
-    skinLift: 5.5,
-    shadowLift: 4,
-    shine: 5,
+    skinLift: 10,
+    shadowLift: 8,
+    shine: 10,
     shineDamp: 0,
     skinCr: 1.8,
     skinCb: -0.3,
@@ -265,6 +277,9 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
     tintG: 0.5,
     tintB: 0.5,
     bloom: 0.45,
+    lipBoost: 0.6,
+    eyeBoost: 0.65,
+    blush: 0.35,
   },
 };
 
@@ -460,6 +475,62 @@ export function applyBeautyPipeline(
       if (delta > 28) delta = 28;
       else if (delta < -28) delta = -28;
       Y[i] += delta;
+    }
+  }
+
+
+  // 6.5) 스노우급 포인트 보정 — 입술 틴트 · 눈 또렷함 · 볼 홍조
+  {
+    // 입술: 피부보다 Cr가 확실히 높은 영역만 소프트 마스크로 잡아 붉은기/채도 강화
+    // 눈: feature 마스크 중 어두운 디테일(눈동자·속눈썹·눈썹)을 살짝 더 어둡고 선명하게
+    // 볼: 얼굴 중앙 양쪽 볼 위치 가우시안으로 은은한 홍조
+    const invW2 = 1 / w;
+    const invH2 = 1 / h;
+    for (let y = 0; y < h; y += 1) {
+      const ny = (y + 0.5) * invH2;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x += 1) {
+        const i = rowOff + x;
+        const nx = (x + 0.5) * invW2;
+        // 입술 마스크: Cr 높음 + Cb 낮음 + 중간 밝기 + 얼굴 하단 중앙 부근
+        const lip =
+          smoothstep(150, 172, Cr[i]) *
+          (1 - smoothstep(112, 126, Cb[i])) *
+          smoothstep(30, 60, Y[i]) *
+          (1 - smoothstep(205, 235, Y[i])) *
+          smoothstep(0.48, 0.6, ny) *
+          (1 - smoothstep(0.86, 0.96, ny)) *
+          (1 - smoothstep(0.2, 0.34, Math.abs(nx - 0.5)));
+        if (lip > 0.01 && cfg.lipBoost > 0) {
+          const wgt = lip * cfg.lipBoost;
+          Cr[i] += (Cr[i] - 128) * 0.45 * wgt + 7 * wgt;
+          Cb[i] -= 3.5 * wgt;
+          Y[i] -= 4 * wgt; // 살짝 어둡게 해 입술 윤곽 강조
+        }
+        // 눈 디테일: 어두운 feature를 더 깊게
+        if (cfg.eyeBoost > 0) {
+          const darkDetail = feature[i] * (1 - smoothstep(70, 150, Y[i]));
+          if (darkDetail > 0.01) {
+            Y[i] -= 14 * cfg.eyeBoost * darkDetail * (Y[i] / 255 + 0.25);
+          }
+        }
+        // 볼 홍조: 양쪽 볼 가우시안
+        if (cfg.blush > 0 && skin[i] > 0.05) {
+          const dy = (ny - 0.58) / 0.11;
+          const dxL = (nx - 0.3) / 0.13;
+          const dxR = (nx - 0.7) / 0.13;
+          const g = Math.max(
+            Math.exp(-(dxL * dxL + dy * dy)),
+            Math.exp(-(dxR * dxR + dy * dy)),
+          );
+          const wgt = g * skin[i] * cfg.blush;
+          if (wgt > 0.01) {
+            Cr[i] += 9 * wgt;
+            Cb[i] -= 2 * wgt;
+            Y[i] += 2.5 * wgt;
+          }
+        }
+      }
     }
   }
 
