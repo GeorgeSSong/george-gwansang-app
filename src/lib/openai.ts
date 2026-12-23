@@ -180,6 +180,7 @@ ${preGateNote}- 사주(년주·월주·일주·시주, 일간, 오행, 띠, 나�
 {
   "isHumanFace": true,
   "rejectionReason": "",
+  "detectedGender": "사진 속 인물의 성별 추정 — \"female\" 또는 \"male\", 판단이 어려우면 \"unspecified\"",
   "title": "한 줄 관상 타이틀 — 12~24자, 따뜻하고 세련된 시적 표현 (예: '고요한 호수처럼 깊은 현명함')",
   "summary": "${callName}을 부르며 시작하는 관상 총평 2~3문장",
   "score": 0~100 사이 정수 (관상 조화·기운 지수. 72~96 사이에서 신중하게),

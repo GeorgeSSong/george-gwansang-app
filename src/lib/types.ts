@@ -118,6 +118,8 @@ export interface AnalysisResult {
     /** 표시용 호칭 — 이름을 비워 두면 기본 호칭("회원님") */
     name: string;
     gender: Gender;
+    /** 셀카에서 자동 구분한 성별 추정 (입력 성별이 없을 때 인연 얼굴 기본값) */
+    detectedGender?: Gender;
     focus: FocusId;
     /** 생년월일을 입력하지 않았으면 null */
     birthDate: string | null;

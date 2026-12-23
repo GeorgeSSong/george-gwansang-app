@@ -134,8 +134,13 @@ export function normalizeAiAnalysis(
     energy,
   });
 
+  const rawGender = typeof obj.detectedGender === "string" ? obj.detectedGender.trim().toLowerCase() : "";
+  const detectedGender =
+    rawGender === "female" || rawGender === "male" ? rawGender : "unspecified";
+
   return {
     ...base,
+    profile: { ...base.profile, detectedGender },
     title: asString(obj.title, "빛나는 기운이 흐르는 인상", 40),
     summary: asString(obj.summary, "관상과 사주에서 읽히는 기운을 정리해 드렸어요.", 500),
     score: asScore(obj.score, 82),

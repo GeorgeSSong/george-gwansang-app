@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
 /**
@@ -171,115 +171,116 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
   };
 }
 
-/** 나와 어울리는 인연의 얼굴 — 가상 인물 이미지 생성 */
+/** 나와 어울리는 인연의 얼굴 — 성별 자동 구분 후 결과 화면에서 바로 생성 */
 function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
-  const myGender: Gender = result.profile?.gender ?? "unspecified";
-  const defaultPartner: "female" | "male" | null =
-    myGender === "male" ? "female" : myGender === "female" ? "male" : null;
-  const [partner, setPartner] = useState<"female" | "male" | null>(defaultPartner);
-  const [state, setState] = useState<"idle" | "loading" | "done" | "fallback">("idle");
+  const myGender: Gender =
+    result.profile?.gender && result.profile.gender !== "unspecified"
+      ? result.profile.gender
+      : (result.profile?.detectedGender ?? "unspecified");
+  const [partner, setPartner] = useState<"female" | "male">(
+    myGender === "female" ? "male" : "female",
+  );
+  const [state, setState] = useState<"loading" | "done" | "fallback">("loading");
   const [image, setImage] = useState<string | null>(null);
   const profile = partnerProfile(result.animal?.name);
+  const startedRef = useRef(false);
 
-  async function generate() {
-    if (!partner || state === "loading") return;
-    setState("loading");
-    try {
-      const res = await fetch("/api/soulmate-face", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          partnerGender: partner,
-          animal: result.animal?.name,
-          partnerAnimal: profile.animal,
-          partnerTraits: profile.traitsEn,
-          energy: result.energy,
-          keywords: result.keywords?.slice(0, 4),
-          loveScore,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        image?: string | null;
-        clientPrompt?: string;
-      };
-      if (data.image) {
-        setImage(data.image);
-        setState("done");
-        return;
-      }
-      // 서버 한도가 막히면 이 기기에서 직접 생성한다(IP별 한도 분산).
-      if (data.clientPrompt) {
-        const models = ["flux", "turbo", "flux", "default", "turbo", "flux", "turbo", "flux"];
-        for (let attempt = 0; attempt < models.length; attempt += 1) {
-          const model = models[attempt];
-          const seed = Math.floor(Math.random() * 10_000_000);
-          const modelParam = model === "default" ? "" : `&model=${model}`;
-          const url =
-            `https://image.pollinations.ai/prompt/${encodeURIComponent(data.clientPrompt)}` +
-            `?width=768&height=960${modelParam}&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
-          try {
-            const imgRes = await fetch(url);
-            const type = imgRes.headers.get("content-type") || "";
-            if (imgRes.ok && type.startsWith("image/")) {
-              const blob = await imgRes.blob();
-              if (blob.size > 10_000) {
-                setImage(URL.createObjectURL(blob));
-                setState("done");
-                return;
-              }
-            }
-          } catch {
-            // 다음 시도로
-          }
-          await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
+  const generate = useCallback(
+    async (partnerGender: "female" | "male") => {
+      setState("loading");
+      try {
+        const res = await fetch("/api/soulmate-face", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            partnerGender,
+            animal: result.animal?.name,
+            partnerAnimal: profile.animal,
+            partnerTraits: profile.traitsEn,
+            energy: result.energy,
+            keywords: result.keywords?.slice(0, 4),
+            loveScore,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          image?: string | null;
+          clientPrompt?: string;
+        };
+        if (data.image) {
+          setImage(data.image);
+          setState("done");
+          return;
         }
+        if (data.clientPrompt) {
+          const models = ["flux", "turbo", "flux", "default", "turbo", "flux", "turbo", "flux"];
+          for (let attempt = 0; attempt < models.length; attempt += 1) {
+            const model = models[attempt];
+            const seed = Math.floor(Math.random() * 10_000_000);
+            const modelParam = model === "default" ? "" : `&model=${model}`;
+            const url =
+              `https://image.pollinations.ai/prompt/${encodeURIComponent(data.clientPrompt)}` +
+              `?width=768&height=960${modelParam}&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
+            try {
+              const imgRes = await fetch(url);
+              const type = imgRes.headers.get("content-type") || "";
+              if (imgRes.ok && type.startsWith("image/")) {
+                const blob = await imgRes.blob();
+                if (blob.size > 10_000) {
+                  setImage(URL.createObjectURL(blob));
+                  setState("done");
+                  return;
+                }
+              }
+            } catch {
+              // 다음 시도로
+            }
+            await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
+          }
+        }
+        setState("fallback");
+      } catch {
+        setState("fallback");
       }
-      setState("fallback");
-    } catch {
-      setState("fallback");
-    }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [result, loveScore],
+  );
+
+  // 결과 화면이 나오면 버튼 없이 자동으로 인연 얼굴을 생성한다.
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    void generate(partner);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function togglePartner() {
+    const next = partner === "female" ? "male" : "female";
+    setPartner(next);
+    setImage(null);
+    void generate(next);
   }
 
   return (
     <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
-      <p className="text-[13px] font-extrabold text-white">💘 나와 어울리는 인연의 얼굴</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-extrabold text-white">💘 나와 어울리는 인연의 얼굴</p>
+        <button
+          type="button"
+          onClick={togglePartner}
+          disabled={state === "loading"}
+          className="shrink-0 rounded-full border border-pink-300/40 bg-black/25 px-3 py-1.5 text-[11.5px] font-extrabold text-pink-100 disabled:opacity-50"
+        >
+          ⇄ {partner === "female" ? "남자 얼굴로 전환" : "여자 얼굴로 전환"}
+        </button>
+      </div>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
-        내 얼굴 분위기와 잘 맞는 상대의 얼굴을 그려드려요.
+        내 얼굴 분위기와 잘 맞는 {partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.
       </p>
       <p className="mt-2 rounded-xl border border-pink-300/25 bg-black/20 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-pink-100/90">
         궁합 상대는 {profile.animal} · {profile.traitsKo}
         <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span>
       </p>
-
-      {!partner && (
-        <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="상대 성별 선택">
-          {(
-            [
-              { id: "female", label: "여자 얼굴 보기" },
-              { id: "male", label: "남자 얼굴 보기" },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => setPartner(option.id)}
-              className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-[12.5px] font-bold text-white/85 active:bg-white/10"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {partner && state === "idle" && (
-        <button
-          type="button"
-          onClick={generate}
-          className="mt-3 w-full rounded-xl bg-pink-500/85 px-3 py-3 text-[13.5px] font-extrabold text-white active:bg-pink-500"
-        >
-          인연 얼굴 그려보기
-        </button>
-      )}
 
       {state === "loading" && (
         <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-xl bg-black/25">
@@ -305,7 +306,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           </p>
           <button
             type="button"
-            onClick={generate}
+            onClick={() => void generate(partner)}
             className="mt-1 rounded-lg border border-white/20 px-3 py-1.5 text-[12px] font-bold text-white/85"
           >
             다시 그려보기
