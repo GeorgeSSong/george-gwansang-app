@@ -206,10 +206,10 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
     name: "1년 운세 리포트",
     priceLabel: "6,900원",
     price: 6900,
-    summary: "앞으로 1년 운세 리포트 · 6개월·3개월 리포트 포함 · 결제 즉시 1회 제공",
+    summary: "앞으로 1년 운세 리포트 · 3개월 리포트 포함 · 결제 즉시 1회 제공",
     orderName: "관상랩 1년 운세 리포트 (디지털 콘텐츠)",
     digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
-    includesNote: "1년 결제 시 6개월·3개월 리포트 포함",
+    includesNote: "1년 결제 시 3개월 리포트 포함",
   },
   premium: {
     name: "3·5년 대운 심층 리포트 팩",
@@ -223,8 +223,8 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   },
 };
 
-/** 유료 리포트 정렬 순서 (990 → 3,900 → 6,900 → 9,900원) */
-export const PAID_TIER_ORDER = ["lite", "standard", "gold", "premium"] as const;
+/** 유료 리포트 정렬 순서 — 2단 단순화 (3개월 990원 → 1년 6,900원) */
+export const PAID_TIER_ORDER = ["lite", "gold"] as const;
 
 export type PaidTier = (typeof PAID_TIER_ORDER)[number];
 

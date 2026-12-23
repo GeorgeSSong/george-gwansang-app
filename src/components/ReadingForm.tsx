@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { FOCUS_OPTIONS, GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
+import { SITE_CONFIG } from "@/config/site";
 import {
   formatBytes,
   ImagePrepError,
@@ -16,7 +16,6 @@ import {
 import {
   BEAUTY_PRESETS,
   beautyPreset,
-  defaultBeautyModeForGender,
   renderBeautifiedPreview,
   type BeautyMode,
 } from "@/lib/beautify";
@@ -37,7 +36,7 @@ import {
   saveLastPhoto,
   saveLastResult,
 } from "@/lib/storage";
-import type { AnalysisResult, CalendarType, FocusId, Gender } from "@/lib/types";
+import type { AnalysisResult } from "@/lib/types";
 
 type ProcessedBeautyMode = Exclude<BeautyMode, "original">;
 
@@ -72,14 +71,6 @@ function ensureBeautified(cache: BeautyCache, mode: ProcessedBeautyMode): Promis
   return job;
 }
 
-const LOADING_MESSAGES = [
-  "얼굴의 삼정과 이목구비를 읽고 있어요",
-  "동물상과 기운의 결을 살펴보는 중이에요",
-  "사주 팔자와 오행을 맞춰보고 있어요",
-  "관상과 사주를 하나의 이야기로 엮는 중이에요",
-  "마지막으로 리포트를 다듬고 있어요",
-];
-
 const LOADING_MESSAGES_FACE_ONLY = [
   "얼굴의 삼정과 이목구비를 읽고 있어요",
   "동물상과 아키타입을 찾고 있어요",
@@ -95,6 +86,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const photoSectionRef = useRef<HTMLElement>(null);
 
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
+  /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
+  const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
+  const rawPreviewUrlRef = useRef<string | null>(null);
+  /** 백그라운드 사진 준비(압축·얼굴 검사) 작업 — 제출 시 완료를 기다릴 수 있게 보관 */
+  const prepJobRef = useRef<Promise<{ photo: PreparedImage | null; rejected: boolean }> | null>(
+    null,
+  );
+  /** 다시 찍기/삭제 시 이전 백그라운드 작업 결과를 버리기 위한 세대 번호 */
+  const prepGenRef = useRef(0);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   /** 사람 얼굴이 아니라는 1차(클라이언트)·2차(서버 AI) 반려 안내 */
@@ -105,29 +105,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [beautyPreview, setBeautyPreview] = useState<string | null>(null);
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
-  const [shutterRing, setShutterRing] = useState(false);
 
-  const [name, setName] = useState("");
-  const [gender, setGender] = useState<Gender>("unspecified");
-  const [birthDate, setBirthDate] = useState("");
-  const [calendarType, setCalendarType] = useState<CalendarType>("solar");
-  const [isLeapMonth, setIsLeapMonth] = useState(false);
-  const [timeUnknown, setTimeUnknown] = useState(false);
-  const [birthTime, setBirthTime] = useState("");
-  const [focus, setFocus] = useState<FocusId>("overall");
   const [consent, setConsent] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const hasBirthDate = Boolean(birthDate);
-  const loadingMessages = hasBirthDate ? LOADING_MESSAGES : LOADING_MESSAGES_FACE_ONLY;
-
-  const todayIso = useMemo(() => {
-    const now = new Date(Date.now() + 9 * 60 * 60 * 1000);
-    return now.toISOString().slice(0, 10);
-  }, []);
+  const loadingMessages = LOADING_MESSAGES_FACE_ONLY;
 
   useEffect(() => {
     if (!submitting) {
@@ -135,7 +120,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       return;
     }
     const timer = setInterval(() => {
-      setLoadingStep((s) => Math.min(s + 1, LOADING_MESSAGES.length - 1));
+      setLoadingStep((s) => Math.min(s + 1, LOADING_MESSAGES_FACE_ONLY.length - 1));
     }, 2600);
     return () => clearInterval(timer);
   }, [submitting]);
@@ -144,6 +129,27 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const saved = loadLastBeautyMode();
     if (saved) setBeautyMode(saved);
   }, []);
+
+  // 화면을 떠날 때 원본 미리보기 object URL 정리
+  useEffect(() => {
+    return () => {
+      if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
+    };
+  }, []);
+
+  function clearRawPreview() {
+    if (rawPreviewUrlRef.current) {
+      URL.revokeObjectURL(rawPreviewUrlRef.current);
+      rawPreviewUrlRef.current = null;
+    }
+    setRawPreviewUrl(null);
+  }
+
+  // 압축본으로 교체된 뒤에는 원본 object URL을 정리합니다.
+  useEffect(() => {
+    if (photo && rawPreviewUrlRef.current) clearRawPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo]);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
   // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
@@ -197,86 +203,116 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     };
   }, [photo, beautyMode]);
 
-  // 사진이 올라오면 나머지 프리셋도 미리 계산해 두어 칩 전환이 즉시 이뤄지게 함
-  useEffect(() => {
-    if (!photo) return;
-    const dataUrl = photo.dataUrl;
-    let cancelled = false;
-    const modes: ProcessedBeautyMode[] = ["natural", "radiant", "sharp"];
-    void (async () => {
-      for (const m of modes) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        if (cancelled) return;
-        const cache = beautyCacheRef.current;
-        if (!cache || cache.photoDataUrl !== dataUrl || cache.outputs[m]) continue;
-        try {
-          await ensureBeautified(cache, m);
-        } catch {
-          // 미리 계산 실패는 해당 모드를 누를 때 다시 시도
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [photo]);
+  // 나머지 프리셋은 미리 계산하지 않습니다. 촬영 직후 백그라운드 연산은
+  // 선택된 프리셋 하나만 하고, 다른 프리셋은 칩을 누를 때 계산해 교체합니다.
+  // (사진은 그 동안 원본/이전 보정본 그대로 화면에 떠 있습니다.)
 
-  async function handleFile(file: File | undefined | null) {
+  /**
+   * 촬영/선택 직후에는 아무 처리도 하지 않고 찍은 사진 원본을 그대로 보여줍니다.
+   * 압축·얼굴 검사·뷰티 보정은 화면이 그려진 뒤 백그라운드에서 진행하고,
+   * 준비가 끝나면 미리보기를 교체합니다. (촬영 직후 흰 화면 방지)
+   */
+  function handleFile(file: File | undefined | null) {
     if (!file) return;
+    const gen = ++prepGenRef.current;
     setPhotoError(null);
     setFaceRejection(null);
     setRetryPhoto(null);
+    beautyCacheRef.current = null;
+    setBeautyPreview(null);
+    setBeautyBusy(false);
+    setPhoto(null);
+
+    // 1) 원본 그대로 즉시 표시 (디코딩은 브라우저가 비동기로 처리)
+    const url = URL.createObjectURL(file);
+    if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
+    rawPreviewUrlRef.current = url;
+    setRawPreviewUrl(url);
     setPhotoBusy(true);
-    // 셔터 직후: 흰 화면 플래시 대신 다크 배경 위에 골드 링을 0.18초만 짧게 펄스
-    setShutterRing(true);
-    window.setTimeout(() => setShutterRing(false), 220);
-    try {
-      // 다크 처리 오버레이가 먼저 한 프레임 그려진 뒤에 이미지 디코딩·압축을 시작
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        const done = () => {
-          if (!settled) {
-            settled = true;
-            resolve();
+
+    // 2) 백그라운드 준비: 원본이 화면에 그려진 뒤에 압축·검사를 시작
+    const job = (async (): Promise<{ photo: PreparedImage | null; rejected: boolean }> => {
+      try {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          };
+          // 카메라에서 돌아온 직후에는 rAF가 늦을 수 있어 타이머와 경합시킵니다.
+          window.setTimeout(() => {
+            if (typeof requestAnimationFrame === "function") {
+              requestAnimationFrame(() => requestAnimationFrame(done));
+              window.setTimeout(done, 150);
+            } else {
+              done();
+            }
+          }, 60);
+        });
+        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+
+        const prepared = await prepareFaceImage(file);
+        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+
+        // 1차 사람 얼굴 검사. 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
+        if (!demoMode) {
+          const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
+          if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+          if (!verdict.ok) {
+            beautyCacheRef.current = null;
+            setBeautyPreview(null);
+            setPhoto(null);
+            clearRawPreview();
+            setRetryPhoto(prepared);
+            setFaceRejection({
+              code: FACE_REJECTION_CODE,
+              message: FACE_REJECTION_MESSAGE,
+              detail: verdict.detail ?? null,
+              source: "client",
+              reason: verdict.reason,
+            });
+            gaEvent("face_rejected", { source: "client", reason: verdict.reason ?? "unknown" });
+            return { photo: null, rejected: true };
           }
-        };
-        if (typeof requestAnimationFrame === "function") {
-          requestAnimationFrame(() => requestAnimationFrame(done));
         }
-        window.setTimeout(done, 120);
-      });
-      const prepared = await prepareFaceImage(file);
-      // 1차 사람 얼굴 검사 (사진 선택/촬영 직후). 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
-      if (!demoMode) {
-        const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
-        if (!verdict.ok) {
-          beautyCacheRef.current = null;
-          setBeautyPreview(null);
-          setPhoto(null);
-          setRetryPhoto(prepared);
-          setFaceRejection({
-            code: FACE_REJECTION_CODE,
-            message: FACE_REJECTION_MESSAGE,
-            detail: verdict.detail ?? null,
-            source: "client",
-            reason: verdict.reason,
-          });
-          gaEvent("face_rejected", { source: "client", reason: verdict.reason ?? "unknown" });
-          return;
+
+        // 준비 완료: 원본 미리보기를 압축본으로 교체하고, 뷰티 보정은
+        // photo 변경을 감지한 effect가 백그라운드에서 이어서 계산합니다.
+        beautyCacheRef.current = null;
+        setBeautyPreview(prepared.dataUrl);
+        setPhoto(prepared);
+        return { photo: prepared, rejected: false };
+      } catch (error) {
+        if (gen === prepGenRef.current) {
+          clearRawPreview();
+          setPhotoError(
+            error instanceof ImagePrepError
+              ? error.message
+              : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
+          );
         }
+        return { photo: null, rejected: false };
+      } finally {
+        if (gen === prepGenRef.current) setPhotoBusy(false);
       }
-      beautyCacheRef.current = null;
-      setBeautyPreview(prepared.dataUrl);
-      setPhoto(prepared);
-    } catch (error) {
-      setPhotoError(
-        error instanceof ImagePrepError
-          ? error.message
-          : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
-      );
-    } finally {
-      setPhotoBusy(false);
-    }
+    })();
+    prepJobRef.current = job;
+  }
+
+  /** 사진 삭제/초기화 — 진행 중인 백그라운드 작업 결과도 함께 버립니다. */
+  function clearPhoto() {
+    prepGenRef.current += 1;
+    prepJobRef.current = null;
+    setPhotoBusy(false);
+    setPhoto(null);
+    setBeautyPreview(null);
+    setBeautyBusy(false);
+    setFaceRejection(null);
+    setRetryPhoto(null);
+    beautyCacheRef.current = null;
+    clearRawPreview();
   }
 
   function resetInputs() {
@@ -290,13 +326,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const prepared = retryPhoto;
     setFaceRejection(null);
     setRetryPhoto(null);
+    clearRawPreview();
     beautyCacheRef.current = null;
     setBeautyPreview(prepared.dataUrl);
     setPhoto(prepared);
   }
 
   function validate(): string | null {
-    if (!photo && !demoMode) return "얼굴 사진을 추가해 주세요.";
+    // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
+    if (!photo && !rawPreviewUrl && !demoMode) return "얼굴 사진을 추가해 주세요.";
     if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
     return null;
   }
@@ -310,15 +348,23 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       return;
     }
 
-    const imageData = photo?.dataUrl ?? (demoMode ? makeDemoPlaceholderImage() : "");
+    // 사진이 아직 백그라운드 준비 중이면 끝날 때까지 기다린 뒤 제출합니다.
+    let currentPhoto = photo;
+    if (!currentPhoto && prepJobRef.current) {
+      const outcome = await prepJobRef.current;
+      currentPhoto = outcome.photo;
+      if (!currentPhoto && outcome.rejected) return; // 반려 안내는 이미 표시됨
+    }
+
+    const imageData = currentPhoto?.dataUrl ?? (demoMode ? makeDemoPlaceholderImage() : "");
     if (!imageData) {
       setSubmitError("얼굴 사진을 추가해 주세요.");
       return;
     }
 
     gaEvent("free_analysis_start", {
-      has_birth_date: hasBirthDate,
-      focus,
+      has_birth_date: false,
+      focus: "overall",
       demo: demoMode,
     });
 
@@ -333,14 +379,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           image: imageData,
-          // 이름·성별·생년월일 등은 모두 선택 입력 — 비어 있으면 서버가 기본값으로 처리해요.
-          name: name.trim(),
-          gender,
-          birthDate: birthDate || null,
-          calendarType,
-          isLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
-          birthTime: birthDate && !timeUnknown && birthTime ? birthTime : null,
-          focus,
+          // 입력은 사진 1장만 — 사주 정보는 결과 화면에서 추가 입력해요.
+          name: "",
+          gender: "unspecified",
+          birthDate: null,
+          calendarType: "solar",
+          isLeapMonth: false,
+          birthTime: null,
+          focus: "overall",
           demo: demoMode,
         }),
         signal: controller.signal,
@@ -358,6 +404,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         beautyCacheRef.current = null;
         setBeautyPreview(null);
         setPhoto(null);
+        clearRawPreview();
         setFaceRejection({
           code: FACE_REJECTION_CODE,
           message: data?.error || FACE_REJECTION_MESSAGE,
@@ -377,12 +424,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
       saveLastBeautyMode(beautyMode);
-      if (photo) saveLastPhoto(photo.dataUrl);
+      if (currentPhoto) saveLastPhoto(currentPhoto.dataUrl);
       else clearLastPhoto();
       saveLastResult(data.result);
       gaEvent("free_analysis_complete", {
-        has_birth_date: hasBirthDate,
-        focus,
+        has_birth_date: false,
+        focus: "overall",
         demo: demoMode,
       });
       router.push("/result");
@@ -402,8 +449,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     }
   }
 
-  const selectedFocus = FOCUS_OPTIONS.find((o) => o.id === focus);
-
   return (
     <div className="app-shell">
       <SiteHeader
@@ -417,38 +462,16 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         }
       />
 
-      <div className="mt-6 fade-up">
-        <span className="label-eyebrow">
-          FREE READING · {SITE_CONFIG.preopen.free3m ? "프리오픈 3개월 무료" : "FREE"}
-        </span>
-        <h1 className="section-title mt-2 text-[25px] leading-tight">
-          오늘의 관상과 사주를
-          <br />
-          읽어드릴게요
-        </h1>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
-          얼굴 사진 한 장만 올려도 AI가 바로 관상을 읽어드려요. 이름·생년월일을 넣으면 사주
-          결합 풀이까지 더해져요.
+      <div className="mt-6 text-center fade-up">
+        <h1 className="section-title text-[25px] leading-tight">셀카 한 장이면 끝나요</h1>
+        <p className="mt-2 text-[12.5px] text-white/60">
+          사진만 올리면 동물상·관상·운세를 바로 보여드려요.
           {SITE_CONFIG.preopen.free3m ? (
-            <>
-              {" "}
-              <strong className="text-gold-soft">지금은 프리오픈 기념 3개월까지 무료</strong>!
-            </>
+            <strong className="text-gold-soft"> 지금은 3개월 운세까지 무료!</strong>
           ) : null}
         </p>
+        <p className="mt-1 text-[11px] text-white/40">이름·생년월일은 결과 화면에서 추가할 수 있어요.</p>
       </div>
-
-      {SITE_CONFIG.preopen.free3m ? (
-        <div className="mt-4 rounded-2xl border border-gold/45 bg-linear-to-r from-gold/15 via-violet-500/10 to-gold/10 px-4 py-3">
-          <p className="text-[12px] font-extrabold leading-relaxed text-gold-soft">
-            {SITE_CONFIG.preopen.banner}
-          </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-white/65">
-            {SITE_CONFIG.preopen.notice} 결과 화면에서 1개월·3개월 운세 타임라인을 모두 확인하실 수
-            있어요.
-          </p>
-        </div>
-      ) : null}
 
       {demoMode ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[12px] leading-relaxed text-gold-soft">
@@ -463,7 +486,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         <section ref={photoSectionRef} className="glass-strong p-4">
           <div className="flex items-center justify-between">
             <h2 className="field-label text-[14px]">
-              <span className="text-gold">01</span> 얼굴 사진
+              얼굴 사진
             </h2>
             <span className="text-[10.5px] font-semibold text-white/40">
               768px · 300KB 이하 자동 압축
@@ -528,7 +551,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             tabIndex={-1}
             aria-hidden="true"
             onChange={(e) => {
-              void handleFile(e.target.files?.[0]);
+              handleFile(e.target.files?.[0]);
               resetInputs();
             }}
           />
@@ -540,16 +563,16 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             tabIndex={-1}
             aria-hidden="true"
             onChange={(e) => {
-              void handleFile(e.target.files?.[0]);
+              handleFile(e.target.files?.[0]);
               resetInputs();
             }}
           />
 
-          {photo ? (
+          {photo || rawPreviewUrl ? (
             <div className="mt-3">
               <div
                 className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
-                  beautyMode === "original"
+                  !photo || beautyMode === "original"
                     ? ""
                     : beautyMode === "sharp"
                       ? "beauty-glow-sharp"
@@ -558,38 +581,35 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               >
                 <div
                   className={
-                    beautyMode === "original"
+                    !photo || beautyMode === "original"
                       ? undefined
                       : `beauty-frame beauty-frame-${beautyMode}`
                   }
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={beautyPreview ?? photo.dataUrl}
+                    src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
                     alt="업로드한 얼굴 사진 미리보기"
+                    decoding="async"
                     className="mx-auto max-h-[320px] w-full object-contain"
                   />
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
-                    beautyMode !== "original"
+                    photo && beautyMode !== "original"
                       ? "border-gold/50 bg-black/45 text-gold-soft"
                       : "border-white/20 bg-black/50 text-white/70"
                   }`}
                 >
-                  {beautyMode === "original"
-                    ? "원본"
-                    : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
+                  {!photo
+                    ? "원본 · 백그라운드 정리 중…"
+                    : beautyMode === "original"
+                      ? "원본"
+                      : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPhoto(null);
-                    setBeautyPreview(null);
-                    setFaceRejection(null);
-                    setRetryPhoto(null);
-                    beautyCacheRef.current = null;
-                  }}
+                  onClick={clearPhoto}
                   aria-label="사진 삭제"
                   className="absolute right-2.5 top-2.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur"
                 >
@@ -597,11 +617,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 </button>
               </div>
 
-              <div
-                className="mt-2.5 grid grid-cols-4 gap-1.5"
-                role="group"
-                aria-label="뷰티 프리셋 선택"
-              >
+              {photo ? (
+                <>
+                  <div
+                    className="mt-2.5 grid grid-cols-4 gap-1.5"
+                    role="group"
+                    aria-label="뷰티 프리셋 선택"
+                  >
                 {BEAUTY_PRESETS.map((preset) => {
                   const active = beautyMode === preset.id;
                   return (
@@ -629,10 +651,17 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 </span>
               </p>
 
-              <p className="mt-1.5 text-[11px] text-white/50">
-                {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
-                재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
-              </p>
+                  <p className="mt-1.5 text-[11px] text-white/50">
+                    {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
+                    재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-[11px] leading-relaxed text-white/50">
+                  찍은 사진 그대로 보여드리고 있어요. 압축과 뷰티 보정은 백그라운드에서
+                  진행 중이며, 끝나면 자동으로 교체돼요.
+                </p>
+              )}
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -679,9 +708,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             </div>
           )}
 
-          {photoBusy ? (
+          {photoBusy && !photo ? (
             <p className="mt-2 text-[11.5px] font-semibold text-lilac">
-              사진을 768px·300KB 이하로 압축하는 중이에요…
+              백그라운드에서 사진을 정리하는 중이에요…
             </p>
           ) : null}
           {photoError ? (
@@ -692,200 +721,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           </p>
         </section>
 
-        {/* 2. 기본 정보 (선택) */}
-        <section className="glass-strong space-y-4 p-4">
-          <div>
-            <h2 className="field-label text-[14px]">
-              <span className="text-gold">02</span> 기본 정보
-              <span className="font-medium text-white/40">(선택)</span>
-            </h2>
-            <div className="mt-2 rounded-2xl border border-lilac/30 bg-violet-500/10 px-3.5 py-3 text-[11.5px] leading-relaxed text-white/80">
-              <strong className="font-extrabold text-gold-soft">
-                이름·생년월일은 선택이에요 (사진만 올려도 바로 볼 수 있어요)
-              </strong>
-              <br />
-              비워 두면 사진만으로 관상철학 풀이를, 생년월일을 넣으면 사주 팔자·오행 결합
-              풀이까지 보여드려요.
-            </div>
-          </div>
-
-          {/* 닉네임 */}
-          <div>
-            <label htmlFor="name" className="field-label">
-              이름 <span className="font-medium text-white/40">(닉네임 · 선택)</span>
-            </label>
-            <input
-              id="name"
-              type="text"
-              className="field-input mt-1.5"
-              placeholder="비워두면 '회원님'으로 불러드려요 (예: 별이)"
-              maxLength={16}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="off"
-            />
-            <p className="mt-1 text-[10.5px] text-white/40">
-              {name.trim().length}/16자 · 결과 카드에 표시돼요.
-            </p>
-          </div>
-
-          {/* 성별 */}
-          <div>
-            <span className="field-label">
-              성별 <span className="font-medium text-white/40">(선택)</span>
-            </span>
-            <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="성별 선택">
-              {GENDER_OPTIONS.map((option) => {
-                const active = gender === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setGender(option.id);
-                      // 성별을 고르면 어울리는 기본 뷰티 프리셋을 자동 적용 (언제든 칩으로 변경 가능)
-                      setBeautyMode(defaultBeautyModeForGender(option.id));
-                    }}
-                    className={`rounded-xl border px-2 py-2.5 text-[12.5px] font-bold transition ${
-                      active
-                        ? "border-gold/70 bg-gold/15 text-gold-soft"
-                        : "border-white/12 bg-white/5 text-white/65"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 생년월일 */}
-          <div>
-            <label htmlFor="birthDate" className="field-label">
-              생년월일 <span className="font-medium text-white/40">(선택 · 사주 결합)</span>
-            </label>
-            <div className="mt-1.5 flex gap-2">
-              <input
-                id="birthDate"
-                type="date"
-                className="field-input flex-1"
-                min="1920-01-01"
-                max={todayIso}
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-              />
-              <div className="flex shrink-0 overflow-hidden rounded-2xl border border-white/12 bg-white/5 p-1">
-                {(["solar", "lunar"] as const).map((type) => {
-                  const active = calendarType === type;
-                  return (
-                    <button
-                      key={type}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setCalendarType(type)}
-                      className={`rounded-xl px-3 py-1.5 text-[12px] font-extrabold transition ${
-                        active ? "bg-lilac text-[#140b26]" : "text-white/60"
-                      }`}
-                    >
-                      {type === "solar" ? "양력" : "음력"}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {calendarType === "lunar" ? (
-              <label className="mt-2 flex items-center gap-2 text-[12px] font-semibold text-white/70">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-[#a78bfa]"
-                  checked={isLeapMonth}
-                  onChange={(e) => setIsLeapMonth(e.target.checked)}
-                />
-                윤달(閏月)에 태어났어요
-              </label>
-            ) : null}
-            <p className="mt-1 text-[10.5px] text-white/40">
-              {hasBirthDate
-                ? calendarType === "lunar"
-                  ? "한국 음력 기준으로 양력 생일을 계산해 사주를 풀어요."
-                  : "양력 생일 그대로 사주를 풀어요. 음력이면 오른쪽 '음력'을 눌러주세요."
-                : "비워두면 사진만으로 관상 풀이를 진행해요. 입력하면 사주 팔자·오행 결합 풀이가 추가돼요."}
-            </p>
-          </div>
-
-          {/* 태어난 시간 */}
-          <div className={hasBirthDate ? undefined : "opacity-60"}>
-            <label htmlFor="birthTime" className="field-label">
-              태어난 시간 <span className="font-medium text-white/40">(선택)</span>
-            </label>
-            <div className="mt-1.5 flex gap-2">
-              <input
-                id="birthTime"
-                type="time"
-                className="field-input flex-1"
-                value={birthTime}
-                disabled={timeUnknown || !hasBirthDate}
-                onChange={(e) => setBirthTime(e.target.value)}
-              />
-              <button
-                type="button"
-                aria-pressed={timeUnknown}
-                disabled={!hasBirthDate}
-                onClick={() => setTimeUnknown((v) => !v)}
-                className={`shrink-0 rounded-2xl border px-4 text-[12.5px] font-extrabold transition ${
-                  timeUnknown
-                    ? "border-gold/70 bg-gold/15 text-gold-soft"
-                    : "border-white/12 bg-white/5 text-white/65"
-                }`}
-              >
-                {timeUnknown ? "모름 ✓" : "모름"}
-              </button>
-            </div>
-            <p className="mt-1 text-[10.5px] text-white/40">
-              {!hasBirthDate
-                ? "생년월일을 입력하면 태어난 시간도 함께 반영할 수 있어요."
-                : timeUnknown || !birthTime
-                  ? "시간을 몰라도 괜찮아요. 시주를 제외한 세 기둥으로 풀어드려요."
-                  : "태어난 시간이 있으면 시주까지 더 정밀하게 봐요. 모르면 '모름'을 눌러주세요."}
-            </p>
-          </div>
-
-          {/* 관심 분야 */}
-          <div>
-            <span className="field-label">관심 분야</span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2" role="group" aria-label="관심 분야 선택">
-              {FOCUS_OPTIONS.map((option) => {
-                const active = focus === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setFocus(option.id)}
-                    className={`rounded-2xl border p-3 text-left transition ${
-                      active
-                        ? "border-gold/70 bg-gold/12"
-                        : "border-white/12 bg-white/5"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-[13px] font-extrabold text-white">
-                      <span aria-hidden="true">{option.emoji}</span> {option.label}
-                    </span>
-                    <span className="mt-1 block text-[10.5px] leading-snug text-white/50">
-                      {option.desc}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1 text-[10.5px] text-white/40">
-              {selectedFocus ? `${selectedFocus.label} 조언을 더 자세히 풀어드려요.` : ""}
-            </p>
-          </div>
-        </section>
-
-        {/* 3. 동의 */}
+        {/* 동의 */}
         <section className="glass p-4">
           <label className="flex cursor-pointer items-start gap-3">
             <input
@@ -918,11 +754,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         ) : null}
 
         <button type="submit" className="btn-primary" disabled={submitting}>
-          {submitting
-            ? "관상을 읽는 중…"
-            : hasBirthDate
-              ? "✦ 관상·사주 무료로 보기"
-              : "✦ 내 관상 무료로 보기"}
+          {submitting ? "관상을 읽는 중…" : "✦ 내 관상 무료로 보기"}
         </button>
 
         <p className="text-center text-[10.5px] leading-relaxed text-white/40">
@@ -931,38 +763,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       </form>
 
       <SiteFooter />
-
-      {/* 사진 준비(카메라 촬영 직후 디코딩·압축) 중에는 화면 전체를 다크 배경으로 유지 */}
-      {photoBusy ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07040f] px-6"
-          role="status"
-          aria-live="polite"
-          aria-busy="true"
-        >
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(90% 55% at 50% 38%, rgba(139,92,246,0.16), transparent 70%), linear-gradient(180deg, #07040f 0%, #120b26 55%, #07040f 100%)",
-            }}
-            aria-hidden="true"
-          />
-          <div className="glass-strong relative w-full max-w-xs p-6 text-center">
-            <div className="relative mx-auto h-16 w-16" aria-hidden="true">
-              <div className="absolute inset-0 rounded-full border-2 border-gold/25" />
-              <div className="absolute inset-0 animate-spin-slow rounded-full border-2 border-transparent border-t-gold" />
-              {shutterRing ? (
-                <div className="animate-shutter-ring absolute -inset-1 rounded-full border-2 border-gold-soft/80" />
-              ) : null}
-            </div>
-            <p className="mt-4 text-[14px] font-extrabold text-white">사진을 정리하고 있어요…</p>
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/55">
-              화면은 잠시 어둡게 유지돼요. 위치·촬영 정보를 지우고 용량을 줄이는 중이에요.
-            </p>
-          </div>
-        </div>
-      ) : null}
 
       {submitting ? (
         <div
