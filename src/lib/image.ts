@@ -43,37 +43,59 @@ function yieldToMain(): Promise<void> {
   });
 }
 
-async function loadImage(file: File): Promise<LoadedImage> {
+/**
+ * 파일을 디코딩해 곧바로 maxSide 이하의 작은 canvas로 축소합니다.
+ *
+ * 중요: iOS Safari(WebKit)는 createImageBitmap의 resizeWidth/resizeQuality
+ * 옵션을 무시하고 풀해상도(예: 3024×4032) 비트맵을 돌려줍니다. 그 비트맵
+ * 크기로 canvas를 만들면 촬영 직후 메모리 압박으로 웹뷰가 죽어 하얀 화면이
+ * 됩니다. 그래서 canvas는 처음부터 목표 크기로만 만들고, 풀해상도 디코딩본은
+ * 축소 그리기가 끝나자마자 해제합니다.
+ */
+async function decodeDownscaledCanvas(
+  file: File,
+  maxSide: number,
+): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
+  const drawScaled = (
+    source: CanvasImageSource,
+    srcW: number,
+    srcH: number,
+  ): { canvas: HTMLCanvasElement; width: number; height: number } => {
+    const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+    const width = Math.max(1, Math.round(srcW * scale));
+    const height = Math.max(1, Math.round(srcH * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new ImagePrepError("이 브라우저에서는 사진을 처리할 수 없어요.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, width, height);
+    return { canvas, width, height };
+  };
+
   if (typeof createImageBitmap === "function") {
-    // 디코딩+축소를 브라우저 파이프라인(비동기)에 맡겨 메인 스레드 부담을 줄입니다.
-    // resizeWidth 만 지정하면 비율이 유지됩니다. 세로 사진은 높이가 768을 넘을 수 있어
-    // 이후 canvas 단계에서 한 번 더 맞춥니다. 옵션을 모르는 브라우저는 무시하거나
-    // 예외를 던지므로, 실패하면 옵션 없이 다시 시도합니다.
-    try {
-      const bitmap = await createImageBitmap(file, {
-        imageOrientation: "from-image",
-        resizeWidth: MAX_SIDE,
-        resizeQuality: "high",
-      });
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        cleanup: () => bitmap.close(),
-      };
-    } catch {
-      // 아래 일반 디코딩으로 재시도
-    }
-    try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        cleanup: () => bitmap.close(),
-      };
-    } catch {
-      // 일부 브라우저(구형 Safari 등)는 옵션을 지원하지 않을 수 있어 img 태그로 재시도
+    // 축소 옵션을 지원하는 브라우저(Chrome 등)는 디코딩 단계에서 줄여줍니다.
+    // 무시하는 브라우저(Safari)에서도 아래 drawScaled가 작은 canvas에만 그리므로 안전합니다.
+    for (const options of [
+      { imageOrientation: "from-image", resizeWidth: maxSide, resizeQuality: "high" },
+      { imageOrientation: "from-image" },
+      undefined,
+    ] as const) {
+      try {
+        const bitmap = options
+          ? await createImageBitmap(file, options as ImageBitmapOptions)
+          : await createImageBitmap(file);
+        try {
+          if (!bitmap.width || !bitmap.height) continue;
+          return drawScaled(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          bitmap.close();
+        }
+      } catch {
+        // 다음 방식으로 재시도
+      }
     }
   }
 
@@ -81,20 +103,33 @@ async function loadImage(file: File): Promise<LoadedImage> {
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
+      el.decoding = "async";
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요."));
+      el.onerror = () =>
+        reject(new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요."));
       el.src = url;
     });
-    return {
-      source: img,
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      cleanup: () => URL.revokeObjectURL(url),
-    };
-  } catch (error) {
+    if (!img.naturalWidth || !img.naturalHeight) {
+      throw new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요.");
+    }
+    return drawScaled(img, img.naturalWidth, img.naturalHeight);
+  } finally {
     URL.revokeObjectURL(url);
-    throw error;
   }
+}
+
+async function loadImage(file: File): Promise<LoadedImage> {
+  const { canvas, width, height } = await decodeDownscaledCanvas(file, MAX_SIDE);
+  return {
+    source: canvas,
+    width,
+    height,
+    cleanup: () => {
+      // canvas 백킹 스토어를 즉시 반환해 iOS 메모리 압박을 줄입니다.
+      canvas.width = 0;
+      canvas.height = 0;
+    },
+  };
 }
 
 /** canvas를 비동기로 JPEG 인코딩해 data URL로 돌려줍니다 (동기 toDataURL 반복 회피). */
@@ -137,29 +172,20 @@ async function encodeJpegDataUrl(
  */
 export async function makeInstantPreviewUrl(file: File): Promise<string> {
   try {
-    if (typeof createImageBitmap === "function") {
-      const bitmap = await createImageBitmap(file, {
-        imageOrientation: "from-image",
-        resizeWidth: 720,
-        resizeQuality: "medium",
-      });
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("no 2d context");
-        ctx.drawImage(bitmap, 0, 0);
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82),
-        );
-        if (blob) return URL.createObjectURL(blob);
-      } finally {
-        bitmap.close();
-      }
+    // canvas는 처음부터 640px 이하로만 만듭니다. Safari가 createImageBitmap
+    // 축소 옵션을 무시해도 풀해상도 canvas가 생기지 않아 하얀 화면을 막습니다.
+    const { canvas } = await decodeDownscaledCanvas(file, 640);
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82),
+      );
+      if (blob) return URL.createObjectURL(blob);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
     }
   } catch {
-    // 아래 원본 폴백
+    // 아래 원본 폴백 (디코딩 자체가 실패한 경우에만)
   }
   return URL.createObjectURL(file);
 }

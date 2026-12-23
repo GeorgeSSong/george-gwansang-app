@@ -267,7 +267,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         setRawPreviewUrl(previewUrl);
         setPreviewPending(false);
         // 미리보기가 실제로 그려진 뒤에 압축을 시작합니다.
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 700));
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
         const prepared = await prepareFaceImage(file);
@@ -790,6 +790,22 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       </form>
 
       <SiteFooter />
+
+      {previewPending && !submitting ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#07040f]"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="text-center text-white/70">
+            <div
+              className="mx-auto h-10 w-10 animate-spin-slow rounded-full border-2 border-white/15 border-t-gold"
+              aria-hidden="true"
+            />
+            <p className="mt-3 text-[12px] font-semibold">찍은 사진을 불러오는 중이에요…</p>
+          </div>
+        </div>
+      ) : null}
 
       {submitting ? (
         <div
