@@ -50,8 +50,12 @@ export async function POST(request: Request) {
 
   const person =
     partner === "female"
-      ? "a Korean woman in her late 20s"
-      : "a Korean man in his late 20s";
+      ? "one mature Korean woman in her mid 30s, clearly an adult grown woman, defined jawline, subtle smile lines, confident mature expression"
+      : "one mature Korean man in his mid 30s, clearly an adult grown man, defined jawline, light stubble, confident mature expression";
+  const outfit =
+    partner === "female"
+      ? "Colorful summer halter top with a light cardigan over the shoulders, stylish resort fashion, fully clothed, tasteful adult summer look."
+      : "Trendy street fashion outfit: relaxed overshirt over a plain tee, modern Korean street style.";
   const partnerAnimal =
     typeof body.partnerAnimal === "string" ? body.partnerAnimal.slice(0, 20) : "";
   const partnerTraits =
@@ -59,14 +63,17 @@ export async function POST(request: Request) {
   const vibe = [energy, keywords].filter(Boolean).join("; ");
 
   const prompt = [
-    `Candid everyday smartphone photo of ${person}, a completely fictional person who does not resemble any real person or celebrity.`,
+    `Solo portrait photo of exactly one person alone in the frame: ${person}, a completely fictional adult who does not resemble any real person or celebrity. Only one single face, one single body.`,
     partnerAnimal || partnerTraits
       ? `This face must match a specific compatibility profile, not just be pretty: a ${partnerAnimal || "compatible"} type impression with ${partnerTraits || "warm friendly features"}. These facial traits are the most important part of the image.`
       : "Warm, approachable impression.",
     vibe ? `Overall mood: ${vibe}.` : "",
+    outfit,
+    "Mature adult appearance in the mid 30s, grown-up features, not youthful, not a teenager, not childlike.",
     "Photorealistic, looks like a real photo of a real person: natural skin texture with visible pores and slight imperfections, subtle facial asymmetry, natural unretouched look.",
-    "No beauty filter, no airbrushing, no plastic or waxy skin, no overly perfect symmetry, no glamour makeup, no studio portrait look.",
-    "Ordinary daily setting, soft window light in a casual cafe, plain everyday clothes, gentle natural smile, looking at camera, head and shoulders, shallow depth of field like a phone portrait photo.",
+    "No beauty filter, no airbrushing, no plastic or waxy skin, no anime, no illustration, no overly perfect symmetry, no glamour makeup, no studio portrait look.",
+    "No second person, no duplicate person, no twin, no ghost, no reflection, no mirror image, no other people in the background.",
+    "Bright summer daylight, resort cafe terrace background, gentle natural smile, looking at camera, upper body portrait, shallow depth of field like a phone portrait photo.",
   ].join(" ");
 
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
@@ -140,15 +147,15 @@ export async function POST(request: Request) {
       const seed = Math.floor(Math.random() * 1_000_000);
       const url =
         `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}` +
-        `?width=768&height=768&model=turbo&nologo=true&seed=${seed}&referrer=gwansang-lab`;
+        `?width=768&height=960&model=flux&nologo=true&seed=${seed}&referrer=gwansang-lab`;
       const res = await fetch(url, { signal: AbortSignal.timeout(25_000) });
       const type = res.headers.get("content-type") || "";
       if (res.ok && type.startsWith("image/")) {
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 10_000) {
-          console.log(`[api/soulmate-face] 성공: pollinations-turbo attempt=${attempt + 1}`);
+          console.log(`[api/soulmate-face] 성공: pollinations-flux attempt=${attempt + 1}`);
           return NextResponse.json(
-            { image: `data:${type};base64,${buf.toString("base64")}`, fallback: false, model: "pollinations-turbo" },
+            { image: `data:${type};base64,${buf.toString("base64")}`, fallback: false, model: "pollinations-flux" },
             { headers: NO_STORE },
           );
         }
