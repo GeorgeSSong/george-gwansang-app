@@ -9,14 +9,14 @@ import { PAID_TIER_ORDER, TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
 import { usePurchasedTiers } from "@/lib/use-purchases";
 
 const CHECKLIST = [
-  "앞으로 1년, 분기별 운세 흐름과 지수",
+  "앞으로 1년·3년, 시기별 운세 흐름과 지수",
   "재물·연애·직장 운의 결정적 시기",
   "지금부터 해야 할 행동 팁",
 ];
 
 /**
  * Paywall 카드 — 잠금 지점 바로 아래.
- * 잠금 목차·체크리스트와 가격 2단(3개월 990원 / 1년 6,900원), 결제 버튼 1개만.
+ * 잠금 목차·체크리스트와 가격 3단(3개월 990원 / 1년 5,900원 / 3년 9,900원), 결제 버튼 1개만.
  * 실제 후기가 없어 후기는 넣지 않았습니다.
  * (2026-12-21 벤치마킹 기반 UI 개편안 ③④)
  */
@@ -24,14 +24,14 @@ export function PremiumLockCard() {
   const purchases = usePurchasedTiers();
   const [selected, setSelected] = useState<PaidTier>("gold");
   const [openTier, setOpenTier] = useState<PaidTier | null>(null);
-  const goldUnlocked = Boolean(getUnlockingPurchase("gold", purchases));
+  const premiumUnlocked = Boolean(getUnlockingPurchase("premium", purchases));
 
-  if (goldUnlocked) {
+  if (premiumUnlocked) {
     return (
       <section className="rounded-2xl border border-mint/40 bg-mint/[0.08] p-4 text-center" aria-label="결제 완료">
-        <p className="text-[13px] font-extrabold text-mint">✅ 1년 운세 리포트 결제 완료</p>
+        <p className="text-[13px] font-extrabold text-mint">✅ 3년 운세 리포트 결제 완료</p>
         <p className="mt-1 text-[11.5px] text-white/60">
-          위 타임라인에서 1년 운세 전체가 열려 있어요.
+          위 타임라인에서 1년·3년 운세 전체가 열려 있어요.
         </p>
       </section>
     );
@@ -41,7 +41,7 @@ export function PremiumLockCard() {
     <>
       <section className="gold-frame relative overflow-hidden p-5" aria-label="유료 운세 리포트">
         <h2 className="section-title text-[19px] leading-snug">
-          1년 뒤, 어디쯤 가 있을까요?
+          3년 뒤, 어디쯤 가 있을까요?
         </h2>
 
         <ul className="mt-3 space-y-1.5">
@@ -53,7 +53,7 @@ export function PremiumLockCard() {
           ))}
         </ul>
 
-        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="리포트 선택">
+        <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="리포트 선택">
           {PAID_TIER_ORDER.map((tier) => {
             const info = TIMELINE_TIERS[tier];
             const freeNow = PREOPEN_FREE_3M && tier === "lite";
@@ -71,7 +71,7 @@ export function PremiumLockCard() {
                 }`}
               >
                 <p className="text-[12px] font-extrabold text-white">
-                  {tier === "lite" ? "3개월 운세" : "1년 운세"}
+                  {tier === "lite" ? "3개월 운세" : tier === "gold" ? "1년 운세" : "3년 운세"}
                   {tier === "gold" ? (
                     <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">
                       추천
@@ -91,7 +91,11 @@ export function PremiumLockCard() {
                   )}
                 </p>
                 <p className="mt-0.5 text-[10.5px] text-white/50">
-                  {tier === "lite" ? "앞으로 3개월 흐름" : "3개월 포함 · 1년 전체"}
+                  {tier === "lite"
+                    ? "앞으로 3개월 흐름"
+                    : tier === "gold"
+                      ? "3개월 포함 · 1년 전체"
+                      : "1년 포함 · 3년 전체"}
                 </p>
               </button>
             );

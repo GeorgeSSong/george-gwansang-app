@@ -10,11 +10,11 @@ import type { TimelineItem } from "@/lib/types";
 
 /**
  * 운세 타임라인 — 핵심만.
- * 1개월·3개월(프리오픈 무료)만 펼쳐 보여주고, 1년은 궁금한 지점에서
+ * 1개월·3개월(프리오픈 무료)만 펼쳐 보여주고, 1년·3년은 궁금한 지점에서
  * 블러로 잠근 뒤 바로 아래 Paywall 카드(PremiumLockCard)로 이어집니다.
  * (2026-12-21 벤치마킹 기반 UI 개편안 ③)
  */
-const VISIBLE_KEYS = ["month1", "month3", "year1"];
+const VISIBLE_KEYS = ["month1", "month3", "year1", "year3"];
 
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);

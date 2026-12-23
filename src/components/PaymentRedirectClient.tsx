@@ -20,7 +20,7 @@ type RedirectState =
       tierName: string;
       methodLabel: string;
       paymentId: string;
-      /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 1년 → ["6개월", "3개월"]) */
+      /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 3년 → ["1년", "3개월"]) */
       includedLabels: string[];
     }
   | { kind: "error"; message: string };

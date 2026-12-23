@@ -61,7 +61,7 @@ export interface TimelineItem {
   label: string;
   /** "지금부터 1개월" 처럼 기간을 풀어 쓴 문구 */
   range: string;
-  /** 무료 공개 / 3개월·6개월·1년·3·5년 유료 디지털 운세 리포트 */
+  /** 무료 공개 / 3개월·1년·3년 유료 디지털 운세 리포트 */
   tier: TimelineTier;
   /**
    * 잠금 여부 — false면 점수·흐름 그래프·핵심 조언·행동 팁까지 전체 공개.

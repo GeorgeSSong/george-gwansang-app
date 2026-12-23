@@ -106,7 +106,7 @@ export function isTierDirectlyPurchased(
 
 /**
  * `tier` 잠금을 해제해 주는 결제 기록을 찾습니다 (직접 결제 포함).
- * 상위 상품(예: 1년·3·5년 팩)을 결제했으면 그 결제 기록이 하위 기간 리포트도 해제합니다.
+ * 상위 상품(예: 1년·3년)을 결제했으면 그 결제 기록이 하위 기간 리포트도 해제합니다.
  */
 export function getUnlockingPurchase(
   tier: PaidTier,
@@ -119,7 +119,7 @@ export function getUnlockingPurchase(
 
 /**
  * `tier` 가 잠금 해제 상태인지 — 직접 결제했거나 상위 상품을 결제했으면 true.
- * (3·5년 팩 → 1년·6개월·3개월 / 1년 → 6개월·3개월 / 6개월 → 3개월)
+ * (3년 → 1년·3개월 / 1년 → 3개월)
  */
 export function isTierPurchased(
   tier: PaidTier,

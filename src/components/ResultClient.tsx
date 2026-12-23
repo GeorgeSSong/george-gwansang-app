@@ -682,7 +682,7 @@ function ReportView({
         </article>
       </section>
 
-      {/* 앞으로의 운세 — 1·3개월 공개, 1년 블러 잠금 */}
+      {/* 앞으로의 운세 — 1·3개월 공개, 1년·3년 블러 잠금 */}
       <FortuneTimeline items={timeline} />
 
       {/* Paywall — 잠금 지점 바로 아래 */}

@@ -35,7 +35,7 @@ export function PaymentModal({
   onPurchased?: (tier: PaidTier) => void;
 }) {
   const info = TIMELINE_TIERS[tier];
-  /** 이 결제로 함께 잠금 해제되는 하위 기간 라벨 (예: 1년 → ["6개월", "3개월"]) */
+  /** 이 결제로 함께 잠금 해제되는 하위 기간 라벨 (예: 3년 → ["1년", "3개월"]) */
   const includedLabels = includedPeriodLabels(tier);
   const includedTiers = tiersUnlockedByPurchase(tier).filter((t) => t !== tier);
   const { business } = SITE_CONFIG;

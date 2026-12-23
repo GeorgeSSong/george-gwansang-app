@@ -2,17 +2,16 @@ import { PREOPEN_FREE_3M } from "@/config/site";
 import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
 
 /**
- * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 4단 유료 리포트.
+ * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 3단 유료 리포트.
  * 유료 상품은 모두 "결제 즉시 1회 제공되는 디지털 운세 리포트"다.
  * (기간형 이용권·장기 선결제 상품이 아니므로 "이용 기간"이나 "구독"으로 표기하지 않는다.)
  * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
  * - 3개월: 3개월 운세 리포트 (990원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
- * - 6개월: 6개월 운세 리포트 (3,900원) — 결제 즉시 1회 제공
- * - 1년: 1년 운세 리포트 (6,900원) — 결제 즉시 1회 제공
- * - 3년·5년: 3·5년 대운 심층 리포트 팩 (9,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
+ * - 1년: 1년 운세 리포트 (5,900원) — 결제 즉시 1회 제공
+ * - 3년: 3년 운세 리포트 (9,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
  *
  * 상위 유료 리포트를 결제하면 그 하위 기간의 유료 리포트도 모두 함께 잠금 해제됩니다.
- * (3·5년 팩 → 1년 + 6개월 + 3개월 / 1년 → 6개월 + 3개월 / 6개월 → 3개월 / 3개월 → 3개월)
+ * (3년 → 1년 + 3개월 / 1년 → 3개월 / 3개월 → 3개월)
  * 판정·해제 규칙은 아래 tiersUnlockedByPurchase·unlockingTierFor 를 사용하세요.
  */
 export interface TimelineSpec {
@@ -204,27 +203,27 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   },
   gold: {
     name: "1년 운세 리포트",
-    priceLabel: "6,900원",
-    price: 6900,
+    priceLabel: "5,900원",
+    price: 5900,
     summary: "앞으로 1년 운세 리포트 · 3개월 리포트 포함 · 결제 즉시 1회 제공",
     orderName: "관상랩 1년 운세 리포트 (디지털 콘텐츠)",
     digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
     includesNote: "1년 결제 시 3개월 리포트 포함",
   },
   premium: {
-    name: "3·5년 대운 심층 리포트 팩",
+    name: "3년 운세 리포트",
     priceLabel: "9,900원",
     price: 9900,
     summary:
-      "3·5년 대운 심층 리포트 팩 · 6개월·1년·3개월 리포트 모두 포함 · 결제 즉시 1회 제공 · 디지털 콘텐츠",
-    orderName: "관상랩 3·5년 대운 심층 리포트 팩 (디지털 콘텐츠)",
+      "앞으로 3년 운세 리포트 · 1년·3개월 리포트 모두 포함 · 결제 즉시 1회 제공 · 디지털 콘텐츠",
+    orderName: "관상랩 3년 운세 리포트 (디지털 콘텐츠)",
     digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
-    includesNote: "3·5년 팩 결제 시 6개월·1년·3개월 리포트 모두 포함",
+    includesNote: "3년 결제 시 1년·3개월 리포트 모두 포함",
   },
 };
 
-/** 유료 리포트 정렬 순서 — 2단 단순화 (3개월 990원 → 1년 6,900원) */
-export const PAID_TIER_ORDER = ["lite", "gold"] as const;
+/** 유료 리포트 정렬 순서 — 3단 (3개월 990원 → 1년 5,900원 → 3년 9,900원) */
+export const PAID_TIER_ORDER = ["lite", "gold", "premium"] as const;
 
 export type PaidTier = (typeof PAID_TIER_ORDER)[number];
 
@@ -234,21 +233,24 @@ export function isPaidTier(value: string): value is PaidTier {
 
 /** 유료 팩 하나에 포함된 기간 라벨 목록 (예: lite → ["3개월"]) */
 export function timelineLabelsForTier(tier: TimelineTier): string[] {
-  return TIMELINE_SPEC.filter((spec) => spec.tier === tier).map((spec) => spec.label);
+  // premium(3년) 상품 표기는 3년만 — 5년 구간은 판매·표시하지 않습니다.
+  return TIMELINE_SPEC.filter(
+    (spec) => spec.tier === tier && spec.key !== "year5",
+  ).map((spec) => spec.label);
 }
 
 /* ------------------------------------------------------------------ */
 /* 상위 결제 → 하위 기간 리포트 자동 해금 규칙                            */
 /* ------------------------------------------------------------------ */
 
-/** 가격 오름차순 순번 (lite 0 → standard 1 → gold 2 → premium 3) */
+/** 가격 오름차순 순번 (lite 0 → gold 1 → premium 2) */
 export function tierRank(tier: PaidTier): number {
   return PAID_TIER_ORDER.indexOf(tier);
 }
 
 /**
  * 상위 상품 `ownedTier` 결제로 함께 잠금 해제되는 티어 목록 (자기 자신 포함).
- * 예: gold(1년) → ["lite", "standard", "gold"] (3개월·6개월·1년)
+ * 예: gold(1년) → ["lite", "gold"] (3개월·1년)
  */
 export function tiersUnlockedByPurchase(ownedTier: PaidTier): PaidTier[] {
   return PAID_TIER_ORDER.slice(0, tierRank(ownedTier) + 1);
@@ -275,7 +277,7 @@ export function unlockingTierFor(
   return best;
 }
 
-/** `ownedTier` 결제에 함께 포함되는 하위 기간 라벨 — 긴 기간부터 (예: gold → ["6개월", "3개월"]) */
+/** `ownedTier` 결제에 함께 포함되는 하위 기간 라벨 — 긴 기간부터 (예: premium → ["1년", "3개월"]) */
 export function includedPeriodLabels(ownedTier: PaidTier): string[] {
   return tiersUnlockedByPurchase(ownedTier)
     .filter((t) => t !== ownedTier)

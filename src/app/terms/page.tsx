@@ -217,7 +217,7 @@ export default function TermsPage() {
           </div>
           <p className="mt-2">
             상위 유료 리포트를 결제하는 경우 그 하위 기간의 유료 리포트가 추가 비용 없이 함께
-            제공됩니다. (예: 1년 운세 리포트 결제 시 3개월 운세 리포트 포함)
+            제공됩니다. (예: 3년 운세 리포트 결제 시 1년·3개월 운세 리포트 포함)
           </p>
           {preopen.free3m ? (
             <p className="mt-2 text-[11px] leading-relaxed text-mint/90">
