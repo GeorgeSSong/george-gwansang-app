@@ -30,6 +30,8 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     partnerGender?: string;
     animal?: string;
+    partnerAnimal?: string;
+    partnerTraits?: string;
     energy?: string;
     keywords?: string[];
     loveScore?: number;
@@ -50,13 +52,18 @@ export async function POST(request: Request) {
     partner === "female"
       ? "a Korean woman in her late 20s"
       : "a Korean man in his late 20s";
-  const vibe = [animal && `partner of someone with a ${animal} vibe`, energy, keywords]
-    .filter(Boolean)
-    .join("; ");
+  const partnerAnimal =
+    typeof body.partnerAnimal === "string" ? body.partnerAnimal.slice(0, 20) : "";
+  const partnerTraits =
+    typeof body.partnerTraits === "string" ? body.partnerTraits.slice(0, 200) : "";
+  const vibe = [energy, keywords].filter(Boolean).join("; ");
 
   const prompt = [
     `Candid everyday smartphone photo of ${person}, a completely fictional person who does not resemble any real person or celebrity.`,
-    vibe ? `Overall impression should feel warm and compatible: ${vibe}.` : "Warm, approachable impression.",
+    partnerAnimal || partnerTraits
+      ? `This face must match a specific compatibility profile, not just be pretty: a ${partnerAnimal || "compatible"} type impression with ${partnerTraits || "warm friendly features"}. These facial traits are the most important part of the image.`
+      : "Warm, approachable impression.",
+    vibe ? `Overall mood: ${vibe}.` : "",
     "Photorealistic, looks like a real photo of a real person: natural skin texture with visible pores and slight imperfections, subtle facial asymmetry, natural unretouched look.",
     "No beauty filter, no airbrushing, no plastic or waxy skin, no overly perfect symmetry, no glamour makeup, no studio portrait look.",
     "Ordinary daily setting, soft window light in a casual cafe, plain everyday clothes, gentle natural smile, looking at camera, head and shoulders, shallow depth of field like a phone portrait photo.",
@@ -66,18 +73,16 @@ export async function POST(request: Request) {
   // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.
   const models = process.env.OPENAI_IMAGE_MODEL
     ? [process.env.OPENAI_IMAGE_MODEL]
-    : ["gpt-image-1", "dall-e-3"];
+    : ["gpt-image-1", "dall-e-3", "dall-e-2"];
 
   for (const model of models) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 55_000);
     try {
+      // 최소 파라미터만 보낸다. 이 계정/게이트웨이는 dall-e-3의
+      // response_format을 "Unknown parameter"로 거부했다(런타임 로그 확인).
       const payload: Record<string, unknown> = { model, prompt, size: "1024x1024", n: 1 };
       if (model.startsWith("gpt-image")) payload.quality = "medium";
-      if (model === "dall-e-3") {
-        payload.quality = "standard";
-        payload.response_format = "b64_json";
-      }
       const response = await fetch(`${baseUrl}/images/generations`, {
         method: "POST",
         headers: {
@@ -99,9 +104,22 @@ export async function POST(request: Request) {
         continue;
       }
       const first = data.data?.[0];
-      const image = first?.b64_json
+      let image: string | null = first?.b64_json
         ? `data:image/png;base64,${first.b64_json}`
-        : first?.url ?? null;
+        : null;
+      if (!image && first?.url) {
+        // 만료되는 원격 URL 대신 서버에서 받아 data URL로 바꿔 돌려준다.
+        try {
+          const imgRes = await fetch(first.url);
+          if (imgRes.ok) {
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            const type = imgRes.headers.get("content-type") || "image/png";
+            image = `data:${type};base64,${buf.toString("base64")}`;
+          }
+        } catch {
+          image = first.url;
+        }
+      }
       if (image) {
         return NextResponse.json({ image, fallback: false, model }, { headers: NO_STORE });
       }
