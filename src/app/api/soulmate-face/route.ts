@@ -62,38 +62,57 @@ export async function POST(request: Request) {
     "Ordinary daily setting, soft window light in a casual cafe, plain everyday clothes, gentle natural smile, looking at camera, head and shoulders, shallow depth of field like a phone portrait photo.",
   ].join(" ");
 
-  const model = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 55_000);
+  // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.
+  const models = process.env.OPENAI_IMAGE_MODEL
+    ? [process.env.OPENAI_IMAGE_MODEL]
+    : ["gpt-image-1", "dall-e-3"];
 
-  try {
-    const response = await fetch(`${baseUrl}/images/generations`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model, prompt, size: "1024x1024", quality: "medium", n: 1 }),
-      signal: controller.signal,
-    });
-    const data = (await response.json().catch(() => ({}))) as {
-      data?: Array<{ b64_json?: string; url?: string }>;
-      error?: { message?: string };
-    };
-    if (!response.ok) {
-      console.error("[api/soulmate-face] 이미지 생성 실패:", (data.error?.message ?? response.status).toString().slice(0, 200));
-      return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
+  for (const model of models) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 55_000);
+    try {
+      const payload: Record<string, unknown> = { model, prompt, size: "1024x1024", n: 1 };
+      if (model.startsWith("gpt-image")) payload.quality = "medium";
+      if (model === "dall-e-3") {
+        payload.quality = "standard";
+        payload.response_format = "b64_json";
+      }
+      const response = await fetch(`${baseUrl}/images/generations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        data?: Array<{ b64_json?: string; url?: string }>;
+        error?: { message?: string; code?: string };
+      };
+      if (!response.ok) {
+        console.error(
+          `[api/soulmate-face] ${model} 실패:`,
+          (data.error?.message ?? response.status).toString().slice(0, 200),
+        );
+        continue;
+      }
+      const first = data.data?.[0];
+      const image = first?.b64_json
+        ? `data:image/png;base64,${first.b64_json}`
+        : first?.url ?? null;
+      if (image) {
+        return NextResponse.json({ image, fallback: false, model }, { headers: NO_STORE });
+      }
+    } catch (error) {
+      console.error(
+        `[api/soulmate-face] ${model} 오류:`,
+        error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      );
+    } finally {
+      clearTimeout(timer);
     }
-    const first = data.data?.[0];
-    const image = first?.b64_json
-      ? `data:image/png;base64,${first.b64_json}`
-      : first?.url ?? null;
-    return NextResponse.json({ image, fallback: !image }, { headers: NO_STORE });
-  } catch (error) {
-    console.error("[api/soulmate-face] 오류:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
-    return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
-  } finally {
-    clearTimeout(timer);
   }
+  return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
 }
