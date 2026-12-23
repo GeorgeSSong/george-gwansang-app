@@ -10,7 +10,6 @@ import {
   formatBytes,
   ImagePrepError,
   makeDemoPlaceholderImage,
-  makeInstantPreviewUrl,
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
@@ -89,8 +88,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
   const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
-  /** 축소 미리보기를 만드는 중 — 어두운 자리표시자를 먼저 보여 흰 화면을 막음 */
-  const [previewPending, setPreviewPending] = useState(false);
   const rawPreviewUrlRef = useRef<string | null>(null);
   /** 백그라운드 사진 준비(압축·얼굴 검사) 작업 — 제출 시 완료를 기다릴 수 있게 보관 */
   const prepJobRef = useRef<Promise<{ photo: PreparedImage | null; rejected: boolean }> | null>(
@@ -146,7 +143,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       rawPreviewUrlRef.current = null;
     }
     setRawPreviewUrl(null);
-    setPreviewPending(false);
   }
 
   // 압축본으로 교체된 뒤에는 원본 object URL을 정리합니다.
@@ -183,13 +179,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyPreview((prev) => prev ?? photo.dataUrl);
     void (async () => {
       try {
+        // 원본/압축본이 화면에 안정적으로 뜬 뒤에만 필터를 백그라운드에서 계산
         await new Promise<void>((resolve) => {
-          if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(() => resolve());
-          } else {
-            setTimeout(resolve, 0);
-          }
+          const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+          if (idle) idle(() => resolve(), { timeout: 3000 });
+          else window.setTimeout(resolve, 1500);
         });
+        if (cancelled) return;
         const out = await ensureBeautified(cache, beautyMode);
         if (!cancelled) {
           setBeautyPreview(out);
@@ -227,47 +223,26 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyBusy(false);
     setPhoto(null);
 
-    // 1) 어두운 자리표시자를 즉시 띄우고, 축소 미리보기가 준비되면 교체합니다.
-    //    원본 풀해상도를 <img>에 올리면 iOS 웹뷰에서 흰 화면이 될 수 있어요.
+    // 1) 찍은 사진 원본을 가공 없이 그대로 즉시 표시합니다.
+    //    표시 경로에서는 canvas/createImageBitmap/디코딩 가공을 일절 하지 않습니다.
     if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
-    rawPreviewUrlRef.current = null;
-    setRawPreviewUrl(null);
-    setPreviewPending(true);
+    const rawUrl = URL.createObjectURL(file);
+    rawPreviewUrlRef.current = rawUrl;
+    setRawPreviewUrl(rawUrl);
     setPhotoBusy(true);
 
-    // 2) 백그라운드 준비: 원본이 화면에 그려진 뒤에 압축·검사를 시작
+    // 2) 압축·얼굴 검사·뷰티 필터는 화면이 안정된 뒤 백그라운드에서 순차 처리.
+    //    실패해도 원본 화면은 그대로 유지합니다.
     const job = (async (): Promise<{ photo: PreparedImage | null; rejected: boolean }> => {
       try {
         await new Promise<void>((resolve) => {
-          let settled = false;
-          const done = () => {
-            if (!settled) {
-              settled = true;
-              resolve();
-            }
-          };
-          // 카메라에서 돌아온 직후에는 rAF가 늦을 수 있어 타이머와 경합시킵니다.
+          const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+          // 최소 2초는 원본 표시를 건드리지 않고, 브라우저가 한가할 때 시작
           window.setTimeout(() => {
-            if (typeof requestAnimationFrame === "function") {
-              requestAnimationFrame(() => requestAnimationFrame(done));
-              window.setTimeout(done, 150);
-            } else {
-              done();
-            }
-          }, 60);
+            if (idle) idle(() => resolve(), { timeout: 3000 });
+            else resolve();
+          }, 2000);
         });
-        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
-
-        const previewUrl = await makeInstantPreviewUrl(file);
-        if (gen !== prepGenRef.current) {
-          URL.revokeObjectURL(previewUrl);
-          return { photo: null, rejected: false };
-        }
-        rawPreviewUrlRef.current = previewUrl;
-        setRawPreviewUrl(previewUrl);
-        setPreviewPending(false);
-        // 미리보기가 실제로 그려진 뒤에 압축을 시작합니다.
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 700));
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
         const prepared = await prepareFaceImage(file);
@@ -303,7 +278,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         return { photo: prepared, rejected: false };
       } catch (error) {
         if (gen === prepGenRef.current) {
-          clearRawPreview();
+          // 백그라운드 처리가 실패해도 찍은 사진 화면은 그대로 유지
           setPhotoError(
             error instanceof ImagePrepError
               ? error.message
@@ -351,7 +326,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   function validate(): string | null {
     // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
-    if (!photo && !rawPreviewUrl && !previewPending && !demoMode) return "얼굴 사진을 추가해 주세요.";
+    if (!photo && !rawPreviewUrl && !demoMode) return "얼굴 사진을 추가해 주세요.";
     if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
     return null;
   }
@@ -585,7 +560,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             }}
           />
 
-          {photo || rawPreviewUrl || previewPending ? (
+          {photo || rawPreviewUrl ? (
             <div className="mt-3">
               <div
                 className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
@@ -603,23 +578,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                       : `beauty-frame beauty-frame-${beautyMode}`
                   }
                 >
-                  {photo || rawPreviewUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
                       src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
                       alt="업로드한 얼굴 사진 미리보기"
                       decoding="async"
                       className="mx-auto max-h-[320px] min-h-[240px] w-full object-contain"
                     />
-                  ) : (
-                    <div className="flex min-h-[320px] w-full flex-col items-center justify-center gap-3 bg-[#0d0720] text-white/70">
-                      <div
-                        className="h-10 w-10 animate-spin-slow rounded-full border-2 border-white/15 border-t-gold"
-                        aria-hidden="true"
-                      />
-                      <p className="text-[12px] font-semibold">찍은 사진을 불러오는 중이에요…</p>
-                    </div>
-                  )}
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
@@ -791,21 +756,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       <SiteFooter />
 
-      {previewPending && !submitting ? (
-        <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#07040f]"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="text-center text-white/70">
-            <div
-              className="mx-auto h-10 w-10 animate-spin-slow rounded-full border-2 border-white/15 border-t-gold"
-              aria-hidden="true"
-            />
-            <p className="mt-3 text-[12px] font-semibold">찍은 사진을 불러오는 중이에요…</p>
-          </div>
-        </div>
-      ) : null}
 
       {submitting ? (
         <div

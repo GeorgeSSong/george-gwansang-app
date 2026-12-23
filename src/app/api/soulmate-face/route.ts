@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.
   const models = process.env.OPENAI_IMAGE_MODEL
     ? [process.env.OPENAI_IMAGE_MODEL]
-    : ["gpt-image-1", "dall-e-3", "dall-e-2"];
+    : ["gpt-image-1-mini", "gpt-image-1", "dall-e-3"];
 
   for (const model of models) {
     const controller = new AbortController();
@@ -121,6 +121,7 @@ export async function POST(request: Request) {
         }
       }
       if (image) {
+        console.log(`[api/soulmate-face] 성공: ${model}`);
         return NextResponse.json({ image, fallback: false, model }, { headers: NO_STORE });
       }
     } catch (error) {
@@ -131,6 +132,35 @@ export async function POST(request: Request) {
     } finally {
       clearTimeout(timer);
     }
+  }
+  // 이 키에는 이미지 모델이 없어(gpt-image-1/dall-e-3 모두 "does not exist" 로그 확인)
+  // 공개 이미지 생성 경로로 폴백한다. 간헐적 한도 응답이 있어 몇 번 재시도한다.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const seed = Math.floor(Math.random() * 1_000_000);
+      const url =
+        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}` +
+        `?width=768&height=768&model=turbo&nologo=true&seed=${seed}&referrer=gwansang-lab`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+      const type = res.headers.get("content-type") || "";
+      if (res.ok && type.startsWith("image/")) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 10_000) {
+          console.log(`[api/soulmate-face] 성공: pollinations-turbo attempt=${attempt + 1}`);
+          return NextResponse.json(
+            { image: `data:${type};base64,${buf.toString("base64")}`, fallback: false, model: "pollinations-turbo" },
+            { headers: NO_STORE },
+          );
+        }
+      }
+      console.error(`[api/soulmate-face] pollinations 실패 attempt=${attempt + 1}: ${res.status}`);
+    } catch (error) {
+      console.error(
+        `[api/soulmate-face] pollinations 오류 attempt=${attempt + 1}:`,
+        error instanceof Error ? error.message.slice(0, 150) : "unknown",
+      );
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 4000));
   }
   return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
 }
