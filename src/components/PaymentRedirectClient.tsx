@@ -11,7 +11,7 @@ import {
   completePurchase,
   type PaymentMethodId,
 } from "@/lib/payment";
-import { grantExtraCounselCredit } from "@/lib/counsel";
+import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
@@ -68,10 +68,11 @@ export function PaymentRedirectClient() {
     const method: PaymentMethodId =
       methodParam === "tosspay" ? "tosspay" : "kakaopay";
     if (isCounsel) {
-      grantExtraCounselCredit(paymentId);
+      const pack = counselPackById(searchParams.get("pack"));
+      grantExtraCounselCredit(paymentId, pack.credits);
       setState({
         kind: "success",
-        tierName: "고민 털어놓기 상담 1회",
+        tierName: `고민 털어놓기 ${pack.name}`,
         methodLabel: PAYMENT_METHOD_LABELS[method],
         paymentId,
         includedLabels: [],

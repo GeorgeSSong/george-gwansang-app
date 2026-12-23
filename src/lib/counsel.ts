@@ -6,14 +6,23 @@ import type { PaidTier } from "@/lib/timeline";
 /**
  * 고민 털어놓기 상담권.
  * - 1년 운세 리포트(gold) 결제 시 1회, 3년(premium) 결제 시 3회 포함
- * - 추가 상담은 건당 2,900원 단건 결제
+ * - 추가 상담은 1회 2,900원 / 3회권 5,900원 단건 결제
  * - 잔여 횟수는 이 브라우저(localStorage)에 기록합니다.
  *   (심사 전 테스트 채널 단계 — 실결제 오픈 시 서버 검증으로 옮겨야 합니다.)
  */
 
-export const COUNSEL_PRICE = 2900;
-export const COUNSEL_PRICE_LABEL = "2,900원";
-export const COUNSEL_ORDER_NAME = "관상랩 고민 털어놓기 상담 1회 (디지털 콘텐츠)";
+export {
+  COUNSEL_PACKS,
+  counselPackById,
+  type CounselPack,
+  type CounselPackId,
+} from "@/lib/counsel-packs";
+import { COUNSEL_PACKS } from "@/lib/counsel-packs";
+
+/** @deprecated COUNSEL_PACKS[0] 사용 — 기존 참조 호환용 */
+export const COUNSEL_PRICE = COUNSEL_PACKS[0].price;
+export const COUNSEL_PRICE_LABEL = COUNSEL_PACKS[0].priceLabel;
+export const COUNSEL_ORDER_NAME = COUNSEL_PACKS[0].orderName;
 
 export const COUNSEL_INCLUDED: Partial<Record<PaidTier, number>> = {
   gold: 1,
@@ -80,11 +89,11 @@ export function consumeCounselCredit(): number {
   return counselCreditsLeft();
 }
 
-/** 단건 결제 완료 시 상담권 1회 적립 (같은 결제번호 중복 적립 방지) */
-export function grantExtraCounselCredit(paymentId: string): boolean {
+/** 단건 결제 완료 시 상담권 적립 (1회권 1개 / 3회권 3개, 같은 결제번호 중복 적립 방지) */
+export function grantExtraCounselCredit(paymentId: string, credits = 1): boolean {
   const state = loadState();
   if (paymentId && state.extraPaymentIds.includes(paymentId)) return false;
-  state.extra += 1;
+  state.extra += Math.max(1, Math.floor(credits));
   if (paymentId) state.extraPaymentIds.push(paymentId);
   saveState(state);
   return true;

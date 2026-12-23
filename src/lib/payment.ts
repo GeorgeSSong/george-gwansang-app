@@ -259,9 +259,14 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
   });
 }
 
-export function buildCounselRedirectUrl(baseUrl: string, method: PaymentMethodId): string {
+export function buildCounselRedirectUrl(
+  baseUrl: string,
+  method: PaymentMethodId,
+  packId: "single" | "triple" = "single",
+): string {
   const url = new URL("/payment/redirect", baseUrl);
   url.searchParams.set("product", "counsel");
+  url.searchParams.set("pack", packId);
   url.searchParams.set("method", method);
   return url.toString();
 }

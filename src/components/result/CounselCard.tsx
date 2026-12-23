@@ -5,12 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { SITE_CONFIG } from "@/config/site";
 import {
   COUNSEL_EVENT,
-  COUNSEL_ORDER_NAME,
-  COUNSEL_PRICE,
-  COUNSEL_PRICE_LABEL,
+  COUNSEL_PACKS,
+  counselPackById,
   consumeCounselCredit,
   counselCreditsLeft,
   grantExtraCounselCredit,
+  type CounselPackId,
   type CounselReply,
 } from "@/lib/counsel";
 import { gaEvent } from "@/lib/ga";
@@ -45,7 +45,7 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
 
 /**
  * 고민 털어놓기 상담 — 결과 화면 Paywall 아래.
- * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 건당 2,900원.
+ * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 1회 2,900원 / 3회권 5,900원.
  * 입력은 텍스트·음성(마이크), 답변은 텍스트 기본 + 음성으로 듣기(TTS).
  */
 export function CounselCard({ result }: { result: AnalysisResult }) {
@@ -253,7 +253,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
             </button>
           ) : (
             <button type="button" onClick={() => setPayOpen(true)} className="btn-primary flex-[1.4]">
-              상담 1회 · {COUNSEL_PRICE_LABEL}
+              상담 추가하기 · 2,900원부터
             </button>
           )}
         </div>
@@ -264,7 +264,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         ) : null}
         {credits <= 0 ? (
           <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
-            1년·3년 리포트를 결제하면 상담권이 함께 들어 있어요. 상담만 따로도 받을 수 있어요.
+            1년·3년 리포트를 결제하면 상담권이 함께 들어 있어요. 상담만 따로도 1회 2,900원 · 3회권 5,900원에 받을 수 있어요.
           </p>
         ) : null}
         {error ? (
@@ -296,18 +296,20 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
   const methods = useMemo(() => availablePaymentMethods(config), [config]);
   const [busyMethod, setBusyMethod] = useState<PaymentMethodId | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [packId, setPackId] = useState<CounselPackId>("triple");
+  const pack = counselPackById(packId);
 
   async function handlePay(method: PaymentMethodId) {
     if (busyMethod) return;
     setBusyMethod(method);
     setError(null);
-    gaEvent("counsel_payment_request", { method });
+    gaEvent("counsel_payment_request", { method, pack: pack.id, amount: pack.price });
     const result = await requestGenericPayment({
-      productKey: "counsel",
-      orderName: COUNSEL_ORDER_NAME,
-      amount: COUNSEL_PRICE,
+      productKey: `counsel-${pack.id}`,
+      orderName: pack.orderName,
+      amount: pack.price,
       method,
-      redirectUrl: buildCounselRedirectUrl(window.location.origin, method),
+      redirectUrl: buildCounselRedirectUrl(window.location.origin, method, pack.id),
     });
     if (!result.success) {
       setError(result.message ?? "결제가 취소되었습니다.");
@@ -315,8 +317,8 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
       return;
     }
     if (result.redirected) return; // 모바일: /payment/redirect 에서 적립
-    grantExtraCounselCredit(result.paymentId ?? "");
-    gaEvent("counsel_purchase", { method, amount: COUNSEL_PRICE, currency: "KRW" });
+    grantExtraCounselCredit(result.paymentId ?? "", pack.credits);
+    gaEvent("counsel_purchase", { method, pack: pack.id, amount: pack.price, currency: "KRW" });
     onPaid();
   }
 
@@ -334,9 +336,9 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="label-eyebrow">COUNSEL</span>
-            <h3 className="section-title mt-1.5 text-[19px]">고민 털어놓기 상담 1회</h3>
+            <h3 className="section-title mt-1.5 text-[19px]">고민 털어놓기 상담</h3>
             <p className="mt-1 text-[11px] font-bold text-gold-soft/90">
-              결제 즉시 1회 제공 · 디지털 콘텐츠
+              결제 즉시 상담권 제공 · 디지털 콘텐츠
             </p>
           </div>
           <button
@@ -348,7 +350,33 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
             ✕
           </button>
         </div>
-        <p className="mt-4 text-[24px] font-extrabold text-gold-soft">{COUNSEL_PRICE_LABEL}</p>
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="상담권 선택">
+          {COUNSEL_PACKS.map((option) => {
+            const active = packId === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setPackId(option.id)}
+                className={`rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
+                  active ? "border-gold/70 bg-gold/15" : "border-white/12 bg-white/5"
+                }`}
+              >
+                <p className="text-[12px] font-extrabold text-white">
+                  {option.name}
+                  {option.id === "triple" ? (
+                    <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">
+                      추천
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mt-1 text-[16px] font-extrabold text-gold-soft">{option.priceLabel}</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.note}</p>
+              </button>
+            );
+          })}
+        </div>
         <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
           고민 하나를 사주 흐름으로 읽어 공감·근거·조심할 점·희망 메시지로 답해드려요.
           {config?.testMode ? " 테스트 결제 모드라 실제 금액은 청구되지 않아요." : ""}
@@ -366,7 +394,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
               disabled={busyMethod !== null}
               className="flex w-full items-center justify-center rounded-2xl bg-[#FEE500] px-4 py-3.5 text-[13.5px] font-extrabold text-[#191600] transition active:scale-[0.98] disabled:opacity-60"
             >
-              {busyMethod === "kakaopay" ? "카카오페이 결제창 여는 중…" : `💛 ${PAYMENT_METHOD_LABELS.kakaopay}로 결제하기 · ${COUNSEL_PRICE_LABEL}`}
+              {busyMethod === "kakaopay" ? "카카오페이 결제창 여는 중…" : `💛 ${PAYMENT_METHOD_LABELS.kakaopay}로 결제하기 · ${pack.priceLabel}`}
             </button>
           ) : null}
           {methods.includes("tosspay") ? (
@@ -376,7 +404,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
               disabled={busyMethod !== null}
               className="flex w-full items-center justify-center rounded-2xl bg-[#3182F6] px-4 py-3.5 text-[13.5px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
             >
-              {busyMethod === "tosspay" ? "토스페이 결제창 여는 중…" : `💙 ${PAYMENT_METHOD_LABELS.tosspay}로 결제하기 · ${COUNSEL_PRICE_LABEL}`}
+              {busyMethod === "tosspay" ? "토스페이 결제창 여는 중…" : `💙 ${PAYMENT_METHOD_LABELS.tosspay}로 결제하기 · ${pack.priceLabel}`}
             </button>
           ) : null}
           {methods.length === 0 ? (

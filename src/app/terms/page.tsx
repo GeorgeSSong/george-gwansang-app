@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
+import { COUNSEL_PACKS } from "@/lib/counsel-packs";
 import { PAID_TIER_ORDER, TIMELINE_TIERS } from "@/lib/timeline";
 
 export const metadata: Metadata = {
@@ -216,16 +217,21 @@ export default function TermsPage() {
             })}
           </div>
           <div className="mt-2.5 overflow-hidden rounded-xl border border-white/12">
-            <div className="grid grid-cols-[1fr_auto] items-center gap-2 px-3 py-2 text-[11.5px]">
-              <span className="font-bold text-white/80">
-                고민 털어놓기 상담 1회
-                <span className="mt-0.5 block text-[10px] font-normal text-white/45">
-                  결제 즉시 1회 제공 · 디지털 콘텐츠 · 1년 리포트 결제 시 1회, 3년 리포트 결제 시
-                  3회 포함
+            {COUNSEL_PACKS.map((pack) => (
+              <div
+                key={pack.id}
+                className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px] first:border-t-0"
+              >
+                <span className="font-bold text-white/80">
+                  고민 털어놓기 {pack.name}
+                  <span className="mt-0.5 block text-[10px] font-normal text-white/45">
+                    결제 즉시 상담권 {pack.credits}회 제공 · 디지털 콘텐츠 · 1년 리포트 결제 시
+                    1회, 3년 리포트 결제 시 3회 포함
+                  </span>
                 </span>
-              </span>
-              <span className="text-right font-extrabold text-gold-soft">2,900원</span>
-            </div>
+                <span className="text-right font-extrabold text-gold-soft">{pack.priceLabel}</span>
+              </div>
+            ))}
           </div>
           <p className="mt-2">
             상위 유료 리포트를 결제하는 경우 그 하위 기간의 유료 리포트가 추가 비용 없이 함께
