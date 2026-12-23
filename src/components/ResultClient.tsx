@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FortuneTimeline } from "@/components/result/FortuneTimeline";
 import { CounselCard } from "@/components/result/CounselCard";
+import { PowerSummary } from "@/components/result/PowerSummary";
 import { PremiumLockCard } from "@/components/result/PremiumLockCard";
 import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
@@ -569,6 +570,9 @@ function ReportView({
           </div>
         </div>
       </section>
+
+      {/* 강력 서머리 — 금전운 / 이성·인연운 */}
+      <PowerSummary result={result} />
 
       {/* 이목구비 3대 포인트 */}
       <section className="mt-8">
