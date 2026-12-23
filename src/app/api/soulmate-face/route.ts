@@ -37,41 +37,20 @@ export async function POST(request: Request) {
     loveScore?: number;
   };
   const partner = body.partnerGender === "male" ? "male" : "female";
-  const animal = typeof body.animal === "string" ? body.animal.slice(0, 20) : "";
-  const energy = typeof body.energy === "string" ? body.energy.slice(0, 30) : "";
-  const keywords = Array.isArray(body.keywords)
-    ? body.keywords.filter((k) => typeof k === "string").slice(0, 4).join(", ")
-    : "";
 
   const apiKey = process.env.OPENAI_API_KEY || "";
 
-  const person =
-    partner === "female"
-      ? "one mature Korean woman in her mid 30s, clearly an adult grown woman, defined jawline, subtle smile lines, confident mature expression"
-      : "one mature Korean man in his mid 30s, clearly an adult grown man, defined jawline, light stubble, confident mature expression";
-  const outfit =
-    partner === "female"
-      ? "Colorful summer halter top with a light cardigan over the shoulders, stylish resort fashion, fully clothed, tasteful adult summer look."
-      : "Trendy street fashion outfit: relaxed overshirt over a plain tee, modern Korean street style.";
   const partnerAnimal =
     typeof body.partnerAnimal === "string" ? body.partnerAnimal.slice(0, 20) : "";
   const partnerTraits =
-    typeof body.partnerTraits === "string" ? body.partnerTraits.slice(0, 200) : "";
-  const vibe = [energy, keywords].filter(Boolean).join("; ");
-
-  const prompt = [
-    `Solo portrait photo of exactly one person alone in the frame: ${person}, a completely fictional adult who does not resemble any real person or celebrity. Only one single face, one single body.`,
-    partnerAnimal || partnerTraits
-      ? `This face must match a specific compatibility profile, not just be pretty: a ${partnerAnimal || "compatible"} type impression with ${partnerTraits || "warm friendly features"}. These facial traits are the most important part of the image.`
-      : "Warm, approachable impression.",
-    vibe ? `Overall mood: ${vibe}.` : "",
-    outfit,
-    "Mature adult appearance in the mid 30s, grown-up features, not youthful, not a teenager, not childlike.",
-    "Photorealistic, looks like a real photo of a real person: natural skin texture with visible pores and slight imperfections, subtle facial asymmetry, natural unretouched look.",
-    "No beauty filter, no airbrushing, no plastic or waxy skin, no anime, no illustration, no overly perfect symmetry, no glamour makeup, no studio portrait look.",
-    "No second person, no duplicate person, no twin, no ghost, no reflection, no mirror image, no other people in the background.",
-    "Bright summer daylight, resort cafe terrace background, gentle natural smile, looking at camera, upper body portrait, shallow depth of field like a phone portrait photo.",
-  ].join(" ");
+    typeof body.partnerTraits === "string" ? body.partnerTraits.slice(0, 120) : "";
+  // 긴 프롬프트는 무료 모델이 무시하고 스튜디오 인물사진으로 돌아간다(로컬 생성으로 확인).
+  // 장면·복장을 앞에 둔 짧은 스냅 프롬프트가 일상 배경과 복장을 실제로 반영한다.
+  const trait = partnerTraits || partnerAnimal || "warm friendly features";
+  const prompt =
+    partner === "female"
+      ? `candid phone snapshot, ordinary Korean woman age 35, mature adult face with ${trait}, no makeup, visible pores and smile lines, flyaway hair, at a beach cafe wearing a colorful bikini halter top under an open white beach shirt, waist-up, sea behind her, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`
+      : `candid phone snapshot, ordinary Korean man age 35, mature adult face with ${trait}, light stubble, visible pores, on a Seoul street cafe terrace wearing trendy overshirt and graphic tee and backwards cap, holding iced coffee, waist-up, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`;
 
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.
