@@ -128,6 +128,42 @@ async function encodeJpegDataUrl(
   return { dataUrl, bytes: Math.floor((b64.length * 3) / 4) - padding };
 }
 
+/**
+ * 촬영 직후 즉시 보여줄 축소 미리보기 object URL.
+ * 원본 풀해상도(수천만 픽셀)를 <img>에 그대로 올리면 iOS 웹뷰가
+ * 디코딩 메모리 부담으로 흰 화면/리로드되는 경우가 있어, 브라우저
+ * 비동기 디코더로 720px까지 줄인 사본만 화면에 올립니다.
+ * 실패하면 원본 object URL로 폴백합니다. 반환 URL은 호출 측이 revoke 합니다.
+ */
+export async function makeInstantPreviewUrl(file: File): Promise<string> {
+  try {
+    if (typeof createImageBitmap === "function") {
+      const bitmap = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+        resizeWidth: 720,
+        resizeQuality: "medium",
+      });
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("no 2d context");
+        ctx.drawImage(bitmap, 0, 0);
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82),
+        );
+        if (blob) return URL.createObjectURL(blob);
+      } finally {
+        bitmap.close();
+      }
+    }
+  } catch {
+    // 아래 원본 폴백
+  }
+  return URL.createObjectURL(file);
+}
+
 export async function prepareFaceImage(file: File): Promise<PreparedImage> {
   if (!file.type.startsWith("image/")) {
     throw new ImagePrepError("사진 파일(jpg, png, webp 등)만 업로드할 수 있어요.");

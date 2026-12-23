@@ -10,6 +10,7 @@ import {
   formatBytes,
   ImagePrepError,
   makeDemoPlaceholderImage,
+  makeInstantPreviewUrl,
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
@@ -88,6 +89,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
   const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
+  /** 축소 미리보기를 만드는 중 — 어두운 자리표시자를 먼저 보여 흰 화면을 막음 */
+  const [previewPending, setPreviewPending] = useState(false);
   const rawPreviewUrlRef = useRef<string | null>(null);
   /** 백그라운드 사진 준비(압축·얼굴 검사) 작업 — 제출 시 완료를 기다릴 수 있게 보관 */
   const prepJobRef = useRef<Promise<{ photo: PreparedImage | null; rejected: boolean }> | null>(
@@ -143,6 +146,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       rawPreviewUrlRef.current = null;
     }
     setRawPreviewUrl(null);
+    setPreviewPending(false);
   }
 
   // 압축본으로 교체된 뒤에는 원본 object URL을 정리합니다.
@@ -223,11 +227,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyBusy(false);
     setPhoto(null);
 
-    // 1) 원본 그대로 즉시 표시 (디코딩은 브라우저가 비동기로 처리)
-    const url = URL.createObjectURL(file);
+    // 1) 어두운 자리표시자를 즉시 띄우고, 축소 미리보기가 준비되면 교체합니다.
+    //    원본 풀해상도를 <img>에 올리면 iOS 웹뷰에서 흰 화면이 될 수 있어요.
     if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
-    rawPreviewUrlRef.current = url;
-    setRawPreviewUrl(url);
+    rawPreviewUrlRef.current = null;
+    setRawPreviewUrl(null);
+    setPreviewPending(true);
     setPhotoBusy(true);
 
     // 2) 백그라운드 준비: 원본이 화면에 그려진 뒤에 압축·검사를 시작
@@ -251,6 +256,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             }
           }, 60);
         });
+        if (gen !== prepGenRef.current) return { photo: null, rejected: false };
+
+        const previewUrl = await makeInstantPreviewUrl(file);
+        if (gen !== prepGenRef.current) {
+          URL.revokeObjectURL(previewUrl);
+          return { photo: null, rejected: false };
+        }
+        rawPreviewUrlRef.current = previewUrl;
+        setRawPreviewUrl(previewUrl);
+        setPreviewPending(false);
+        // 미리보기가 실제로 그려진 뒤에 압축을 시작합니다.
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
         const prepared = await prepareFaceImage(file);
@@ -334,7 +351,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   function validate(): string | null {
     // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
-    if (!photo && !rawPreviewUrl && !demoMode) return "얼굴 사진을 추가해 주세요.";
+    if (!photo && !rawPreviewUrl && !previewPending && !demoMode) return "얼굴 사진을 추가해 주세요.";
     if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
     return null;
   }
@@ -568,7 +585,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             }}
           />
 
-          {photo || rawPreviewUrl ? (
+          {photo || rawPreviewUrl || previewPending ? (
             <div className="mt-3">
               <div
                 className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
@@ -586,13 +603,23 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                       : `beauty-frame beauty-frame-${beautyMode}`
                   }
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
-                    alt="업로드한 얼굴 사진 미리보기"
-                    decoding="async"
-                    className="mx-auto max-h-[320px] w-full object-contain"
-                  />
+                  {photo || rawPreviewUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
+                      alt="업로드한 얼굴 사진 미리보기"
+                      decoding="async"
+                      className="mx-auto max-h-[320px] min-h-[240px] w-full object-contain"
+                    />
+                  ) : (
+                    <div className="flex min-h-[320px] w-full flex-col items-center justify-center gap-3 bg-[#0d0720] text-white/70">
+                      <div
+                        className="h-10 w-10 animate-spin-slow rounded-full border-2 border-white/15 border-t-gold"
+                        aria-hidden="true"
+                      />
+                      <p className="text-[12px] font-semibold">찍은 사진을 불러오는 중이에요…</p>
+                    </div>
+                  )}
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${
