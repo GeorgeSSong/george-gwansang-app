@@ -198,13 +198,43 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           loveScore,
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { image?: string | null };
+      const data = (await res.json().catch(() => ({}))) as {
+        image?: string | null;
+        clientPrompt?: string;
+      };
       if (data.image) {
         setImage(data.image);
         setState("done");
-      } else {
-        setState("fallback");
+        return;
       }
+      // 서버 한도가 막히면 이 기기에서 직접 생성한다(IP별 한도 분산).
+      if (data.clientPrompt) {
+        const models = ["flux", "turbo", "flux", "default", "turbo", "flux", "turbo", "flux"];
+        for (let attempt = 0; attempt < models.length; attempt += 1) {
+          const model = models[attempt];
+          const seed = Math.floor(Math.random() * 10_000_000);
+          const modelParam = model === "default" ? "" : `&model=${model}`;
+          const url =
+            `https://image.pollinations.ai/prompt/${encodeURIComponent(data.clientPrompt)}` +
+            `?width=768&height=960${modelParam}&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
+          try {
+            const imgRes = await fetch(url);
+            const type = imgRes.headers.get("content-type") || "";
+            if (imgRes.ok && type.startsWith("image/")) {
+              const blob = await imgRes.blob();
+              if (blob.size > 10_000) {
+                setImage(URL.createObjectURL(blob));
+                setState("done");
+                return;
+              }
+            }
+          } catch {
+            // 다음 시도로
+          }
+          await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
+        }
+      }
+      setState("fallback");
     } catch {
       setState("fallback");
     }

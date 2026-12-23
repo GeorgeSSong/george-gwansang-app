@@ -19,7 +19,7 @@ function clientIp(request: Request): string {
  * image: null 을 반환해 클라이언트가 자리표시자를 보여준다.
  */
 export async function POST(request: Request) {
-  const rate = checkRateLimit(`soulmate-face:${clientIp(request)}`, 5);
+  const rate = checkRateLimit(`soulmate-face:${clientIp(request)}`, 10);
   if (!rate.ok) {
     return NextResponse.json(
       { image: null, error: "잠시 뒤 다시 시도해 주세요." },
@@ -43,10 +43,7 @@ export async function POST(request: Request) {
     ? body.keywords.filter((k) => typeof k === "string").slice(0, 4).join(", ")
     : "";
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
-  }
+  const apiKey = process.env.OPENAI_API_KEY || "";
 
   const person =
     partner === "female"
@@ -78,9 +75,9 @@ export async function POST(request: Request) {
 
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.
-  const models = process.env.OPENAI_IMAGE_MODEL
-    ? [process.env.OPENAI_IMAGE_MODEL]
-    : ["gpt-image-1-mini", "gpt-image-1", "dall-e-3"];
+  // 이 키에는 이미지 모델이 없어(런타임 로그로 확인) 기본값으로는 시도하지 않는다.
+  // 유료 이미지 API 키로 교체하면 OPENAI_IMAGE_MODEL을 설정해 켠다.
+  const models = process.env.OPENAI_IMAGE_MODEL ? [process.env.OPENAI_IMAGE_MODEL] : [];
 
   for (const model of models) {
     const controller = new AbortController();
@@ -140,34 +137,55 @@ export async function POST(request: Request) {
       clearTimeout(timer);
     }
   }
-  // 이 키에는 이미지 모델이 없어(gpt-image-1/dall-e-3 모두 "does not exist" 로그 확인)
-  // 공개 이미지 생성 경로로 폴백한다. 간헐적 한도 응답이 있어 몇 번 재시도한다.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  // 공개 이미지 생성 경로. 익명 한도(402/503)가 잦아 시도당 성공률이 낮지만
+  // 실패 응답이 빨라서, 모델을 번갈아 여러 번 재시도하면 대부분 성공한다.
+  const deadline = Date.now() + 30_000;
+  const pollModels = ["flux", "turbo", "flux", "default", "turbo", "flux"];
+  for (let attempt = 0; attempt < 6 && Date.now() < deadline; attempt += 1) {
+    const model = pollModels[attempt % pollModels.length];
     try {
-      const seed = Math.floor(Math.random() * 1_000_000);
+      const seed = Math.floor(Math.random() * 10_000_000);
+      const modelParam = model === "default" ? "" : `&model=${model}`;
       const url =
         `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}` +
-        `?width=768&height=960&model=flux&nologo=true&seed=${seed}&referrer=gwansang-lab`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+        `?width=768&height=960${modelParam}&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
+      const remaining = Math.max(5_000, deadline - Date.now());
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(Math.min(25_000, remaining)),
+      });
       const type = res.headers.get("content-type") || "";
       if (res.ok && type.startsWith("image/")) {
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 10_000) {
-          console.log(`[api/soulmate-face] 성공: pollinations-flux attempt=${attempt + 1}`);
+          console.log(`[api/soulmate-face] 성공: pollinations-${model} attempt=${attempt + 1}`);
           return NextResponse.json(
-            { image: `data:${type};base64,${buf.toString("base64")}`, fallback: false, model: "pollinations-flux" },
+            {
+              image: `data:${type};base64,${buf.toString("base64")}`,
+              fallback: false,
+              model: `pollinations-${model}`,
+            },
             { headers: NO_STORE },
           );
         }
       }
-      console.error(`[api/soulmate-face] pollinations 실패 attempt=${attempt + 1}: ${res.status}`);
+      console.error(
+        `[api/soulmate-face] pollinations-${model} 실패 attempt=${attempt + 1}: ${res.status}`,
+      );
     } catch (error) {
       console.error(
-        `[api/soulmate-face] pollinations 오류 attempt=${attempt + 1}:`,
+        `[api/soulmate-face] pollinations-${model} 오류 attempt=${attempt + 1}:`,
         error instanceof Error ? error.message.slice(0, 150) : "unknown",
       );
     }
-    if (attempt < 3) await new Promise((r) => setTimeout(r, 4000));
+    if (attempt < 5 && Date.now() < deadline) {
+      const backoff = Math.min(800 + attempt * 300, 3_000) + Math.random() * 700;
+      await new Promise((r) => setTimeout(r, backoff));
+    }
   }
-  return NextResponse.json({ image: null, fallback: true }, { headers: NO_STORE });
+  // 서버 IP 한도가 막히면 사용자 기기에서 직접 생성하도록 프롬프트를 넘긴다.
+  // 기기마다 IP가 달라 한도가 분산돼 성공률이 훨씬 높다.
+  return NextResponse.json(
+    { image: null, fallback: true, clientPrompt: prompt },
+    { headers: NO_STORE },
+  );
 }
