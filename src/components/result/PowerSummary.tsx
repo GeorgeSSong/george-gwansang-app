@@ -56,6 +56,7 @@ function timingHint(timeline: TimelineItem[] | undefined, kind: "money" | "love"
 }
 
 interface CardCopy {
+  conclusion: string;
   headline: string;
   good: string;
   caution: string;
@@ -64,30 +65,35 @@ interface CardCopy {
 function moneyCopy(score: number): CardCopy {
   if (score >= 88)
     return {
+      conclusion: "돈 들어와요. 올해는 모으는 해예요. 큰 지출만 피하면 돈이 남아요.",
       headline: "돈이 잘 모이는 얼굴이에요",
       good: "버는 것보다 모으는 힘이 강해요. 큰돈이 들어올 기회가 보여요.",
       caution: "기분 좋을 때 크게 쓰는 것만 조심하세요.",
     };
   if (score >= 80)
     return {
+      conclusion: "돈 들어와요. 일한 만큼 들어오니, 들어온 돈부터 지키세요.",
       headline: "돈이 들어오기 쉬운 얼굴이에요",
       good: "일한 만큼 돈으로 돌아오는 편이에요. 부수입 기회도 보여요.",
       caution: "남에게 돈 빌려주는 일은 피하세요.",
     };
   if (score >= 72)
     return {
+      conclusion: "조금씩 들어와요. 한 방보다 매달 모으는 쪽이 답이에요.",
       headline: "조금씩 쌓으면 크게 모여요",
       good: "한 번에 큰돈보다 꾸준히 모으는 쪽이 잘 맞아요.",
       caution: "충동구매만 줄이면 모이는 속도가 빨라져요.",
     };
   if (score >= 64)
     return {
+      conclusion: "아직은 모을 때예요. 새는 돈만 막으면 바로 모이기 시작해요.",
       headline: "새는 돈만 막으면 모여요",
       good: "버는 힘은 있어요. 고정 지출만 정리하면 바로 티가 나요.",
       caution: "구독료·작은 지출이 모여 크게 새고 있어요.",
     };
   return {
-    headline: "지금은 모으는 연습이 필요해요",
+    conclusion: "아직 아니에요. 지금은 쓰는 것보다 지키는 게 먼저예요.",
+      headline: "지금은 모으는 연습이 필요해요",
     good: "작은 금액부터 모으는 습관이 나중에 큰돈이 돼요.",
     caution: "무리한 투자나 빚은 꼭 피하세요.",
   };
@@ -97,30 +103,35 @@ function loveCopy(score: number, animalName?: string): CardCopy {
   const animal = animalName ? `${animalName} 같은 분위기라 ` : "";
   if (score >= 88)
     return {
+      conclusion: "생겨요. 가만히 있어도 다가오는 사람이 있어요. 골라서 만나세요.",
       headline: "이성이 먼저 다가오는 얼굴이에요",
       good: `${animal}첫인상이 강해요. 소개·모임에서 인연이 잘 생겨요.`,
       caution: "너무 빨리 마음을 정하지는 마세요.",
     };
   if (score >= 80)
     return {
+      conclusion: "생겨요. 먼저 말 거는 사람이 인연이에요. 기다리면 놓쳐요.",
       headline: "좋은 인연이 닿기 쉬운 얼굴이에요",
       good: `${animal}편안하고 매력 있어 보여요. 먼저 표현하면 잘 풀려요.`,
       caution: "좋아하는 마음을 숨기면 기회를 놓쳐요.",
     };
   if (score >= 72)
     return {
+      conclusion: "생겨요, 다만 천천히요. 두세 번 만난 사람 중에 있어요.",
       headline: "알수록 좋아지는 얼굴이에요",
       good: "처음보다 두세 번 만날 때 매력이 커져요. 오래가는 인연이 맞아요.",
       caution: "첫 만남에서 실망하고 포기하지 마세요.",
     };
   if (score >= 64)
     return {
+      conclusion: "아직은 아니에요. 친구로 지내던 사람부터 다시 보세요.",
       headline: "편안함으로 사람을 끄는 얼굴이에요",
       good: "같이 있으면 편한 사람으로 보여요. 친구에서 연인으로 발전하기 쉬워요.",
       caution: "너무 편하게만 굴면 이성으로 안 보일 수 있어요.",
     };
   return {
-    headline: "천천히 깊어지는 인연이 맞아요",
+    conclusion: "아직 아니에요. 지금은 혼자 있는 시간이 더 필요해요.",
+      headline: "천천히 깊어지는 인연이 맞아요",
     good: "급한 만남보다 오래 알고 지낸 사람과 잘 맞아요.",
     caution: "외롭다고 아무나 만나지는 마세요.",
   };
@@ -285,7 +296,10 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
                 </span>
               </p>
             </div>
-            <h2 className="mt-1.5 text-[15px] font-extrabold leading-snug text-white">
+            <p className="mt-2 rounded-xl bg-white/12 px-2.5 py-2 text-[12.5px] font-extrabold leading-snug text-white">
+              결론: {card.copy.conclusion}
+            </p>
+            <h2 className="mt-2 text-[14px] font-extrabold leading-snug text-white/90">
               {card.copy.headline}
             </h2>
             <p className="mt-2 text-[11.5px] leading-relaxed text-white/72">
