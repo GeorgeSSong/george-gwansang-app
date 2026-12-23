@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FortuneTimeline } from "@/components/result/FortuneTimeline";
+import { CounselCard } from "@/components/result/CounselCard";
 import { PremiumLockCard } from "@/components/result/PremiumLockCard";
 import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
@@ -689,6 +690,9 @@ function ReportView({
       <div className="mt-3">
         <PremiumLockCard />
       </div>
+
+      {/* 고민 털어놓기 상담 — 1년 1회·3년 3회 포함, 추가 건당 2,900원 */}
+      <CounselCard result={result} />
 
       {/* 공유 */}
       <section className="mt-8">

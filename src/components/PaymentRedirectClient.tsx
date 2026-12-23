@@ -11,6 +11,7 @@ import {
   completePurchase,
   type PaymentMethodId,
 } from "@/lib/payment";
+import { grantExtraCounselCredit } from "@/lib/counsel";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
@@ -50,7 +51,8 @@ export function PaymentRedirectClient() {
       searchParams.get("error_msg")?.trim() ||
       "";
 
-    if (!isPaidTier(tierParam)) {
+    const isCounsel = searchParams.get("product") === "counsel";
+    if (!isCounsel && !isPaidTier(tierParam)) {
       setState({ kind: "error", message: "결제 상품 정보를 확인할 수 없어요." });
       return;
     }
@@ -65,6 +67,18 @@ export function PaymentRedirectClient() {
 
     const method: PaymentMethodId =
       methodParam === "tosspay" ? "tosspay" : "kakaopay";
+    if (isCounsel) {
+      grantExtraCounselCredit(paymentId);
+      setState({
+        kind: "success",
+        tierName: "고민 털어놓기 상담 1회",
+        methodLabel: PAYMENT_METHOD_LABELS[method],
+        paymentId,
+        includedLabels: [],
+      });
+      return;
+    }
+    if (!isPaidTier(tierParam)) return;
     completePurchase({ tier: tierParam, paymentId, method });
 
     setState({

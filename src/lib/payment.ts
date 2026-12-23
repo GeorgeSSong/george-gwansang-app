@@ -165,13 +165,25 @@ export function buildPurchaseRedirectUrl(
   return url.toString();
 }
 
-function createPaymentId(tier: PaidTier): string {
+function createPaymentId(tier: string): string {
   const random = Math.random().toString(36).slice(2, 8);
   return `gwansang-${tier}-${Date.now()}-${random}`;
 }
 
+export interface GenericPaymentParams {
+  /** paymentId 접두사 (예: gold, counsel) */
+  productKey: string;
+  orderName: string;
+  amount: number;
+  method: PaymentMethodId;
+  customerName?: string;
+  redirectUrl: string;
+}
+
 /** 포트원 V2 브라우저 SDK 로 간편결제(테스트 채널) 결제창을 띄웁니다. */
-export async function requestTierPayment(params: TierPaymentParams): Promise<TierPaymentResult> {
+export async function requestGenericPayment(
+  params: GenericPaymentParams,
+): Promise<TierPaymentResult> {
   const config = getPortOneClientConfig();
   if (!config) {
     return { success: false, message: "결제 설정이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요." };
@@ -180,20 +192,19 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
   if (!channelKey) {
     return { success: false, message: "선택한 결제 수단을 사용할 수 없습니다." };
   }
-  const info = TIMELINE_TIERS[params.tier];
-  if (!info || info.price <= 0) {
+  if (params.amount <= 0) {
     return { success: false, message: "결제할 수 없는 상품입니다." };
   }
 
   try {
     const PortOne = await import("@portone/browser-sdk/v2");
-    const paymentId = createPaymentId(params.tier);
+    const paymentId = createPaymentId(params.productKey);
     const response = await PortOne.requestPayment({
       storeId: config.storeId,
       channelKey,
       paymentId,
-      orderName: info.orderName,
-      totalAmount: info.price,
+      orderName: params.orderName,
+      totalAmount: params.amount,
       currency: PortOne.PaymentCurrency.KRW,
       payMethod: PortOne.PaymentPayMethod.EASY_PAY,
       // 카카오페이 채널은 간편결제 제공자 지정이 필요하고,
@@ -230,6 +241,29 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
       message: error instanceof Error ? error.message : "결제 중 오류가 발생했습니다.",
     };
   }
+}
+
+/** 유료 리포트 티어 결제 */
+export async function requestTierPayment(params: TierPaymentParams): Promise<TierPaymentResult> {
+  const info = TIMELINE_TIERS[params.tier];
+  if (!info || info.price <= 0) {
+    return { success: false, message: "결제할 수 없는 상품입니다." };
+  }
+  return requestGenericPayment({
+    productKey: params.tier,
+    orderName: info.orderName,
+    amount: info.price,
+    method: params.method,
+    customerName: params.customerName,
+    redirectUrl: params.redirectUrl,
+  });
+}
+
+export function buildCounselRedirectUrl(baseUrl: string, method: PaymentMethodId): string {
+  const url = new URL("/payment/redirect", baseUrl);
+  url.searchParams.set("product", "counsel");
+  url.searchParams.set("method", method);
+  return url.toString();
 }
 
 /** 결제 완료 처리 — 구매 기록 저장 · GA 이벤트 · UI 갱신 이벤트 */
