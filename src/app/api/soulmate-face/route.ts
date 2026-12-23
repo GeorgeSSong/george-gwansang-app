@@ -49,8 +49,8 @@ export async function POST(request: Request) {
   const trait = partnerTraits || partnerAnimal || "warm friendly features";
   const prompt =
     partner === "female"
-      ? `candid phone snapshot, ordinary Korean woman age 35, mature adult face with ${trait}, no makeup, visible pores and smile lines, flyaway hair, at a beach cafe wearing a colorful bikini halter top under an open white beach shirt, waist-up, sea behind her, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`
-      : `candid phone snapshot, ordinary Korean man age 35, mature adult face with ${trait}, light stubble, visible pores, on a Seoul street cafe terrace wearing trendy overshirt and graphic tee and backwards cap, holding iced coffee, waist-up, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`;
+      ? `candid phone snapshot, ordinary-looking Korean woman age 35, not a model, slightly imperfect candid moment, not posing, mature adult face with ${trait}, no makeup, visible pores and smile lines, flyaway hair, at a beach cafe wearing a colorful bikini halter top under an open white beach shirt, waist-up, sea behind her, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`
+      : `candid phone snapshot, ordinary-looking Korean man age 35, not a model, slightly imperfect candid moment, not posing, mature adult face with ${trait}, light stubble, visible pores, on a Seoul street cafe terrace wearing trendy overshirt and graphic tee and backwards cap, holding iced coffee, waist-up, laughing naturally, harsh daylight, unretouched, one person only, photorealistic`;
 
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   // 계정에 따라 gpt-image-1 접근이 없을 수 있어(조직 인증 필요) dall-e-3로 자동 전환한다.

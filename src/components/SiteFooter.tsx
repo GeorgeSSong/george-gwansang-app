@@ -73,7 +73,8 @@ export function SiteFooter() {
 
       <p className="mt-3 text-white/35">{SITE_CONFIG.legal.disclaimer}</p>
       <p className="mt-2 text-white/30">
-        © {new Date().getFullYear()} {SITE_CONFIG.brand.name}. All rights reserved.
+        © {new Date().getFullYear()} {SITE_CONFIG.brand.name}. All rights reserved.{" "}
+        <span className="text-white/25">빌드 {process.env.NEXT_PUBLIC_BUILD_DATE} · {process.env.NEXT_PUBLIC_BUILD_SHA}</span>
       </p>
     </footer>
   );
