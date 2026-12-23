@@ -1,20 +1,20 @@
 "use client";
 
-import type { AnalysisResult, TimelineItem } from "@/lib/types";
+import { useState } from "react";
+import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
 /**
- * 결과 화면 상단 강력 서머리 — 금전운 / 이성·인연운 2카드.
- * 기존 분석 결과(재물운·연애운 점수/헤드라인, 관상 특징, 사주, 타임라인 흐름)를
- * 재사용해 규칙 기반으로 생성한다. 데이터가 비어 있어도 폴백 문구로 채운다.
- * 단정·보장 표현 없이 "흐름/힌트" 톤을 유지한다.
+ * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
+ * 어려운 관상 용어 없이, "그래서 뭐가 좋고 뭘 조심하면 되는지"가
+ * 한 번에 읽히는 쉬운 말로만 쓴다. 단정·보장 표현 금지.
  */
 
 function grade(score: number): string {
-  if (score >= 90) return "S등급";
-  if (score >= 82) return "A등급";
-  if (score >= 74) return "B등급";
-  if (score >= 65) return "C등급";
-  return "성장 중";
+  if (score >= 90) return "아주 좋아요";
+  if (score >= 82) return "좋아요";
+  if (score >= 74) return "괜찮아요";
+  if (score >= 65) return "보통이에요";
+  return "천천히 좋아져요";
 }
 
 function clampScore(value: number | undefined, fallback: number): number {
@@ -22,11 +22,7 @@ function clampScore(value: number | undefined, fallback: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-/**
- * 시기 표현은 만들어낸 느낌이 들지 않게:
- * - 주차 단정 금지. 타임라인 피크가 평균보다 뚜렷하게 높을 때만 월 단위로 부드럽게.
- * - 근거가 약하면 시기 없이 흐름 중심 문장으로.
- */
+/** 시기: 근거가 뚜렷할 때만 월 단위로, 아니면 시기 없이 쉽게. */
 function timingHint(timeline: TimelineItem[] | undefined, kind: "money" | "love"): string {
   const items = Array.isArray(timeline) ? timeline : [];
   const month3 = items.find((i) => i.key === "month3");
@@ -36,87 +32,233 @@ function timingHint(timeline: TimelineItem[] | undefined, kind: "money" | "love"
     if (!flow || flow.length === 0) return -1;
     const best = flow.indexOf(Math.max(...flow));
     const avg = flow.reduce((a, b) => a + b, 0) / flow.length;
-    // 피크가 평균보다 7점 이상 높고 절대값도 강할 때만 시기를 말합니다.
     return flow[best] >= 76 && flow[best] - avg >= 7 ? best : -1;
   };
 
   const m3Peak = distinctPeak(month3?.flow);
   if (m3Peak >= 0 && m3Peak < 3) {
-    const month = new Date().getMonth() + 1 + m3Peak;
-    const label = m3Peak === 0 ? "가까운 흐름에서" : `${((month - 1) % 12) + 1}월쯤 흐름이 열리는 시기에`;
+    const month = ((new Date().getMonth() + m3Peak) % 12) + 1;
+    const when = m3Peak === 0 ? "요즘" : `${month}월쯤`;
     return kind === "money"
-      ? `${label} 돈의 결이 한 번 살아나는 그림이에요`
-      : `${label} 인연이 닿기 쉬운 결이 보여요`;
+      ? `${when} 돈 들어올 일이 생기기 쉬워요. 그때 놓치지 마세요.`
+      : `${when} 좋은 사람을 만나기 쉬워요. 약속을 미루지 마세요.`;
   }
   const yPeak = distinctPeak(year1?.flow);
   if (yPeak >= 0) {
-    const half = yPeak < 2 ? "상반기 흐름에서" : "하반기 흐름에서";
+    const when = yPeak < 2 ? "올해 앞쪽" : "올해 뒤쪽";
     return kind === "money"
-      ? `올해는 ${half} 재물의 결이 가장 또렷해지는 그림이에요`
-      : `올해는 ${half} 인연운의 결이 가장 짙어지는 그림이에요`;
+      ? `${when}에 돈 흐름이 가장 좋아요. 큰 결정은 그때 하세요.`
+      : `${when}에 인연이 가장 잘 닿아요. 사람을 자주 만나세요.`;
   }
   return kind === "money"
-    ? "시기를 좇기보다, 흐름이 모일 때 한 번에 움직이는 쪽이 맞아요"
-    : "시기보다 표현이 먼저예요 — 마음을 여는 작은 신호가 인연을 불러요";
+    ? "급하게 굴지 마세요. 차분히 모으면 돈이 붙어요."
+    : "기다리기보다 먼저 웃고 말 거는 쪽이 잘 풀려요.";
 }
 
-function moneyHeadline(score: number, fortuneHeadline?: string): string {
-  if (score >= 88) return "돈이 모이는 얼굴, 흐름을 타면 커져요";
-  if (score >= 80) return "돈이 들어오는 얼굴, 시기를 타면 열려요";
-  if (score >= 72) return "쌓을수록 단단해지는 재물 그릇이에요";
-  if (score >= 64) return "새는 곳만 막으면 모이기 시작해요";
-  return fortuneHeadline?.trim() || "천천히 그릇을 넓혀가는 재물운이에요";
+interface CardCopy {
+  headline: string;
+  good: string;
+  caution: string;
 }
 
-function loveHeadline(score: number, fortuneHeadline?: string): string {
-  if (score >= 88) return "이성이 먼저 알아보는 매력의 얼굴이에요";
-  if (score >= 80) return "인연이 닿기 쉬운 얼굴, 표현이 열쇠예요";
-  if (score >= 72) return "알수록 빠져드는, 오래가는 인연상";
-  if (score >= 64) return "편안함으로 사람을 끌어당기는 얼굴";
-  return fortuneHeadline?.trim() || "천천히 깊어지는 인연의 결이에요";
+function moneyCopy(score: number): CardCopy {
+  if (score >= 88)
+    return {
+      headline: "돈이 잘 모이는 얼굴이에요",
+      good: "버는 것보다 모으는 힘이 강해요. 큰돈이 들어올 기회가 보여요.",
+      caution: "기분 좋을 때 크게 쓰는 것만 조심하세요.",
+    };
+  if (score >= 80)
+    return {
+      headline: "돈이 들어오기 쉬운 얼굴이에요",
+      good: "일한 만큼 돈으로 돌아오는 편이에요. 부수입 기회도 보여요.",
+      caution: "남에게 돈 빌려주는 일은 피하세요.",
+    };
+  if (score >= 72)
+    return {
+      headline: "조금씩 쌓으면 크게 모여요",
+      good: "한 번에 큰돈보다 꾸준히 모으는 쪽이 잘 맞아요.",
+      caution: "충동구매만 줄이면 모이는 속도가 빨라져요.",
+    };
+  if (score >= 64)
+    return {
+      headline: "새는 돈만 막으면 모여요",
+      good: "버는 힘은 있어요. 고정 지출만 정리하면 바로 티가 나요.",
+      caution: "구독료·작은 지출이 모여 크게 새고 있어요.",
+    };
+  return {
+    headline: "지금은 모으는 연습이 필요해요",
+    good: "작은 금액부터 모으는 습관이 나중에 큰돈이 돼요.",
+    caution: "무리한 투자나 빚은 꼭 피하세요.",
+  };
+}
+
+function loveCopy(score: number, animalName?: string): CardCopy {
+  const animal = animalName ? `${animalName} 같은 분위기라 ` : "";
+  if (score >= 88)
+    return {
+      headline: "이성이 먼저 다가오는 얼굴이에요",
+      good: `${animal}첫인상이 강해요. 소개·모임에서 인연이 잘 생겨요.`,
+      caution: "너무 빨리 마음을 정하지는 마세요.",
+    };
+  if (score >= 80)
+    return {
+      headline: "좋은 인연이 닿기 쉬운 얼굴이에요",
+      good: `${animal}편안하고 매력 있어 보여요. 먼저 표현하면 잘 풀려요.`,
+      caution: "좋아하는 마음을 숨기면 기회를 놓쳐요.",
+    };
+  if (score >= 72)
+    return {
+      headline: "알수록 좋아지는 얼굴이에요",
+      good: "처음보다 두세 번 만날 때 매력이 커져요. 오래가는 인연이 맞아요.",
+      caution: "첫 만남에서 실망하고 포기하지 마세요.",
+    };
+  if (score >= 64)
+    return {
+      headline: "편안함으로 사람을 끄는 얼굴이에요",
+      good: "같이 있으면 편한 사람으로 보여요. 친구에서 연인으로 발전하기 쉬워요.",
+      caution: "너무 편하게만 굴면 이성으로 안 보일 수 있어요.",
+    };
+  return {
+    headline: "천천히 깊어지는 인연이 맞아요",
+    good: "급한 만남보다 오래 알고 지낸 사람과 잘 맞아요.",
+    caution: "외롭다고 아무나 만나지는 마세요.",
+  };
+}
+
+/** 나와 어울리는 인연의 얼굴 — 가상 인물 이미지 생성 */
+function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
+  const myGender: Gender = result.profile?.gender ?? "unspecified";
+  const defaultPartner: "female" | "male" | null =
+    myGender === "male" ? "female" : myGender === "female" ? "male" : null;
+  const [partner, setPartner] = useState<"female" | "male" | null>(defaultPartner);
+  const [state, setState] = useState<"idle" | "loading" | "done" | "fallback">("idle");
+  const [image, setImage] = useState<string | null>(null);
+
+  async function generate() {
+    if (!partner || state === "loading") return;
+    setState("loading");
+    try {
+      const res = await fetch("/api/soulmate-face", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partnerGender: partner,
+          animal: result.animal?.name,
+          energy: result.energy,
+          keywords: result.keywords?.slice(0, 4),
+          loveScore,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { image?: string | null };
+      if (data.image) {
+        setImage(data.image);
+        setState("done");
+      } else {
+        setState("fallback");
+      }
+    } catch {
+      setState("fallback");
+    }
+  }
+
+  return (
+    <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
+      <p className="text-[13px] font-extrabold text-white">💘 나와 어울리는 인연의 얼굴</p>
+      <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
+        내 얼굴 분위기와 잘 맞는 상대의 얼굴을 그려드려요.
+      </p>
+
+      {!partner && (
+        <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="상대 성별 선택">
+          {(
+            [
+              { id: "female", label: "여자 얼굴 보기" },
+              { id: "male", label: "남자 얼굴 보기" },
+            ] as const
+          ).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => setPartner(option.id)}
+              className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-[12.5px] font-bold text-white/85 active:bg-white/10"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {partner && state === "idle" && (
+        <button
+          type="button"
+          onClick={generate}
+          className="mt-3 w-full rounded-xl bg-pink-500/85 px-3 py-3 text-[13.5px] font-extrabold text-white active:bg-pink-500"
+        >
+          인연 얼굴 그려보기
+        </button>
+      )}
+
+      {state === "loading" && (
+        <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-xl bg-black/25">
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-pink-300/30 border-t-pink-200" />
+          <p className="text-[12px] font-bold text-white/70">어울리는 얼굴을 그리고 있어요…</p>
+        </div>
+      )}
+
+      {state === "done" && image && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={image}
+          alt="나와 어울리는 가상의 인연 얼굴"
+          className="mt-3 aspect-square w-full rounded-xl object-cover"
+        />
+      )}
+
+      {state === "fallback" && (
+        <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl bg-black/25 px-6 text-center">
+          <span className="text-4xl" aria-hidden="true">🫥</span>
+          <p className="text-[12px] leading-relaxed text-white/65">
+            지금은 얼굴을 그릴 수 없어요. 잠시 뒤 다시 눌러보세요.
+          </p>
+          <button
+            type="button"
+            onClick={generate}
+            className="mt-1 rounded-lg border border-white/20 px-3 py-1.5 text-[12px] font-bold text-white/85"
+          >
+            다시 그려보기
+          </button>
+        </div>
+      )}
+
+      <p className="mt-2 text-center text-[10px] text-white/35">
+        실제 사람이 아닌, 가상의 인연 이미지예요.
+      </p>
+    </div>
+  );
 }
 
 export function PowerSummary({ result }: { result: AnalysisResult }) {
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
   const loveScore = clampScore(result.fortunes?.love?.score, result.score ?? 70);
 
-  const noseMouth = result.features?.find((f) => f.part === "noseMouth");
-  const eyes = result.features?.find((f) => f.part === "eyes");
-  const saju = result.saju;
-
-  const moneyBasis = [
-    noseMouth?.headline?.trim() || "코·입 주변의 균형이 재물의 그릇을 보여줘요",
-    saju ? `${saju.dayMaster} 일간에 ${saju.dominantElement} 기운이 겹쳐 돈의 결을 받쳐줘요` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const loveBasis = [
-    eyes?.headline?.trim() ||
-      `${result.animal?.name ?? "동물상"}의 분위기가 첫인상 매력을 만들어요`,
-    saju ? `${saju.zodiac}띠의 결에 ${result.energy} 기운이 인연을 불러요` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   const cards = [
     {
-      key: "money",
+      key: "money" as const,
       emoji: "💰",
       label: "금전운",
       score: wealthScore,
-      headline: moneyHeadline(wealthScore, result.fortunes?.wealth?.headline),
-      basis: moneyBasis,
+      copy: moneyCopy(wealthScore),
       timing: timingHint(result.timeline, "money"),
       accent: "border-gold/55 bg-linear-to-br from-gold/18 via-amber-500/10 to-transparent",
       scoreClass: "text-gold-soft",
     },
     {
-      key: "love",
+      key: "love" as const,
       emoji: "💘",
       label: "이성·인연운",
       score: loveScore,
-      headline: loveHeadline(loveScore, result.fortunes?.love?.headline),
-      basis: loveBasis,
+      copy: loveCopy(loveScore, result.animal?.name),
       timing: timingHint(result.timeline, "love"),
       accent: "border-pink-400/45 bg-linear-to-br from-pink-500/16 via-violet-500/10 to-transparent",
       scoreClass: "text-pink-200",
@@ -137,24 +279,32 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
                 {card.label}
               </p>
               <p className="shrink-0 text-right leading-none">
-                <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}</span>
+                <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}점</span>
                 <span className="block mt-1 text-[9.5px] font-extrabold text-white/55">
                   {grade(card.score)}
                 </span>
               </p>
             </div>
             <h2 className="mt-1.5 text-[15px] font-extrabold leading-snug text-white">
-              {card.headline}
+              {card.copy.headline}
             </h2>
-            <p className="mt-2 text-[11.5px] leading-relaxed text-white/68">{card.basis}</p>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-white/72">
+              <span className="font-extrabold text-white/90">좋은 점 </span>
+              {card.copy.good}
+            </p>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/72">
+              <span className="font-extrabold text-white/90">조심할 점 </span>
+              {card.copy.caution}
+            </p>
             <p className="mt-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-2 text-[11px] font-bold leading-relaxed text-white/82">
               ⏰ {card.timing}
             </p>
           </article>
         ))}
       </div>
+      <SoulmateFace result={result} loveScore={loveScore} />
       <p className="mt-2 text-center text-[10px] text-white/35">
-        재미 반, 진심 반으로 봐주세요 — 흐름의 힌트일 뿐, 결정은 언제나 본인 몫이에요.
+        재미로 가볍게 봐주세요. 결정은 언제나 본인 몫이에요.
       </p>
     </section>
   );
