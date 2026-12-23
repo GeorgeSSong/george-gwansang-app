@@ -22,44 +22,42 @@ function clampScore(value: number | undefined, fallback: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-/** 타임라인 흐름에서 가장 강한 구간을 시기 힌트로 변환 */
+/**
+ * 시기 표현은 만들어낸 느낌이 들지 않게:
+ * - 주차 단정 금지. 타임라인 피크가 평균보다 뚜렷하게 높을 때만 월 단위로 부드럽게.
+ * - 근거가 약하면 시기 없이 흐름 중심 문장으로.
+ */
 function timingHint(timeline: TimelineItem[] | undefined, kind: "money" | "love"): string {
   const items = Array.isArray(timeline) ? timeline : [];
-  const month1 = items.find((i) => i.key === "month1");
   const month3 = items.find((i) => i.key === "month3");
   const year1 = items.find((i) => i.key === "year1");
 
-  const peakIndex = (flow: number[] | undefined): number => {
+  const distinctPeak = (flow: number[] | undefined): number => {
     if (!flow || flow.length === 0) return -1;
-    let best = 0;
-    flow.forEach((v, idx) => {
-      if (v > flow[best]) best = idx;
-    });
-    return best;
+    const best = flow.indexOf(Math.max(...flow));
+    const avg = flow.reduce((a, b) => a + b, 0) / flow.length;
+    // 피크가 평균보다 7점 이상 높고 절대값도 강할 때만 시기를 말합니다.
+    return flow[best] >= 76 && flow[best] - avg >= 7 ? best : -1;
   };
 
-  // 가까운 시기(1개월 흐름)가 강하면 주 단위, 아니면 분기 단위 힌트
-  const m1Peak = peakIndex(month1?.flow);
-  if (month1 && m1Peak >= 0 && (month1.flow[m1Peak] ?? 0) >= 78) {
+  const m3Peak = distinctPeak(month3?.flow);
+  if (m3Peak >= 0 && m3Peak < 3) {
+    const month = new Date().getMonth() + 1 + m3Peak;
+    const label = m3Peak === 0 ? "가까운 흐름에서" : `${((month - 1) % 12) + 1}월쯤 흐름이 열리는 시기에`;
     return kind === "money"
-      ? `가까운 ${m1Peak + 1}주차에 돈 흐름이 가장 강하게 잡혀요`
-      : `가까운 ${m1Peak + 1}주차에 인연의 기운이 가장 또렷해요`;
+      ? `${label} 돈의 결이 한 번 살아나는 그림이에요`
+      : `${label} 인연이 닿기 쉬운 결이 보여요`;
   }
-  const m3Peak = peakIndex(month3?.flow);
-  if (month3 && m3Peak >= 0 && m3Peak < 3 && (month3.flow[m3Peak] ?? 0) >= 76) {
+  const yPeak = distinctPeak(year1?.flow);
+  if (yPeak >= 0) {
+    const half = yPeak < 2 ? "상반기 흐름에서" : "하반기 흐름에서";
     return kind === "money"
-      ? `${m3Peak + 1}개월 차쯤 재물 흐름이 한 번 살아나는 시기예요`
-      : `${m3Peak + 1}개월 차쯤 새로운 인연이 닿기 쉬운 시기예요`;
-  }
-  const yPeak = peakIndex(year1?.flow);
-  if (year1 && yPeak >= 0) {
-    return kind === "money"
-      ? `올해는 ${yPeak + 1}분기에 돈의 흐름이 가장 강해지는 그림이에요`
-      : `올해는 ${yPeak + 1}분기에 인연운이 가장 짙어지는 그림이에요`;
+      ? `올해는 ${half} 재물의 결이 가장 또렷해지는 그림이에요`
+      : `올해는 ${half} 인연운의 결이 가장 짙어지는 그림이에요`;
   }
   return kind === "money"
-    ? "서두르기보다 흐름이 모이는 때를 노려보세요"
-    : "마음을 여는 작은 표현이 인연의 시작이 될 수 있어요";
+    ? "시기를 좇기보다, 흐름이 모일 때 한 번에 움직이는 쪽이 맞아요"
+    : "시기보다 표현이 먼저예요 — 마음을 여는 작은 신호가 인연을 불러요";
 }
 
 function moneyHeadline(score: number, fortuneHeadline?: string): string {
@@ -86,16 +84,19 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
   const eyes = result.features?.find((f) => f.part === "eyes");
   const saju = result.saju;
 
-  const moneyBasis =
-    noseMouth?.headline?.trim() ||
-    (saju
-      ? `${saju.dayMaster} 일간에 ${saju.dominantElement} 기운이 재물의 결을 만들어요`
-      : "코·입 주변의 균형이 재물의 그릇을 보여줘요");
-  const loveBasis =
+  const moneyBasis = [
+    noseMouth?.headline?.trim() || "코·입 주변의 균형이 재물의 그릇을 보여줘요",
+    saju ? `${saju.dayMaster} 일간에 ${saju.dominantElement} 기운이 겹쳐 돈의 결을 받쳐줘요` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const loveBasis = [
     eyes?.headline?.trim() ||
-    (saju
-      ? `${saju.zodiac}띠의 결에 ${result.energy} 기운이 인연을 불러요`
-      : `${result.animal?.name ?? "동물상"}의 분위기가 첫인상 매력을 만들어요`);
+      `${result.animal?.name ?? "동물상"}의 분위기가 첫인상 매력을 만들어요`,
+    saju ? `${saju.zodiac}띠의 결에 ${result.energy} 기운이 인연을 불러요` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const cards = [
     {
