@@ -120,7 +120,7 @@ function EmptyView() {
           있고, 생년월일을 넣으면 사주 결합 풀이까지 더해져요.
           {SITE_CONFIG.preopen.free3m ? (
             <>
-              {" "}지금은 🌟 프리오픈 감사 이벤트로 3개월(990원) 집중 운세까지 전원 무료예요.
+              {" "}지금은 🌟 프리오픈 감사 이벤트로 3개월(1,900원) 집중 운세까지 전원 무료예요.
             </>
           ) : null}
         </p>
@@ -190,7 +190,7 @@ function SharedView({ payload }: { payload: SharePayload }) {
           얼굴 사진 한 장만으로 이목구비 3대 포인트와 관상 운세를, 생년월일을 넣으면 사주
           결합 풀이까지 무료로 확인해 보세요.
           {SITE_CONFIG.preopen.free3m
-            ? " 지금은 프리오픈 감사 이벤트로 3개월(990원) 집중 운세까지 전원 무료!"
+            ? " 지금은 프리오픈 감사 이벤트로 3개월(1,900원) 집중 운세까지 전원 무료!"
             : ""}
         </p>
         <Link href="/reading" className="btn-primary mt-4">

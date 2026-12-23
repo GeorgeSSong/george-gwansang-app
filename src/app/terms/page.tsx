@@ -221,7 +221,7 @@ export default function TermsPage() {
           </p>
           {preopen.free3m ? (
             <p className="mt-2 text-[11px] leading-relaxed text-mint/90">
-              {preopen.badge} — 결제 오픈 전까지 3개월 운세 리포트(990원)는 전원 무료로 제공됩니다.
+              {preopen.badge} — 결제 오픈 전까지 3개월 운세 리포트(1,900원)는 전원 무료로 제공됩니다.
             </p>
           ) : null}
 

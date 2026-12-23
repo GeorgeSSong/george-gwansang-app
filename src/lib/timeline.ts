@@ -6,9 +6,9 @@ import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
  * 유료 상품은 모두 "결제 즉시 1회 제공되는 디지털 운세 리포트"다.
  * (기간형 이용권·장기 선결제 상품이 아니므로 "이용 기간"이나 "구독"으로 표기하지 않는다.)
  * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
- * - 3개월: 3개월 운세 리포트 (990원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
+ * - 3개월: 3개월 운세 리포트 (1,900원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
  * - 1년: 1년 운세 리포트 (5,900원) — 결제 즉시 1회 제공
- * - 3년: 3년 운세 리포트 (9,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
+ * - 3년: 3년 운세 리포트 (14,900원) — 결제 즉시 1회 제공 · 디지털 콘텐츠
  *
  * 상위 유료 리포트를 결제하면 그 하위 기간의 유료 리포트도 모두 함께 잠금 해제됩니다.
  * (3년 → 1년 + 3개월 / 1년 → 3개월 / 3개월 → 3개월)
@@ -186,8 +186,8 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   },
   lite: {
     name: "3개월 운세 리포트",
-    priceLabel: "990원",
-    price: 990,
+    priceLabel: "1,900원",
+    price: 1900,
     summary: "앞으로 3개월 운세 리포트 · 결제 즉시 1회 제공",
     orderName: "관상랩 3개월 운세 리포트 (디지털 콘텐츠)",
     digitalNotice: "결제 즉시 1회 제공 · 디지털 콘텐츠",
@@ -212,8 +212,8 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   },
   premium: {
     name: "3년 운세 리포트",
-    priceLabel: "9,900원",
-    price: 9900,
+    priceLabel: "14,900원",
+    price: 14900,
     summary:
       "앞으로 3년 운세 리포트 · 1년·3개월 리포트 모두 포함 · 결제 즉시 1회 제공 · 디지털 콘텐츠",
     orderName: "관상랩 3년 운세 리포트 (디지털 콘텐츠)",
@@ -222,7 +222,7 @@ export const TIMELINE_TIERS: Record<TimelineTier, TimelineTierInfo> = {
   },
 };
 
-/** 유료 리포트 정렬 순서 — 3단 (3개월 990원 → 1년 5,900원 → 3년 9,900원) */
+/** 유료 리포트 정렬 순서 — 3단 (3개월 1,900원 → 1년 5,900원 → 3년 14,900원) */
 export const PAID_TIER_ORDER = ["lite", "gold", "premium"] as const;
 
 export type PaidTier = (typeof PAID_TIER_ORDER)[number];

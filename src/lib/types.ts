@@ -68,7 +68,7 @@ export interface TimelineItem {
    * 1개월은 항상 무료, 3개월은 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 공개.
    */
   locked: boolean;
-  /** 프리오픈 감사 이벤트로 무료 개방된 유료 구간인지 (예: 3개월 운세 리포트 990원 → 0원) */
+  /** 프리오픈 감사 이벤트로 무료 개방된 유료 구간인지 (예: 3개월 운세 리포트 1,900원 → 0원) */
   preopenFree?: boolean;
   /** 0~100 운세 지수 */
   score: number;
