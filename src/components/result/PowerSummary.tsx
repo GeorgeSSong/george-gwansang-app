@@ -377,17 +377,24 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
 
   return (
     <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
-        <button
-          type="button"
-          onClick={togglePartner}
-          disabled={state === "loading"}
-          className="shrink-0 rounded-full border border-pink-300/40 bg-black/25 px-3 py-1.5 text-[11.5px] font-extrabold text-pink-100 disabled:opacity-50"
-        >
-          {partner === "female" ? t("toMale") : t("toFemale")}
-        </button>
-      </div>
+      <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
+      <p className="mt-1.5 text-[11.5px] font-bold text-white/70">
+        {locale === "ko"
+          ? `사진 속 인물은 ${myGender === "female" ? "여자" : myGender === "male" ? "남자" : "자동 인식 어려움"}로 인식했어요. 틀렸으면 아래 버튼으로 바꿔주세요.`
+          : locale === "en"
+            ? `We read the photo as ${myGender === "female" ? "a woman" : myGender === "male" ? "a man" : "unsure"}. If that's wrong, switch below.`
+            : locale === "ja"
+              ? `写真の人物は${myGender === "female" ? "女性" : myGender === "male" ? "男性" : "判定困難"}と認識しました。違えば下のボタンで切り替えてください。`
+              : `照片人物识别为${myGender === "female" ? "女生" : myGender === "male" ? "男生" : "难以判断"}。如果不对，请用下方按钮切换。`}
+      </p>
+      <button
+        type="button"
+        onClick={togglePartner}
+        disabled={state === "loading"}
+        className="mt-2 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50 disabled:opacity-50"
+      >
+        {partner === "female" ? t("toMale") : t("toFemale")}
+      </button>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
         {locale === "ko" ? `내 얼굴 분위기와 잘 맞는 ${partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.` : locale === "en" ? `A ${partner === "female" ? "woman" : "man"} whose vibe matches yours.` : locale === "ja" ? `あなたの雰囲気に合う${partner === "female" ? "女性" : "男性"}の顔です。` : `与你的气质相配的${partner === "female" ? "女生" : "男生"}的脸。`}
       </p>

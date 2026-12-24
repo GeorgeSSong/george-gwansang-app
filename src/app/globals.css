@@ -282,49 +282,7 @@
     background-color: #07040f;
   }
 
-  /* 사진 위에 하얗게 번지는 오버레이는 두지 않습니다(모바일에서 흰 화면처럼 번쩍이는 현상 방지).
-     프리셋별 은은한 톤만 일반 합성으로 아주 살짝 올립니다. */
-  .beauty-frame::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    border-radius: inherit;
-    background: radial-gradient(
-      120% 90% at 50% 15%,
-      rgba(255, 240, 228, 0.05),
-      rgba(255, 228, 240, 0.015) 55%,
-      transparent 78%
-    );
-  }
-
-  /* ✨ 화사: 맑은 피치·로즈 톤 */
-  .beauty-frame-radiant::after {
-    background: radial-gradient(
-      120% 90% at 50% 15%,
-      rgba(255, 236, 222, 0.075),
-      rgba(255, 214, 230, 0.03) 55%,
-      transparent 78%
-    );
-  }
-
-  /* 💎 선명: 핑크기 없는 뉴트럴-쿨 톤 */
-  .beauty-frame-sharp::after {
-    background: radial-gradient(
-      120% 90% at 50% 15%,
-      rgba(226, 240, 255, 0.05),
-      rgba(214, 226, 255, 0.015) 55%,
-      transparent 78%
-    );
-  }
-
-  .beauty-glow {
-    box-shadow: 0 0 22px -6px rgba(255, 216, 190, 0.32);
-  }
-
-  .beauty-glow-sharp {
-    box-shadow: 0 0 22px -6px rgba(190, 216, 255, 0.3);
-  }
+  /* 사진 위 오버레이·글로우 없음 — 단색으로 덮여 보이는 현상 방지 */
 
   .star-divider {
     display: flex;

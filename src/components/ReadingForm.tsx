@@ -197,7 +197,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     void (async () => {
       try {
         // 원본/압축본이 화면에 안정적으로 뜬 뒤에만 필터를 백그라운드에서 계산
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 900));
         if (cancelled) return;
         const out = await ensureBeautified(cache, beautyMode);
         if (!cancelled) {
@@ -260,6 +260,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         const prepared = await prepareFaceImage(file);
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
+        // 압축본을 먼저 화면에 띄웁니다. 얼굴 검사·뷰티 보정이 끝날 때까지
+        // 자리표시자만 보여주면 그 사이 화면이 단색으로 덮인 것처럼 보입니다.
+        beautyCacheRef.current = null;
+        setBeautyPreview(prepared.dataUrl);
+        setPhoto(prepared);
+        setPhotoPending(false);
+
         // 1차 사람 얼굴 검사. 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
         if (!demoMode) {
           const verdict = await checkHumanFaceOnClient(prepared.dataUrl);
@@ -283,12 +290,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           }
         }
 
-        // 준비 완료: 자리표시자를 압축본으로 교체하고, 뷰티 보정은
-        // photo 변경을 감지한 effect가 백그라운드에서 이어서 계산합니다.
-        beautyCacheRef.current = null;
-        setBeautyPreview(prepared.dataUrl);
-        setPhoto(prepared);
-        setPhotoPending(false);
         return { photo: prepared, rejected: false };
       } catch (error) {
         if (gen === prepGenRef.current) {

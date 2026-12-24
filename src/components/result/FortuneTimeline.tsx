@@ -30,8 +30,11 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   return (
     <section className="mt-8" aria-label={t("futureFortune")}>
       <h2 className="section-title text-center text-[20px]">{t("futureFortune")}</h2>
+      <p className="mt-1.5 text-center text-[11px] font-bold text-white/55">
+        1개월 → 3개월 → 1년 → 3년
+      </p>
       {SITE_CONFIG.preopen.free3m ? (
-        <p className="mt-1.5 text-center text-[11.5px] font-semibold text-gold-soft">
+        <p className="mt-1 text-center text-[11.5px] font-semibold text-gold-soft">
           {t("preopenBanner")}
         </p>
       ) : null}
@@ -43,7 +46,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
             (item.tier !== "free" &&
               Boolean(getUnlockingPurchase(item.tier as PaidTier, purchases)));
           return unlocked ? (
-            <OpenCard key={item.key} item={item} />
+            <OpenCard key={item.key} item={item} purchased={item.tier !== "free" && !item.preopenFree} />
           ) : (
             <LockedCard
               key={item.key}
@@ -61,7 +64,7 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   );
 }
 
-function OpenCard({ item }: { item: TimelineItem }) {
+function OpenCard({ item, purchased }: { item: TimelineItem; purchased?: boolean }) {
   const { t } = useLocale();
   return (
     <article className="glass p-4">
@@ -69,6 +72,11 @@ function OpenCard({ item }: { item: TimelineItem }) {
         <div className="min-w-0">
           <p className="text-[11px] font-extrabold text-gold-soft">
             {t("nextPrefix")}{t((LABEL_KEY[item.key] ?? "m1") as never)}{item.preopenFree ? t("preopenFree") : item.tier === "free" ? t("freeSuffix") : ""}
+            {purchased ? (
+              <span className="ml-1.5 rounded-full bg-mint px-1.5 py-0.5 text-[9px] font-extrabold text-[#10251c]">
+                {t("tierOpened")}
+              </span>
+            ) : null}
           </p>
           <h3 className="mt-1 text-[16px] font-extrabold text-white">{item.keyword}</h3>
           <p className="mt-0.5 text-[12.5px] font-semibold leading-snug text-white/75">

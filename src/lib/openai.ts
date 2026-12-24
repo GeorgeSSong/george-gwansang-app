@@ -180,7 +180,7 @@ ${preGateNote}- 사주(년주·월주·일주·시주, 일간, 오행, 띠, 나�
 {
   "isHumanFace": true,
   "rejectionReason": "",
-  "detectedGender": "사진 속 인물의 성별 추정 — \"female\" 또는 \"male\", 판단이 어려우면 \"unspecified\"",
+  "detectedGender": "사진 속 인물의 성별 추정 — 반드시 먼저 머리 길이·헤어스타일, 눈썹 모양, 화장·립 색, 턱선·하관, 목·어깨선을 종합해 판단할 것. 긴 머리·화장·부드러운 턱선이면 female, 짧은 머리·짙은 눈썹·각진 하관이면 male. 동물상·표정·분위기만으로 판단하지 말 것. \"female\" 또는 \"male\", 정말 판단이 어려울 때만 \"unspecified\"",
   "title": "한 줄 관상 타이틀 — 12~24자, 따뜻하고 세련된 시적 표현 (예: '고요한 호수처럼 깊은 현명함')",
   "summary": "${callName}을 부르며 시작하는 관상 총평 2~3문장",
   "score": 0~100 사이 정수 (관상 조화·기운 지수. 72~96 사이에서 신중하게),
@@ -239,9 +239,10 @@ isHumanFace 를 아래 기준으로 판정하세요.
   · 얼굴이 마스크·선글라스·손·머리카락 등으로 완전히 가려진 사진, 얼굴이 프레임 밖이거나 너무 작고 흐려 이목구비를 전혀 읽을 수 없는 사진
   · 빈 이미지·단색 이미지·깨진 이미지
 확실하지 않으면 true 로 판단합니다. 정상 사람 사진을 반려하지 않는 것이 가장 중요합니다.
-반드시 JSON 객체 하나만 출력: {"isHumanFace": true 또는 false, "rejectionReason": "false일 때만 2~40자 다정한 한국어 사유, true면 빈 문자열"}`;
+detectedGender 도 판정하세요. 머리 길이·헤어스타일, 눈썹, 화장·립 색, 턱선·하관, 목·어깨선을 종합합니다. 긴 머리·화장·부드러운 턱선이면 female, 짧은 머리·짙은 눈썹·각진 하관이면 male 입니다.
+반드시 JSON 객체 하나만 출력: {"isHumanFace": true 또는 false, "rejectionReason": "false일 때만 2~40자 다정한 한국어 사유, true면 빈 문자열", "detectedGender": "female" 또는 "male" 또는 "unspecified"}`;
 
-const FACE_GATE_USER_TEXT = "이 사진에 실제 사람 얼굴이 있는지 판별해 JSON으로만 답하세요.";
+const FACE_GATE_USER_TEXT = "이 사진에 실제 사람 얼굴이 있는지와 인물의 성별을 판별해 JSON으로만 답하세요.";
 
 /**
  * 서버 Vision 1차 얼굴 판별 — 짧은 전용 호출.
@@ -253,7 +254,7 @@ async function detectHumanFaceWithVision(args: {
   apiKey: string;
   model: string;
   baseUrl: string;
-}): Promise<{ isHumanFace: boolean; reason: string | null }> {
+}): Promise<{ isHumanFace: boolean; reason: string | null; detectedGender: "female" | "male" | "unspecified" }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -282,25 +283,33 @@ async function detectHumanFaceWithVision(args: {
       signal: controller.signal,
       cache: "no-store",
     });
-    if (!response.ok) return { isHumanFace: true, reason: null };
+    if (!response.ok) return { isHumanFace: true, reason: null, detectedGender: "unspecified" };
     const data = (await response.json().catch(() => ({}))) as OpenAiChatResponse;
     const content = data.choices?.[0]?.message?.content?.trim();
-    if (!content) return { isHumanFace: true, reason: null };
+    if (!content) return { isHumanFace: true, reason: null, detectedGender: "unspecified" };
     let parsed: unknown;
     try {
       parsed = JSON.parse(content);
     } catch {
       const match = /\{[\s\S]*\}/.exec(content);
-      if (!match) return { isHumanFace: true, reason: null };
+      if (!match) return { isHumanFace: true, reason: null, detectedGender: "unspecified" };
       try {
         parsed = JSON.parse(match[0]);
       } catch {
-        return { isHumanFace: true, reason: null };
+        return { isHumanFace: true, reason: null, detectedGender: "unspecified" };
       }
     }
-    return readHumanFaceVerdict(parsed);
+    const verdict = readHumanFaceVerdict(parsed);
+    const rawGender =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? String((parsed as Record<string, unknown>).detectedGender ?? "").trim().toLowerCase()
+        : "";
+    return {
+      ...verdict,
+      detectedGender: rawGender === "female" || rawGender === "male" ? rawGender : "unspecified",
+    };
   } catch {
-    return { isHumanFace: true, reason: null };
+    return { isHumanFace: true, reason: null, detectedGender: "unspecified" };
   } finally {
     clearTimeout(timeout);
   }
@@ -411,6 +420,10 @@ export async function analyzeWithOpenAi(
       },
     });
 
+    // 전용 판별 호출의 성별 판정을 우선합니다 (긴 스키마 분석보다 정확함).
+    if (gate.detectedGender !== "unspecified" && result.profile) {
+      result.profile.detectedGender = gate.detectedGender;
+    }
     return result;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {

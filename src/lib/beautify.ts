@@ -664,7 +664,7 @@ export async function applyBeautyPipelineAsync(
   let lastYield = performance.now();
   for (const _ of beautyPipelineStages(data, width, height, mode)) {
     const now = performance.now();
-    if (now - lastYield >= 8) {
+    if (now - lastYield >= 4) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       lastYield = performance.now();
     }
@@ -676,7 +676,7 @@ export async function applyBeautyPipelineAsync(
 /* ------------------------------------------------------------------ */
 
 // 미리보기 연산량을 줄여 촬영 직후 메인 스레드 부담을 낮춥니다 (화면 표시 크기 대비 충분한 해상도).
-export const PREVIEW_MAX_SIDE = 512;
+export const PREVIEW_MAX_SIDE = 384;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
