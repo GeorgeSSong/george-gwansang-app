@@ -74,6 +74,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const voiceBaseRef = useRef("");
   /** 사용자가 멈추기를 누르기 전까지는 iOS가 인식을 끊어도 자동 재시작한다. */
   const voiceWantRef = useRef(false);
+  /** 재생 중인 발화 객체를 붙잡아 둔다 — 참조가 끊기면 iOS가 발화를 버리는 경우가 있다. */
+  const utterancesRef = useRef<SpeechSynthesisUtterance[]>([]);
+  const speakSessionRef = useRef(0);
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -88,6 +91,14 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     };
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onHidden);
+    // TTS 음성 목록을 미리 데워 둔다 — iOS는 첫 호출 때 목록이 비어 있어
+    // 언어가 맞는 음성을 못 찾으면 아무 소리 없이 끝나는 경우가 있다.
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.("voiceschanged", () => {
+        window.speechSynthesis.getVoices();
+      });
+    }
     return () => {
       window.removeEventListener(COUNSEL_EVENT, sync);
       window.removeEventListener(PURCHASE_EVENT, sync);
@@ -205,22 +216,75 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     startRecognition();
   }
 
+  function stopSpeaking() {
+    speakSessionRef.current += 1;
+    utterancesRef.current = [];
+    setSpeaking(false);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+
   function toggleSpeak() {
     if (!reply || !ttsSupported) return;
     if (speaking) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
+      stopSpeaking();
       return;
     }
-    const text = `${reply.empathy} ${reply.basis} ${reply.caution} ${reply.hope}`;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
-    utterance.rate = 1;
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
+    // 마이크 인식이 살아 있으면 오디오 세션이 겹쳐 TTS가 안 나올 수 있다.
+    stopListening();
+    const synth = window.speechSynthesis;
+    const lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
+    const text = `${reply.empathy} ${reply.basis} ${reply.caution} ${reply.hope}`
+      .replace(/\s+/g, " ")
+      .trim();
+    // 긴 텍스트를 한 덩어리로 넘기면 iOS가 조용히 실패하거나 중간에 끊는다.
+    // 문장 단위로 쪼개 큐에 순서대로 넣는다.
+    const chunks: string[] = [];
+    for (const sentence of text.split(/(?<=[.!?…。！？])\s+/)) {
+      const s = sentence.trim();
+      if (!s) continue;
+      if (s.length <= 140) chunks.push(s);
+      else for (let i = 0; i < s.length; i += 140) chunks.push(s.slice(i, i + 140));
+    }
+    if (chunks.length === 0) return;
+    const voices = synth.getVoices();
+    const voice =
+      voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+    const session = ++speakSessionRef.current;
+    const utterances = chunks.map((chunk, index) => {
+      const utterance = new SpeechSynthesisUtterance(chunk);
+      utterance.lang = lang;
+      if (voice) utterance.voice = voice;
+      utterance.rate = 1;
+      utterance.onstart = () => {
+        if (speakSessionRef.current === session) setSpeaking(true);
+      };
+      utterance.onend = () => {
+        if (speakSessionRef.current !== session) return;
+        if (index === chunks.length - 1) {
+          utterancesRef.current = [];
+          setSpeaking(false);
+        }
+      };
+      utterance.onerror = (event) => {
+        if (speakSessionRef.current !== session) return;
+        // 사용자가 멈춘 경우(canceled/interrupted)는 오류가 아니다.
+        if (event.error === "canceled" || event.error === "interrupted") return;
+        utterancesRef.current = [];
+        setSpeaking(false);
+        setError(t("errTts"));
+      };
+      return utterance;
+    });
+    utterancesRef.current = utterances;
+    // 재생 직전 무조건 cancel()을 부르면 iOS가 방금 넣은 발화까지 취소해
+    // 아무 소리도 안 난다. 큐가 비어 있으면 cancel 없이 바로 speak한다.
+    // (사용자 터치 핸들러 안에서 동기 호출해야 iOS가 재생을 허용한다.)
+    if (synth.speaking || synth.pending) synth.cancel();
+    synth.resume();
     setSpeaking(true);
+    setError(null);
+    for (const utterance of utterances) synth.speak(utterance);
     gaEvent("counsel_tts_play", {});
   }
 
