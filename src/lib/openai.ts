@@ -1,4 +1,6 @@
 import { PREOPEN_FREE_3M, focusLabel, genderLabel, honorificName } from "@/config/site";
+import { createHash } from "crypto";
+import { ANIMAL_CATALOG, animalDisplayName, findAnimal } from "./animal";
 import { normalizeAiAnalysis } from "./analysis-normalize";
 import { describeElements } from "./saju";
 import type { AnalysisResult, AnalyzeRequest, SajuSummary } from "./types";
@@ -109,12 +111,15 @@ const SYSTEM_PROMPT = `당신은 대한민국 2030 세대에게 사랑받는 세
 function buildUserPromptText(
   request: AnalyzeRequest,
   saju: SajuSummary | null,
-  options?: { preGatePassed?: boolean },
+  options?: { preGatePassed?: boolean; fixedAnimal?: string },
 ): string {
   const callName = honorificName(request.name);
   const hasSaju = Boolean(saju);
   const preGateNote = options?.preGatePassed
     ? "- 이 사진은 서버 사전 얼굴 판별에서 실제 사람 얼굴로 확인되었습니다. 사진에서 관찰 가능한 얼굴 특징(얼굴형·이목구비·분위기)을 바탕으로 리포트를 작성하고, 응답 맨 위에 \"isHumanFace\": true, \"rejectionReason\": \"\" 를 반드시 넣으세요. 그래도 사진에 사람 얼굴이 전혀 보이지 않는다면 {\"isHumanFace\": false, \"rejectionReason\": \"짧은 한국어 사유\"} 만 반환하세요.\n"
+    : "";
+  const fixedAnimalNote = options?.fixedAnimal
+    ? `- [동물상 고정] 기본 동물상은 얼굴 구조 전용 판정으로 "${options.fixedAnimal}"으로 확정됐습니다. animal.name 은 반드시 "${options.fixedAnimal}"으로 쓰고 다른 동물로 바꾸지 마세요. animal.reason 은 이 동물의 근거가 되는 얼굴 구조 특징(얼굴형·눈·코·입 비율)으로 쓰고, modifier/expression 만 사진 속 표정으로 고르세요.\n`
     : "";
   const basis = hasSaju ? "관상과 사주를 결합한" : "관상에서 읽은";
   const yearlyDesc = hasSaju && saju
@@ -153,7 +158,7 @@ function buildUserPromptText(
 
 [요청]
 첨부된 얼굴 사진을 관상하고, 위 사주 정보와 결합해 아래 키를 가진 JSON 객체 하나만 반환하세요.
-${preGateNote}`;
+${preGateNote}${fixedAnimalNote}`;
   } else {
     profileAndSajuBlock = `[신청자 정보]
 - 호칭: ${callName}
@@ -163,7 +168,7 @@ ${preGateNote}`;
 
 [요청]
 이 신청자는 생년월일을 입력하지 않았습니다. 첨부된 얼굴 사진만으로 관상철학을 깊이 있고 완성도 높게 읽어, 아래 키를 가진 JSON 객체 하나만 반환하세요.
-${preGateNote}- 사주(년주·월주·일주·시주, 일간, 오행, 띠, 나이, 세운)는 언급하거나 추측하지 말고, 사진에서 관찰 가능한 관상 특징(삼정·이목구비·동물상·기운·아키타입)과 전통 관상학 해석에만 집중하세요.
+${preGateNote}${fixedAnimalNote}- 사주(년주·월주·일주·시주, 일간, 오행, 띠, 나이, 세운)는 언급하거나 추측하지 말고, 사진에서 관찰 가능한 관상 특징(삼정·이목구비·동물상·기운·아키타입)과 전통 관상학 해석에만 집중하세요.
 - fortunes 의 각 조언은 '관상에서 읽은 OO운'으로 풀고, yearly 는 관상으로 읽은 올해의 운세 흐름으로 풀어 주세요.
 - sajuInsight 에는 사주 대신 관상의 핵심 인사이트(아키타입·기운·강점과 조언)를 2문장으로 써 주세요.
 - '생년월일을 입력하면 사주 결합 풀이가 추가된다'는 안내는 문구에 넣지 마세요. (화면에서 따로 안내합니다)`;
@@ -315,6 +320,88 @@ async function detectHumanFaceWithVision(args: {
   }
 }
 
+
+/**
+ * 동물상 전용 판정 — 리포트 생성(temperature 0.8)과 분리해 결정적으로 판정한다.
+ * 표정·조명·각도가 바뀌어도 동물상 자체는 흔들리지 않도록, 얼굴 구조
+ * 이목구비를 항목별로 자세히 측정·채점한 뒤 고르게 한다. 수식어는 표정 담당.
+ * 같은 사진은 해시 캐시로 같은 동물상을 보장한다 (사진 자체는 저장하지 않음).
+ */
+const ANIMAL_CLASSIFIER_PROMPT = `당신은 얼굴 구조만으로 동물상을 판정하는 전문가입니다. 표정 수식어는 여기서 정하지 않습니다.
+
+[절차 — 반드시 이 순서로 내부에서 수행]
+1. 이목구비를 항목별로 자세히 측정합니다. 표정으로 일시적으로 변하는 부분(웃을 때 올라간 입꼬리·반달눈, 찡그린 미간, 벌린 입)은 무표정 상태로 환원해 봅니다.
+   - 얼굴형: 세로/가로 비율(긴 얼굴·둥근 얼굴·갸름한 얼굴), 이마 넓이·높이, 광대 위치·돌출, 볼살 양, 턱선 각도, 턱 끝 모양(뾰족·둥글·각짐), 하관 길이·무게감
+   - 눈: 크기, 가로 길이, 눈꼬리 방향(올라감·처짐·수평), 쌍꺼풀·눈매 선명도, 눈 사이 간격, 눈썹 두께·각도·눈과의 거리
+   - 코: 콧대 높이·길이, 코끝 모양, 콧방울 넓이, 인중 길이
+   - 입: 입술 두께(윗입술·아랫입술), 입 가로 길이, 무표정 입꼬리 방향, 치아·미소선은 제외
+   - 전체: 이목구비 배치 밀도(오밀조밀·시원시원), 얼굴 대비 눈·코·입 크기 비율, 목선 길이(보일 때만)
+2. 아래 후보 중 측정값과 맞는 특징이 많은 순으로 상위 3개를 채점합니다. 얼굴형·하관 같은 구조 특징에 가장 큰 가중치를, 눈매·입술에 중간, 분위기·표정에 0 가중치를 둡니다.
+3. 상위 후보가 비슷하면 아래 경계 규칙으로 가릅니다.
+   - 낙타 vs 알파카 vs 말 vs 기린: 긴 얼굴+도톰한 입술+순한 처진 눈매=낙타, 긴 얼굴+멍하고 순한 눈+도톰한 입술이나 얼굴이 덜 길면=알파카, 긴 얼굴+또렷한 콧날+얇지 않은 입매의 시원함=말, 긴 목선+큰 눈망울=기린
+   - 수달 vs 쿼카 vs 햄스터 vs 다람쥐 vs 시바견: 동그란 눈+말랑한 볼살+느긋함=수달, 무표정에서도 올라간 입꼬리+동그란 얼굴=쿼카, 볼이 가장 통통하고 이목구비가 작고 오밀조밀=햄스터, 동그란 눈에 총기+볼록한 볼=다람쥐, 동그란 얼굴+통통한 볼+눈이 가로로 길면=시바견
+   - 부엉이 vs 올빼미: 깊고 차분한 눈+지적임=부엉이, 크고 둥근 눈+또렷한 이마=올빼미
+   - 여우 vs 사막여우 vs 고양이 vs 표범·치타: 길고 또렷한 눈매+뾰족한 턱=여우, 크고 동그란 눈+작고 갸름한 얼굴=사막여우, 올라간 눈꼬리+도도함=고양이, 날카로운 눈매+매끈한 턱선=표범, 길고 날렵한 눈매+갸름함=치타
+   - 곰 vs 코끼리 vs 고릴라 vs 사자: 넓은 이마+둥글고 듬직한 하관=곰, 넓은 이마+중후한 하관+온화한 눈=코끼리, 짙은 눈썹+묵직한 하관=고릴라, 넓은 이마+당당한 풍성함=사자
+   - 강아지 vs 토끼 vs 사슴: 둥근 눈+다정한 처진 눈매=강아지, 맑고 큰 눈+오밀조밀함=토끼, 촉촉한 눈망울+갸름한 얼굴=사슴
+   - 호랑이 vs 늑대 vs 독수리: 짙은 눈썹+강렬한 눈빛+각진 턱=호랑이, 날렵한 턱선+서늘한 눈매=늑대, 매서운 눈빛+높은 콧대=독수리
+4. 표정·웃음·조명·화장·헤어스타일·안경·촬영 각도·배경은 동물 선택 근거에서 제외합니다. 같은 사람이 다른 표정으로 찍어도 같은 동물이 나와야 합니다.
+
+[후보 — 이 목록에서만 고름]
+${ANIMAL_CATALOG.map((a) => `${a.base}상(${a.traits})`).join(", ")}
+
+반드시 JSON 하나만: {"animal": "기본 동물상 이름 (예: 수달상)", "features": "측정한 구조 특징 요약 한 문장", "runnerUp": "2위 동물상 이름"}`;
+
+interface AnimalVerdict { name: string; emoji: string }
+const animalCache = new Map<string, { expires: number; verdict: AnimalVerdict }>();
+
+async function classifyAnimalWithVision(args: {
+  image: string; apiKey: string; model: string; baseUrl: string;
+}): Promise<AnimalVerdict | null> {
+  const hash = createHash("sha256").update(args.image).digest("hex");
+  const cached = animalCache.get(hash);
+  if (cached && cached.expires > Date.now()) return cached.verdict;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const response = await fetch(`${args.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${args.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: args.model,
+        temperature: 0,
+        seed: parseInt(hash.slice(0, 8), 16) % 2147483647,
+        max_tokens: 300,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: ANIMAL_CLASSIFIER_PROMPT },
+          { role: "user", content: [
+            { type: "image_url", image_url: { url: args.image, detail: "high" } },
+            { type: "text", text: "얼굴 구조 이목구비를 자세히 측정해 동물상을 판정하세요. 표정은 무시하세요." },
+          ] },
+        ],
+      }),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const data = (await response.json().catch(() => ({}))) as OpenAiChatResponse;
+    const content = data.choices?.[0]?.message?.content?.trim();
+    if (!content) return null;
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    const info = findAnimal(typeof parsed.animal === "string" ? parsed.animal : undefined);
+    if (!info) return null;
+    const verdict = { name: `${info.base}상`, emoji: info.emoji };
+    if (animalCache.size > 500) animalCache.clear();
+    animalCache.set(hash, { expires: Date.now() + 24 * 60 * 60 * 1000, verdict });
+    return verdict;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function analyzeWithOpenAi(
   input: OpenAiAnalyzeInput,
 ): Promise<AnalysisResult> {
@@ -328,17 +415,15 @@ export async function analyzeWithOpenAi(
   const timeoutMs = Number(process.env.OPENAI_TIMEOUT_MS) || 55_000;
 
   // 2차 A: 사람 얼굴 전용 판별 — 사람 얼굴이 아니면 관상 결과를 만들지 않고 즉시 반려
-  const gate = await detectHumanFaceWithVision({
-    image: input.request.image,
-    apiKey,
-    model,
-    baseUrl,
-  });
+  const [gate, animalVerdict] = await Promise.all([
+    detectHumanFaceWithVision({ image: input.request.image, apiKey, model, baseUrl }),
+    classifyAnimalWithVision({ image: input.request.image, apiKey, model, baseUrl }),
+  ]);
   if (!gate.isHumanFace) {
     throw new FaceRejectedError(gate.reason);
   }
 
-  const userText = buildUserPromptText(input.request, input.saju, { preGatePassed: true });
+  const userText = buildUserPromptText(input.request, input.saju, { preGatePassed: true, fixedAnimal: animalVerdict?.name });
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -419,6 +504,16 @@ export async function analyzeWithOpenAi(
         birthTimeKnown: Boolean(input.request.birthTime),
       },
     });
+
+    // 동물상은 구조 전용 판정으로 고정 (수식어·표정 문구는 리포트 것 유지)
+    if (animalVerdict) {
+      result.animal.name = animalVerdict.name;
+      result.animal.emoji = animalVerdict.emoji;
+      result.animal.displayName = animalDisplayName({
+        name: animalVerdict.name,
+        modifier: result.animal.modifier,
+      });
+    }
 
     // 전용 판별 호출의 성별 판정을 우선합니다 (긴 스키마 분석보다 정확함).
     if (gate.detectedGender !== "unspecified" && result.profile) {
