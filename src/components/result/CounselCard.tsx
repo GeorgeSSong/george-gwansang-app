@@ -46,6 +46,24 @@ interface SpeechRecognitionLike {
 }
 
 
+/** TTS를 문장 단위로 쪼갠다 — 첫 조각이 짧아야 누르자마자 소리가 난다. */
+function splitTtsChunks(text: string): string[] {
+  const sentences = text.split(/(?<=[.!?…。！？])\s+/).map((s) => s.trim()).filter(Boolean);
+  const chunks: string[] = [];
+  for (const sentence of sentences.length ? sentences : [text]) {
+    // 첫 조각은 첫 문장만(길면 90자까지) — 생성 지연을 최소화한다.
+    const cap = chunks.length === 0 ? 90 : 180;
+    if (sentence.length <= cap) {
+      if (chunks.length > 0 && chunks[chunks.length - 1].length + sentence.length + 1 <= cap) {
+        chunks[chunks.length - 1] += ` ${sentence}`;
+      } else chunks.push(sentence);
+    } else {
+      for (let i = 0; i < sentence.length; i += cap) chunks.push(sentence.slice(i, i + cap));
+    }
+  }
+  return chunks.filter(Boolean);
+}
+
 function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as Record<string, unknown>;
@@ -138,6 +156,8 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const pendingSubmitRef = useRef(false);
   const [restored, setRestored] = useState(false);
   const speakSessionRef = useRef(0);
+  /** 답변 도착 시 미리 생성해 둔 TTS 조각 캐시 (조각 텍스트 → mp3 blob) */
+  const ttsCacheRef = useRef(new Map<string, Promise<Blob>>());
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
   const ttsSupported = true; // 서버 TTS 우선, 실패 시 speechSynthesis 폴백
 
@@ -191,6 +211,42 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   }, [worry, reply, messages, turns, restored]);
 
   useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen]);
+
+  function fetchTtsChunk(chunk: string): Promise<Blob> {
+    const cached = ttsCacheRef.current.get(chunk);
+    if (cached) return cached;
+    const promise = (async () => {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: chunk }),
+      });
+      if (!res.ok) throw new Error(`tts ${res.status}`);
+      const blob = await res.blob();
+      if (blob.size === 0) throw new Error("tts empty");
+      return blob;
+    })();
+    ttsCacheRef.current.set(chunk, promise);
+    promise.catch(() => ttsCacheRef.current.delete(chunk));
+    return promise;
+  }
+
+  // 답변이 도착하면 음성듣기를 누르기 전에 TTS를 미리 생성해 캐시한다.
+  // 첫 조각을 먼저, 나머지는 순서대로 — 누르는 순간 첫 소리가 바로 나게.
+  useEffect(() => {
+    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!last) return;
+    const chunks = splitTtsChunks(last.text.replace(/\s+/g, " ").trim().slice(0, 1500));
+    let cancelled = false;
+    void (async () => {
+      for (const chunk of chunks) {
+        if (cancelled) return;
+        try { await fetchTtsChunk(chunk); } catch { return; }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages]);
   // 결제 후 복귀: 상담받기를 눌러둔 고민이 있고 상담권이 생겼으면 자동으로 제출한다.
   useEffect(() => {
     if (!restored || busy) return;
@@ -237,6 +293,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       setError(t("voiceUnsupported"));
       return;
     }
+    // 말하기를 누르면 음성듣기 재생을 즉시 멈춘다 — 말 자르고 말할 수 있게.
+    stopSpeaking();
+    setSpeakingId(null);
     const session = ++voiceSessionRef.current;
     const isCurrent = () => voiceSessionRef.current === session && voiceWantRef.current;
     voiceWantRef.current = true;
@@ -390,26 +449,26 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
     void audio.play().catch(() => { /* 잠금 해제 실패해도 본 재생을 시도한다 */ });
     void (async () => {
+      // 문장 단위 분할 재생: 첫 조각(미리 캐시됨)부터 바로 틀고,
+      // 재생 중에 다음 조각을 미리 받아 끊김 없이 이어간다.
+      const chunks = splitTtsChunks(text);
       try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-        });
-        if (!res.ok) throw new Error(`tts ${res.status}`);
-        const blob = await res.blob();
-        if (blob.size === 0) throw new Error("tts empty");
-        if (speakSessionRef.current !== session) return;
-        const url = URL.createObjectURL(blob);
-        audioUrlRef.current = url;
-        audio.onended = () => {
-          if (speakSessionRef.current === session) stopSpeaking();
-        };
-        audio.onerror = () => {
-          if (speakSessionRef.current === session) speakWithSynth(text, lang, session);
-        };
-        audio.src = url;
-        await audio.play();
+        for (let i = 0; i < chunks.length; i += 1) {
+          if (speakSessionRef.current !== session) return;
+          const blob = await fetchTtsChunk(chunks[i]);
+          if (speakSessionRef.current !== session) return;
+          if (i + 1 < chunks.length) void fetchTtsChunk(chunks[i + 1]).catch(() => {});
+          const url = URL.createObjectURL(blob);
+          if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+          audioUrlRef.current = url;
+          await new Promise<void>((resolve, reject) => {
+            audio.onended = () => resolve();
+            audio.onerror = () => reject(new Error("audio error"));
+            audio.src = url;
+            audio.play().catch(reject);
+          });
+        }
+        if (speakSessionRef.current === session) { stopSpeaking(); setSpeakingId(null); }
       } catch {
         if (speakSessionRef.current !== session) return;
         speakWithSynth(text, lang, session);

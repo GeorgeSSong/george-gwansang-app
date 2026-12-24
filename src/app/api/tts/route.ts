@@ -30,7 +30,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "text required" }, { status: 400 });
   }
 
-  const rate = checkRateLimit(`tts:${clientIp(request)}`, 20);
+  // 문장 단위 분할 + 답변 도착 시 미리 생성이라 호출 수가 늘어난다.
+  const rate = checkRateLimit(`tts:${clientIp(request)}`, 60);
   if (!rate.ok) {
     return NextResponse.json(
       { error: "too many requests" },
@@ -70,13 +71,11 @@ export async function POST(request: Request) {
         console.error("[api/tts] upstream", model, response.status);
         continue;
       }
-      const audio = await response.arrayBuffer();
-      if (audio.byteLength === 0) continue;
-      return new NextResponse(audio, {
+      // 다 만들 때까지 기다리지 않고 생성되는 대로 흘려보낸다.
+      return new NextResponse(response.body, {
         headers: {
           "Content-Type": "audio/mpeg",
           "Cache-Control": "no-store",
-          "Content-Length": String(audio.byteLength),
         },
       });
     } catch (error) {
