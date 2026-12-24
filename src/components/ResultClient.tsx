@@ -231,12 +231,24 @@ function SharedView({ payload }: { payload: SharePayload }) {
 /* 결과 화면 사진 스트립 썸네일 (선택한 프리셋으로 작게 보정)            */
 /* ------------------------------------------------------------------ */
 
-function BeautyThumb({ photo, mode }: { photo: string; mode: BeautyMode }) {
+function BeautyThumb({
+  photo,
+  mode,
+  onSrc,
+}: {
+  photo: string;
+  mode: BeautyMode;
+  onSrc?: (src: string) => void;
+}) {
   const [src, setSrc] = useState(photo);
   const cacheRef = useRef<{ photo: string; outputs: Partial<Record<BeautyMode, string>> }>({
     photo: "",
     outputs: {},
   });
+
+  useEffect(() => {
+    onSrc?.(src);
+  }, [src, onSrc]);
 
   useEffect(() => {
     if (cacheRef.current.photo !== photo) cacheRef.current = { photo, outputs: {} };
@@ -291,6 +303,16 @@ function ReportView({
   const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
   const [selfieSaveBusy, setSelfieSaveBusy] = useState(false);
   const [zoomSrc, setZoomSrc] = useState<string | null>(null);
+  // 확대용 고해상도 필터본 캐시 — 결과창이 뜨면 미리 만들어 두고, 누르면 바로 연다
+  const zoomCacheRef = useRef<{ photo: string; outputs: Partial<Record<BeautyMode, string>> }>({
+    photo: "",
+    outputs: {},
+  });
+  // 썸네일에 이미 적용된 필터본 (고해상도가 아직 없을 때 첫 화면용)
+  const thumbSrcRef = useRef<string | null>(null);
+  const handleThumbSrc = useCallback((src: string) => {
+    thumbSrcRef.current = src;
+  }, []);
   const [sajuOpen, setSajuOpen] = useState(false);
 
   useEffect(() => {
@@ -302,6 +324,28 @@ function ReportView({
     const saved = loadLastBeautyMode();
     setBeautyMode(saved ?? defaultBeautyModeForGender(result.profile.gender));
   }, [result.profile.gender]);
+
+  // 확대용 필터본을 백그라운드에서 미리 생성·디코드해 캐시 (클릭 시 원본이 먼저 뜨지 않게)
+  useEffect(() => {
+    if (!photo || beautyMode === "original") return;
+    if (zoomCacheRef.current.photo !== photo) zoomCacheRef.current = { photo, outputs: {} };
+    if (zoomCacheRef.current.outputs[beautyMode]) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 })
+        .then((out) => {
+          if (cancelled || zoomCacheRef.current.photo !== photo) return;
+          zoomCacheRef.current.outputs[beautyMode] = out;
+          const img = new Image();
+          img.src = out; // 디코드까지 미리 해 둬 클릭 즉시 표시
+        })
+        .catch(() => {});
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [photo, beautyMode]);
 
   function handleBeautyModeChange(mode: BeautyMode) {
     setBeautyMode(mode);
@@ -526,7 +570,29 @@ function ReportView({
                 <button
                   type="button"
                   aria-label="사진 크게 보기"
-                  onClick={() => { if (!photo) return; setZoomSrc(photo); if (beautyMode !== "original") void renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 }).then(setZoomSrc).catch(() => {}); }}
+                  onClick={() => {
+                    if (!photo) return;
+                    if (beautyMode === "original") {
+                      setZoomSrc(photo);
+                      return;
+                    }
+                    const cached =
+                      zoomCacheRef.current.photo === photo
+                        ? zoomCacheRef.current.outputs[beautyMode]
+                        : undefined;
+                    // 캐시된 고해상도 필터본이 있으면 바로, 없으면 썸네일 필터본으로 먼저 열고 고해상도로 교체
+                    setZoomSrc(cached ?? thumbSrcRef.current ?? photo);
+                    if (!cached) {
+                      void renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 })
+                        .then((out) => {
+                          if (zoomCacheRef.current.photo !== photo)
+                            zoomCacheRef.current = { photo, outputs: {} };
+                          zoomCacheRef.current.outputs[beautyMode] = out;
+                          setZoomSrc((cur) => (cur ? out : cur));
+                        })
+                        .catch(() => {});
+                    }
+                  }}
                   className={`relative h-14 w-14 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl border border-gold/45 ${
                     beautyMode === "original"
                       ? ""
@@ -535,7 +601,7 @@ function ReportView({
                         }`
                   }`}
                 >
-                  <BeautyThumb photo={photo} mode={beautyMode} />
+                  <BeautyThumb photo={photo} mode={beautyMode} onSrc={handleThumbSrc} />
                 </button>
                 {zoomSrc ? <Lightbox src={zoomSrc} alt="selfie" onClose={() => setZoomSrc(null)} /> : null}
                 <div className="min-w-0">
