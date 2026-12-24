@@ -76,7 +76,7 @@ function ensureBeautified(cache: BeautyCache, mode: ProcessedBeautyMode): Promis
 
 const LOADING_KEYS = ["load1","load2","load3","load4","load5"] as const;
 
-export function ReadingForm({ demoMode }: { demoMode: boolean }) {
+export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolean; autoRetake?: boolean }) {
   const { t, locale } = useLocale();
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -108,7 +108,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [beautyBusy, setBeautyBusy] = useState(false);
   const beautyCacheRef = useRef<BeautyCache | null>(null);
 
-  const [consent, setConsent] = useState(false);
+  const [consent, setConsent] = useState(autoRetake);
 
   const [submitting, setSubmitting] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
@@ -240,6 +240,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     }
     setCameraOpen(true);
   }
+
+  const autoOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!autoRetake || autoOpenedRef.current) return;
+    autoOpenedRef.current = true;
+    openCamera();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRetake]);
 
   useEffect(() => {
     if (!cameraOpen) return;
@@ -385,6 +393,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       }
     })();
     prepJobRef.current = job;
+    if (autoRetake) {
+      void job.then((outcome) => {
+        if (outcome.photo && gen === prepGenRef.current) {
+          void submitAnalysis(outcome.photo);
+        }
+      });
+    }
   }
 
   /** 사진 삭제/초기화 — 진행 중인 백그라운드 작업 결과도 함께 버립니다. */
@@ -434,9 +449,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       setSubmitError(problem);
       return;
     }
+    await submitAnalysis(null);
+  }
 
+  async function submitAnalysis(presetPhoto: PreparedImage | null) {
     // 사진이 아직 백그라운드 준비 중이면 끝날 때까지 기다린 뒤 제출합니다.
-    let currentPhoto = photo;
+    let currentPhoto = presetPhoto ?? photo;
     if (!currentPhoto && prepJobRef.current) {
       const outcome = await prepJobRef.current;
       currentPhoto = outcome.photo;

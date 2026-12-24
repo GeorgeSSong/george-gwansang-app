@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 export default async function ReadingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ demo?: string }>;
+  searchParams: Promise<{ demo?: string; retake?: string }>;
 }) {
   const params = await searchParams;
   const demoMode = params.demo === "1" || params.demo === "true";
-  return <ReadingForm demoMode={demoMode} />;
+  return <ReadingForm demoMode={demoMode} autoRetake={params.retake === "1"} />;
 }
