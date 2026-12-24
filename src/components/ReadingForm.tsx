@@ -31,6 +31,7 @@ import {
   type FaceRejection,
 } from "@/lib/face-rejection";
 import { gaEvent } from "@/lib/ga";
+import { saveImageToPhone } from "@/lib/save-image";
 import {
   clearLastPhoto,
   loadLastBeautyMode,
@@ -763,6 +764,17 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   {t("rawNote")}
                 </p>
               )}
+              {photo ? (
+                <button
+                  type="button"
+                  className="btn-ghost mt-2.5 w-full text-[12.5px]"
+                  onClick={() =>
+                    void saveImageToPhone(overlaySrc ?? beautyPreview ?? photo.dataUrl, "gwansanglab-selfie")
+                  }
+                >
+                  {t("savePhoto")}
+                </button>
+              ) : null}
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 <button
                   type="button"

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
+import { saveImageToPhone } from "@/lib/save-image";
 
 /**
  * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
@@ -411,12 +412,21 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       )}
 
       {state === "done" && image && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={image}
-          alt="virtual soulmate face"
-          className="mt-3 aspect-square w-full rounded-xl object-cover"
-        />
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={image}
+            alt="virtual soulmate face"
+            className="mt-3 aspect-square w-full rounded-xl object-cover"
+          />
+          <button
+            type="button"
+            onClick={() => void saveImageToPhone(image, "gwansanglab-soulmate")}
+            className="mt-2.5 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50"
+          >
+            {t("saveSoulmate")}
+          </button>
+        </>
       )}
 
       {state === "fallback" && (
