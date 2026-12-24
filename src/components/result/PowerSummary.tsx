@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale } from "@/lib/i18n";
 import { findAnimal } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
@@ -167,6 +168,7 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
 
 /** 나와 어울리는 인연의 얼굴 — 성별 자동 구분 후 결과 화면에서 바로 생성 */
 function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
+  const { t } = useLocale();
   const myGender: Gender =
     result.profile?.gender && result.profile.gender !== "unspecified"
       ? result.profile.gender
@@ -258,28 +260,28 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   return (
     <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-extrabold text-white">💘 나와 어울리는 인연의 얼굴</p>
+        <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
         <button
           type="button"
           onClick={togglePartner}
           disabled={state === "loading"}
           className="shrink-0 rounded-full border border-pink-300/40 bg-black/25 px-3 py-1.5 text-[11.5px] font-extrabold text-pink-100 disabled:opacity-50"
         >
-          ⇄ {partner === "female" ? "남자 얼굴로 전환" : "여자 얼굴로 전환"}
+          {partner === "female" ? t("toMale") : t("toFemale")}
         </button>
       </div>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
         내 얼굴 분위기와 잘 맞는 {partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.
       </p>
       <p className="mt-2 rounded-xl border border-pink-300/25 bg-black/20 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-pink-100/90">
-        궁합 상대는 {profile.animal} · {profile.traitsKo}
+        {t("partnerIs")} {profile.animal} · {profile.traitsKo}
         <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span>
       </p>
 
       {state === "loading" && (
         <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-xl bg-black/25">
           <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-pink-300/30 border-t-pink-200" />
-          <p className="text-[12px] font-bold text-white/70">어울리는 얼굴을 그리고 있어요…</p>
+          <p className="text-[12px] font-bold text-white/70">{t("drawing")}</p>
         </div>
       )}
 
@@ -296,26 +298,27 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl bg-black/25 px-6 text-center">
           <span className="text-4xl" aria-hidden="true">🫥</span>
           <p className="text-[12px] leading-relaxed text-white/65">
-            지금은 얼굴을 그릴 수 없어요. 잠시 뒤 다시 눌러보세요.
+            {t("drawFail")}
           </p>
           <button
             type="button"
             onClick={() => void generate(partner)}
             className="mt-1 rounded-lg border border-white/20 px-3 py-1.5 text-[12px] font-bold text-white/85"
           >
-            다시 그려보기
+            {t("redraw")}
           </button>
         </div>
       )}
 
       <p className="mt-2 text-center text-[10px] text-white/35">
-        실제 사람이 아닌, 가상의 인연 이미지예요.
+        {t("virtualFace")}
       </p>
     </div>
   );
 }
 
 export function PowerSummary({ result }: { result: AnalysisResult }) {
+  const { t } = useLocale();
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
   const loveScore = clampScore(result.fortunes?.love?.score, result.score ?? 70);
 
@@ -323,7 +326,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
     {
       key: "money" as const,
       emoji: "💰",
-      label: "금전운",
+      label: t("money"),
       score: wealthScore,
       copy: moneyCopy(wealthScore),
       timing: timingHint(result.timeline, "money"),
@@ -333,7 +336,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
     {
       key: "love" as const,
       emoji: "💘",
-      label: "이성·인연운",
+      label: t("love"),
       score: loveScore,
       copy: loveCopy(loveScore, result.animal?.displayName ?? result.animal?.name),
       timing: timingHint(result.timeline, "love"),
@@ -356,24 +359,24 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
                 {card.label}
               </p>
               <p className="shrink-0 text-right leading-none">
-                <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}점</span>
+                <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}{t("points")}</span>
                 <span className="block mt-1 text-[9.5px] font-extrabold text-white/55">
                   {grade(card.score)}
                 </span>
               </p>
             </div>
             <p className="mt-2 rounded-xl bg-white/12 px-2.5 py-2 text-[12.5px] font-extrabold leading-snug text-white">
-              결론: {card.copy.conclusion}
+              {t("conclusion")}: {card.copy.conclusion}
             </p>
             <h2 className="mt-2 text-[14px] font-extrabold leading-snug text-white/90">
               {card.copy.headline}
             </h2>
             <p className="mt-2 text-[11.5px] leading-relaxed text-white/72">
-              <span className="font-extrabold text-white/90">좋은 점 </span>
+              <span className="font-extrabold text-white/90">{t("good")} </span>
               {card.copy.good}
             </p>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/72">
-              <span className="font-extrabold text-white/90">조심할 점 </span>
+              <span className="font-extrabold text-white/90">{t("caution")} </span>
               {card.copy.caution}
             </p>
             <p className="mt-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-2 text-[11px] font-bold leading-relaxed text-white/82">
@@ -384,7 +387,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       </div>
       <SoulmateFace result={result} loveScore={loveScore} />
       <p className="mt-2 text-center text-[10px] text-white/35">
-        재미로 가볍게 봐주세요. 결정은 언제나 본인 몫이에요.
+        {t("funNote")}
       </p>
     </section>
   );

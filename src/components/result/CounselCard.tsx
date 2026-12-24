@@ -23,6 +23,7 @@ import {
   requestGenericPayment,
   type PaymentMethodId,
 } from "@/lib/payment";
+import { storedLocale } from "@/lib/i18n";
 import type { AnalysisResult } from "@/lib/types";
 
 interface SpeechRecognitionLike {
@@ -149,6 +150,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           worry: text,
+          locale: storedLocale(),
           context: {
             name: result.profile.name,
             animal: result.animal.displayName ?? result.animal.name,

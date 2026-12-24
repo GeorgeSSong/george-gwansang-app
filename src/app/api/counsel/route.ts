@@ -112,6 +112,8 @@ export async function POST(request: Request) {
     if (worry.length < 2) return errorResponse(400, "고민을 한 줄만 적어 주세요.");
     if (worry.length > 500) return errorResponse(400, "고민은 500자 이내로 적어 주세요.");
     const ctx = (record.context ?? {}) as CounselContext;
+    const locale = ["ko","en","ja","zh"].includes(String(record.locale)) ? String(record.locale) : "ko";
+    const langName = ({ko:"한국어",en:"English",ja:"日本語",zh:"简体中文"} as Record<string,string>)[locale];
 
     const rate = checkRateLimit(`counsel:${clientIp(request)}`, 10);
     if (!rate.ok) {
@@ -161,7 +163,7 @@ ${worry}
 - 사주: ${sajuText}
 - 인사이트: ${ctx.sajuInsight ?? "-"}
 
-아래 JSON 하나로만 답하세요.
+모든 답변은 ${langName}로 작성하세요. 아래 JSON 하나로만 답하세요.
 { "empathy": "공감 한 줄", "basis": "사주/관상 흐름 근거 2~3줄 (금전 고민이면 금전운·직장/사업운·행운 흐름 참고)", "caution": "조심할 점 한 줄", "hope": "희망 메시지 한 줄" }`,
             },
           ],

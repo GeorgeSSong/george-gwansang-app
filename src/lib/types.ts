@@ -18,6 +18,7 @@ export interface AnalyzeRequest {
   birthTime: string | null; // "HH:MM" | null (모름)
   focus: FocusId;
   demo?: boolean;
+  locale?: "ko" | "en" | "ja" | "zh";
 }
 
 export type ElementKey = "wood" | "fire" | "earth" | "metal" | "water";

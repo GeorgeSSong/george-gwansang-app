@@ -1,30 +1,34 @@
+"use client";
+
 import Link from "next/link";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { useLocale } from "@/lib/i18n";
 import { SITE_CONFIG } from "@/config/site";
 
 /**
  * 홈 — 1화면 · 버튼 1개.
- * 가격표·긴 설명 없이, 셀카 한 장으로 무엇을 받는지만 한눈에 보여줍니다.
+ * 가격표·긴 설명 없이, {t("homeTitle1")} 무엇을 받는지만 한눈에 보여줍니다.
  * (2026-12-21 벤치마킹 기반 UI 개편안 ①)
  */
 export default function HomePage() {
+  const { t } = useLocale();
   return (
     <div className="app-shell">
       <SiteHeader />
 
       <section className="relative mt-10 text-center">
-        <span className="label-eyebrow">AI 관상 × 사주</span>
+        <span className="label-eyebrow">{t("homeEyebrow")}</span>
         <h1 className="section-title mt-3 text-[32px] leading-[1.3] text-shadow-glow">
-          셀카 한 장으로
+          {t("homeTitle1")}
           <br />
-          내 얼굴 운세 보기
+          {t("homeTitle2")}
         </h1>
 
         <div className="mx-auto mt-6 flex max-w-[320px] items-center justify-center gap-2">
-          <span className="chip">🐾 동물상</span>
-          <span className="chip">✦ 한 줄 관상</span>
-          <span className="chip">🧭 3개월 운세</span>
+          <span className="chip">{t("chipAnimal")}</span>
+          <span className="chip">{t("chipTitle")}</span>
+          <span className="chip">{t("chipFortune")}</span>
         </div>
 
         <div className="mx-auto mt-8 flex h-[150px] w-[150px] items-center justify-center">
@@ -52,18 +56,18 @@ export default function HomePage() {
 
         <div className="mt-8">
           <Link href="/reading" className="btn-primary">
-            ✦ 셀카 찍고 무료로 보기
+            {t("homeCta")}
           </Link>
           <p className="mt-3 text-[11.5px] font-semibold text-white/55">
             {SITE_CONFIG.preopen.free3m
-              ? "🌟 프리오픈 · 3개월 운세 전원 무료 · 가입 없음"
-              : "가입 없음 · 사진은 분석 직후 즉시 폐기"}
+              ? t("homeFree")
+              : t("homeNoSignup")}
           </p>
           <Link
             href="/reading?demo=1"
             className="mt-3 inline-block text-[12px] font-semibold text-white/45 underline decoration-white/25 underline-offset-4"
           >
-            사진 없이 데모로 먼저 보기
+            {t("homeDemo")}
           </Link>
         </div>
       </section>

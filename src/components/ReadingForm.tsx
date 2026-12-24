@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
+import { storedLocale } from "@/lib/i18n";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
 import {
@@ -380,6 +381,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           birthTime: null,
           focus: "overall",
           demo: demoMode,
+          locale: storedLocale(),
         }),
         signal: controller.signal,
         cache: "no-store",

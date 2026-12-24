@@ -9,6 +9,7 @@ import { PremiumLockCard } from "@/components/result/PremiumLockCard";
 import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
+import { useLocale } from "@/lib/i18n";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel, honorificName } from "@/config/site";
 import {
@@ -55,6 +56,7 @@ const FORTUNE_META: Record<FortuneKey, { label: string; emoji: string }> = {
 const FORTUNE_ORDER: FortuneKey[] = ["wealth", "love", "career", "yearly", "overall"];
 
 export function ResultClient({ shareParam }: { shareParam: string | null }) {
+  const { t } = useLocale();
   const [state, setState] = useState<ViewState>({ kind: "loading" });
 
   const handleResultUpdate = useCallback((result: AnalysisResult) => {
@@ -143,6 +145,7 @@ function EmptyView() {
 /* ------------------------------------------------------------------ */
 
 function SharedView({ payload }: { payload: SharePayload }) {
+  const { t } = useLocale();
   const callName = honorificName(payload.n);
   return (
     <div className="app-shell">
@@ -189,7 +192,7 @@ function SharedView({ payload }: { payload: SharePayload }) {
       <section className="glass mt-4 p-5 text-center">
         <h2 className="section-title text-[18px]">나도 궁금하지 않으세요?</h2>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/65">
-          얼굴 사진 한 장만으로 이목구비 3대 포인트와 관상 운세를, 생년월일을 넣으면 사주
+          얼굴 사진 한 장만으로 {t("facePoints")}와 관상 운세를, 생년월일을 넣으면 사주
           결합 풀이까지 무료로 확인해 보세요.
           {SITE_CONFIG.preopen.free3m
             ? " 지금은 프리오픈 감사 이벤트로 3개월(1,900원) 집중 운세까지 전원 무료!"
@@ -261,6 +264,7 @@ function ReportView({
   result: AnalysisResult;
   onResultUpdate: (result: AnalysisResult) => void;
 }) {
+  const { t } = useLocale();
   const [toast, setToast] = useState<string | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [siteShareBusy, setSiteShareBusy] = useState(false);
@@ -545,10 +549,10 @@ function ReportView({
           </p>
 
           <div className="mt-5 flex items-center gap-4">
-            <ScoreRing score={result.score} size={112} label="관상 조화 지수" />
+            <ScoreRing score={result.score} size={112} label={t("scoreLabel")} />
             <div className="min-w-0 flex-1 space-y-2">
               <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
-                <p className="text-[10px] font-bold tracking-wide text-white/45">동물상</p>
+                <p className="text-[10px] font-bold tracking-wide text-white/45">{t("animal")}</p>
                 <p className="mt-0.5 text-[17px] font-black leading-snug text-white">
                   <span aria-hidden="true">{result.animal.emoji} </span>
                   {result.animal.displayName ?? result.animal.name}
@@ -558,12 +562,12 @@ function ReportView({
                 </p>
                 {result.animal.expression ? (
                   <p className="mt-1 text-[11px] leading-relaxed text-white/55">
-                    표정: {result.animal.expression}
+                    {t("expression")}: {result.animal.expression}
                   </p>
                 ) : null}
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
-                <p className="text-[10px] font-bold tracking-wide text-white/45">타고난 기운</p>
+                <p className="text-[10px] font-bold tracking-wide text-white/45">{t("energy")}</p>
                 <p className="mt-0.5 text-[14px] font-extrabold text-lilac">{result.energy}</p>
               </div>
             </div>
