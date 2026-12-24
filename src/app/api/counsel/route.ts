@@ -112,10 +112,14 @@ export async function POST(request: Request) {
     if (worry.length < 2) return errorResponse(400, "고민을 한 줄만 적어 주세요.");
     if (worry.length > 500) return errorResponse(400, "고민은 500자 이내로 적어 주세요.");
     const ctx = (record.context ?? {}) as CounselContext;
+    const history = (Array.isArray(record.history) ? record.history : [])
+      .filter((m:any)=>m&&(m.role==="user"||m.role==="assistant")&&typeof m.content==="string")
+      .slice(-20).map((m:any)=>({role:m.role as string, content:String(m.content).slice(0,800)}));
+    const isFollowUp = history.filter((m:any)=>m.role==="assistant").length > 0;
     const locale = ["ko","en","ja","zh"].includes(String(record.locale)) ? String(record.locale) : "ko";
     const langName = ({ko:"한국어",en:"English",ja:"日本語",zh:"简体中文"} as Record<string,string>)[locale];
 
-    const rate = checkRateLimit(`counsel:${clientIp(request)}`, 10);
+    const rate = checkRateLimit(`counsel:${clientIp(request)}`, 30);
     if (!rate.ok) {
       return errorResponse(429, "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", {
         "Retry-After": String(rate.retryAfterSec),
@@ -151,6 +155,7 @@ export async function POST(request: Request) {
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
+            ...history.slice(0,-1).map((m:any)=>({role:m.role, content:m.content})),
             {
               role: "user",
               content: `[고민]
@@ -163,6 +168,7 @@ ${worry}
 - 사주: ${sajuText}
 - 인사이트: ${ctx.sajuInsight ?? "-"}
 
+${isFollowUp ? "이것은 같은 주제의 후속 대화입니다. 앞 대화를 이어받아, 이미 한 공감·근거를 반복하지 말고 질문에 직접 답하세요." : ""}
 모든 답변은 ${langName}로 작성하세요. 아래 JSON 하나로만 답하세요.
 { "empathy": "공감 한 줄", "basis": "사주/관상 흐름 근거 2~3줄 (금전 고민이면 금전운·직장/사업운·행운 흐름 참고)", "caution": "조심할 점 한 줄", "hope": "희망 메시지 한 줄" }`,
             },

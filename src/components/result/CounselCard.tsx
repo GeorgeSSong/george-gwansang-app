@@ -53,11 +53,15 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return typeof ctor === "function" ? (ctor as new () => SpeechRecognitionLike) : null;
 }
 
-const COUNSEL_DRAFT_KEY = "gwansang:counsel-draft:v1";
+const COUNSEL_DRAFT_KEY = "gwansang:counsel-draft:v2";
+export const COUNSEL_MAX_TURNS = 10;
+interface ChatMsg { id: string; role: "user"|"assistant"; text: string; reply?: CounselReply }
 
 interface CounselDraft {
   worry: string;
   reply: CounselReply | null;
+  messages: ChatMsg[];
+  turns: number;
   /** 상담받기를 눌렀는데 상담권이 없어 결제로 넘어간 상태 — 복귀 시 자동 제출 */
   pendingSubmit: boolean;
   savedAt: number;
@@ -92,6 +96,8 @@ function loadCounselDraft(): CounselDraft | null {
           ? parsed.reply
           : null,
       pendingSubmit: parsed.pendingSubmit === true,
+      messages: Array.isArray((parsed as any).messages) ? (parsed as any).messages.filter((m:any)=>m&&(m.role==="user"||m.role==="assistant")&&typeof m.text==="string").slice(-40) : [],
+      turns: Math.min(COUNSEL_MAX_TURNS, Math.max(0, Math.floor(Number((parsed as any).turns)||0))),
       savedAt: parsed.savedAt,
     };
   } catch {
@@ -110,6 +116,11 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const [worry, setWorry] = useState("");
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<CounselReply | null>(null);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [turns, setTurns] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string|null>(null);
+  const scrollRef = useRef<HTMLDivElement|null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -138,6 +149,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     if (draft) {
       if (draft.worry) setWorry(draft.worry);
       if (draft.reply) setReply(draft.reply);
+      if (draft.messages.length) { setMessages(draft.messages); setChatOpen(true); }
+      else if (draft.reply) { setMessages([{id:"legacy",role:"assistant",text:`${draft.reply.empathy} ${draft.reply.basis} ${draft.reply.caution} ${draft.reply.hope}`,reply:draft.reply}]); setChatOpen(true); }
+      setTurns(draft.turns || (draft.reply?1:0));
       pendingSubmitRef.current = draft.pendingSubmit;
     }
     setRestored(true);
@@ -173,15 +187,16 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   // 입력/결과가 바뀔 때마다 저장 — 결제창으로 넘어가도 그대로 돌아온다.
   useEffect(() => {
     if (!restored) return;
-    saveCounselDraft({ worry, reply, pendingSubmit: pendingSubmitRef.current });
-  }, [worry, reply, restored]);
+    saveCounselDraft({ worry, reply, messages, turns, pendingSubmit: pendingSubmitRef.current });
+  }, [worry, reply, messages, turns, restored]);
 
+  useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen]);
   // 결제 후 복귀: 상담받기를 눌러둔 고민이 있고 상담권이 생겼으면 자동으로 제출한다.
   useEffect(() => {
     if (!restored || busy) return;
-    if (pendingSubmitRef.current && credits > 0 && worry.trim().length >= 2) {
+    if (pendingSubmitRef.current && (credits > 0 || (turns>0&&turns<COUNSEL_MAX_TURNS)) && worry.trim().length >= 2) {
       pendingSubmitRef.current = false;
-      saveCounselDraft({ worry, reply, pendingSubmit: false });
+      saveCounselDraft({ worry, reply, messages, turns, pendingSubmit: false });
       void submit();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -351,12 +366,14 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     for (const utterance of utterances) synth.speak(utterance);
   }
 
-  function toggleSpeak() {
-    if (!reply) return;
-    if (speaking) { stopSpeaking(); return; }
+  function toggleSpeak(msg?: ChatMsg) {
+    const target = msg?.reply ?? reply;
+    if (!target && !msg) return;
+    if (speaking) { stopSpeaking(); setSpeakingId(null); return; }
+    setSpeakingId(msg?.id ?? "legacy");
     stopListening();
     const lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
-    const text = `${reply.empathy} ${reply.basis} ${reply.caution} ${reply.hope}`
+    const text = (msg?.text ?? `${target!.empathy} ${target!.basis} ${target!.caution} ${target!.hope}`)
       .replace(/\s+/g, " ").trim().slice(0, 1500);
     if (!text) return;
     const session = ++speakSessionRef.current;
@@ -407,21 +424,30 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       setError(t("errWorry"));
       return;
     }
-    if (credits <= 0) {
+    const sessionActive = turns > 0 && turns < COUNSEL_MAX_TURNS;
+    if (turns >= COUNSEL_MAX_TURNS) { setError(locale==="en"?"This session used all 10 turns. Start a new session.":locale==="ja"?"10ターンを使い切りました。新しい相談を始めてください。":locale==="zh"?"已用完10轮，请开始新的咨询。":"이번 상담 10턴을 다 썼어요. 새 상담을 시작해 주세요."); return; }
+    if (!sessionActive && credits <= 0) {
       pendingSubmitRef.current = true;
-      saveCounselDraft({ worry: text, reply, pendingSubmit: true });
+      saveCounselDraft({ worry: text, reply, messages, turns, pendingSubmit: true });
       setPayOpen(true);
       return;
     }
+    stopListening();
+    setChatOpen(true);
+    const userMsg: ChatMsg = { id: `u${Date.now()}`, role:"user", text };
+    const history = [...messages, userMsg].slice(-20).map(m=>({role:m.role, content:m.text.slice(0,800)}));
+    setMessages(prev=>[...prev,userMsg]);
+    setWorry("");
     setBusy(true);
     setError(null);
-    gaEvent("counsel_submit", {});
+    gaEvent("counsel_submit", { turn: turns+1 });
     try {
       const res = await fetch("/api/counsel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           worry: text,
+          history,
           locale: storedLocale(),
           context: {
             name: result.profile.name,
@@ -454,13 +480,19 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         error?: string;
       };
       if (!res.ok || !data.reply) {
+        setMessages(prev=>prev.filter(m=>m.id!==userMsg.id));
+        setWorry(text);
         setError(data.error ?? t("errCounsel"));
         return;
       }
       setReply(data.reply);
-      setCredits(consumeCounselCredit());
-      setWorry("");
+      const aText = `${data.reply.empathy} ${data.reply.basis} ${data.reply.caution} ${data.reply.hope}`;
+      setMessages(prev=>[...prev,{id:`a${Date.now()}`,role:"assistant",text:aText,reply:data.reply}]);
+      setTurns(prev=>Math.min(COUNSEL_MAX_TURNS, prev+1));
+      if (!sessionActive) setCredits(consumeCounselCredit());
     } catch {
+      setMessages(prev=>prev.filter(m=>m.id!==userMsg.id));
+      setWorry(text);
       setError(t("errCounsel"));
     } finally {
       setBusy(false);
@@ -484,72 +516,46 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         </span>
       </div>
 
-      {reply ? (
-        <div className="mt-4 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-          <p className="text-[13px] font-semibold leading-relaxed text-white/90">{reply.empathy}</p>
-          <p className="text-[12.5px] leading-relaxed text-white/75">{reply.basis}</p>
-          <p className="text-[12.5px] leading-relaxed text-gold-soft">⚠️ {reply.caution}</p>
-          <p className="text-[12.5px] font-semibold leading-relaxed text-mint">{reply.hope}</p>
-          {ttsSupported ? (
-            <button type="button" onClick={toggleSpeak} className="btn-ghost w-full text-[12.5px]">
-              {speaking ? t("stopVoice") : t("listenVoice")}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="mt-4">
-        <label htmlFor="counsel-worry" className="sr-only">고민 입력</label>
-        <textarea
-          id="counsel-worry"
-          value={worry}
-          onChange={(e) => setWorry(e.target.value.slice(0, 500))}
-          rows={2}
-          placeholder={t("worryPlaceholder")}
-          className="w-full resize-none rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[13px] leading-relaxed text-white placeholder:text-white/35 focus:border-gold/60 focus:outline-none"
-        />
-        <div className="mt-2 flex gap-2">
-          <button
-            type="button"
-            onClick={toggleListening}
-            aria-pressed={listening}
-            className={`flex-1 rounded-2xl border px-3 py-3 text-[12.5px] font-extrabold transition active:scale-[0.98] ${
-              listening
-                ? "border-rose-400/60 bg-rose-500/15 text-rose-100"
-                : "border-white/12 bg-white/5 text-white/75"
-            }`}
-          >
-            {listening ? t("listening") : t("speakVoice")}
-          </button>
-          {credits > 0 ? (
-            <button type="button" onClick={submit} disabled={busy} className="btn-primary flex-[1.4]">
-              {busy ? t("reading") : t("getCounsel")}
-            </button>
+      <button type="button" onClick={()=>setChatOpen(v=>!v)} className="btn-ghost mt-4 w-full text-[12.5px]">
+        {chatOpen ? (locale==="en"?"Close chat":locale==="ja"?"チャットを閉じる":locale==="zh"?"关闭聊天":"채팅창 닫기") : (locale==="en"?"Open counseling chat 💬":locale==="ja"?"相談チャットを開く 💬":locale==="zh"?"打开咨询聊天 💬":"상담 채팅창 열기 💬")}
+        {turns>0 ? ` · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}${locale==="en"?" turns left":locale==="ja"?"ターン残り":locale==="zh"?"轮剩余":"턴 남음"}` : ""}
+      </button>
+      {chatOpen ? (
+      <div className="mt-3">
+        <div ref={scrollRef} className="h-[420px] max-h-[65vh] space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5">
+          {messages.length===0 ? <p className="pt-16 text-center text-[12px] leading-relaxed text-white/45">{locale==="en"?"One session = one topic, up to 10 turns.\nShare your worry to start.":locale==="ja"?"相談1回＝1つのテーマで10ターンまで。\n悩みを話して始めてください。":locale==="zh"?"一次咨询＝一个主题，最多10轮。\n说说你的烦恼开始吧。":"상담 1회 = 한 가지 주제로 10턴까지 대화해요.\n고민을 털어놓으면 시작돼요."}</p> : null}
+          {messages.map(m=> m.role==="user" ? (
+            <div key={m.id} className="flex justify-end"><div className="max-w-[85%] rounded-2xl rounded-br-md bg-gold/85 px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-[#1a1025]">{m.text}</div></div>
           ) : (
-            <button type="button" onClick={() => { if (worry.trim().length >= 2) { pendingSubmitRef.current = true; saveCounselDraft({ worry, reply, pendingSubmit: true }); } setPayOpen(true); }} className="btn-primary flex-[1.4]">
-              {t("addCounsel")}
-            </button>
-          )}
+            <div key={m.id} className="flex justify-start"><div className="max-w-[88%] space-y-2 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.06] px-3.5 py-3">
+              {m.reply ? (<><p className="text-[13px] font-semibold leading-relaxed text-white/90">{m.reply.empathy}</p><p className="text-[12.5px] leading-relaxed text-white/75">{m.reply.basis}</p><p className="text-[12.5px] leading-relaxed text-gold-soft">⚠️ {m.reply.caution}</p><p className="text-[12.5px] font-semibold leading-relaxed text-mint">{m.reply.hope}</p></>) : <p className="text-[13px] leading-relaxed text-white/85">{m.text}</p>}
+              <button type="button" onClick={()=>toggleSpeak(m)} className="text-[11.5px] font-bold text-gold-soft">{speaking&&speakingId===m.id?t("stopVoice"):t("listenVoice")}</button>
+            </div></div>
+          ))}
+          {busy ? <div className="flex justify-start"><div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-3.5 py-2.5 text-[12.5px] text-white/60">{t("reading")}…</div></div> : null}
         </div>
-        {!voiceSupported ? (
-          <p className="mt-1.5 text-[10.5px] text-white/40">
-            {t("voiceUnsupported")}
-          </p>
-        ) : null}
-        {credits <= 0 ? (
-          <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
-            {t("counselNote")}
-          </p>
-        ) : null}
-        {error ? (
-          <p role="alert" className="mt-2 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2.5 text-[11.5px] text-rose-100">
-            {error}
-          </p>
-        ) : null}
-        <p className="mt-3 text-[10px] leading-relaxed text-white/35">
-          {t("counselDisclaimer")}
-        </p>
-      </div>
+        <p className="mt-2 text-center text-[11px] text-white/50">{turns>0?`${turns}/${COUNSEL_MAX_TURNS}턴 · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}턴 남음`:(locale==="en"?"First message uses 1 session (10 turns)":locale==="ja"?"最初のメッセージで相談1回（10ターン）を使います":locale==="zh"?"第一条消息使用1次咨询（10轮）":"첫 질문에서 상담권 1회가 차감되고 10턴 대화해요")}</p>
+        {turns>=COUNSEL_MAX_TURNS ? (
+          <button type="button" className="btn-primary mt-2 w-full" onClick={()=>{ if(credits>0){setMessages([]);setTurns(0);setReply(null);} else setPayOpen(true); }}>
+            {credits>0?(locale==="en"?"Start a new session":locale==="ja"?"新しい相談を始める":locale==="zh"?"开始新的咨询":"새 상담 시작하기"):(locale==="en"?"Get a new session":locale==="ja"?"新しい相談券を購入":locale==="zh"?"购买新的咨询":"새 상담권 받기")}
+          </button>
+        ) : (<>
+        <label htmlFor="counsel-worry" className="sr-only">고민 입력</label>
+        <textarea id="counsel-worry" value={worry} onChange={(e)=>setWorry(e.target.value.slice(0,500))} rows={2}
+          onKeyDown={(e)=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit();}}}
+          placeholder={turns>0?(locale==="en"?"Ask a follow-up…":locale==="ja"?"続けて聞いてみてください…":locale==="zh"?"继续问吧…":"이어서 물어보세요…"):t("worryPlaceholder")}
+          className="mt-2 w-full resize-none rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[13px] leading-relaxed text-white placeholder:text-white/35 focus:border-gold/60 focus:outline-none" />
+        <div className="mt-2 flex gap-2">
+          <button type="button" onClick={toggleListening} aria-pressed={listening} className={`flex-1 rounded-2xl border px-3 py-3 text-[12.5px] font-extrabold transition active:scale-[0.98] ${listening?"border-rose-400/60 bg-rose-500/15 text-rose-100":"border-white/12 bg-white/5 text-white/75"}`}>{listening?t("listening"):t("speakVoice")}</button>
+          {(credits>0||turns>0) ? <button type="button" onClick={submit} disabled={busy} className="btn-primary flex-[1.4]">{busy?t("reading"):(turns>0?(locale==="en"?"Send":locale==="ja"?"送信":locale==="zh"?"发送":"보내기"):t("getCounsel"))}</button>
+          : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({worry,reply,messages,turns,pendingSubmit:true});}setPayOpen(true);}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
+        </div>
+        </>)}
+        {!voiceSupported ? <p className="mt-1.5 text-[10.5px] text-white/40">{t("voiceUnsupported")}</p> : null}
+        {credits<=0&&turns===0 ? <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">{t("counselNote")}</p> : null}
+        {error ? <p role="alert" className="mt-2 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2.5 text-[11.5px] text-rose-100">{error}</p> : null}
+        <p className="mt-3 text-[10px] leading-relaxed text-white/35">{t("counselDisclaimer")}</p>
+      </div>) : null}
 
       {payOpen ? (
         <CounselPayModal
