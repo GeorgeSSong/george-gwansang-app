@@ -549,10 +549,18 @@ function ReportView({
             <div className="min-w-0 flex-1 space-y-2">
               <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
                 <p className="text-[10px] font-bold tracking-wide text-white/45">동물상</p>
-                <p className="mt-0.5 text-[14px] font-extrabold text-white">
+                <p className="mt-0.5 text-[17px] font-black leading-snug text-white">
                   <span aria-hidden="true">{result.animal.emoji} </span>
-                  {result.animal.name}
+                  {result.animal.displayName ?? result.animal.name}
                 </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-white/65">
+                  {result.animal.reason}
+                </p>
+                {result.animal.expression ? (
+                  <p className="mt-1 text-[11px] leading-relaxed text-white/55">
+                    표정: {result.animal.expression}
+                  </p>
+                ) : null}
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
                 <p className="text-[10px] font-bold tracking-wide text-white/45">타고난 기운</p>

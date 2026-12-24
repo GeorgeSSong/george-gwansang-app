@@ -1,3 +1,4 @@
+import { animalDisplayName, findAnimal } from "./animal";
 import { normalizeTimeline } from "./timeline";
 import type {
   AnalysisResult,
@@ -116,9 +117,22 @@ export function normalizeAiAnalysis(
     : typeof obj.animal === "string"
       ? { name: obj.animal }
       : {};
+  const rawName = asString(rawAnimal.name, "고양이상", 24);
+  const known = findAnimal(rawName);
+  // 수식어가 name 안에 섞여 오면 기본 동물상으로 정리하고 수식어를 분리한다
+  const baseName = known ? `${known.base}상` : rawName;
+  const modifierFromName =
+    known && rawName.replace(/상$/, "").trim() !== known.base
+      ? rawName.replace(/상$/, "").replace(known.base, "").trim()
+      : "";
+  const modifier =
+    asString(rawAnimal.modifier, "", 20) || modifierFromName || undefined;
   const animal = {
-    name: asString(rawAnimal.name, "고양이상", 24),
-    emoji: asString(rawAnimal.emoji, "🐱", 8),
+    name: baseName,
+    modifier,
+    displayName: animalDisplayName({ name: baseName, modifier }),
+    expression: asString(rawAnimal.expression, "", 120) || undefined,
+    emoji: asString(rawAnimal.emoji, known?.emoji ?? "🐱", 8),
     reason: asString(
       rawAnimal.reason,
       "동글동글한 눈매와 부드러운 인상이 사람을 편안하게 만드는 포인트예요.",

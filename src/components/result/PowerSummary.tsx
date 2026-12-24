@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { findAnimal } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
 /**
@@ -147,21 +148,14 @@ interface PartnerProfile {
 
 /** 내 동물상과 보완 관계인 상대 동물상·인상을 정한다 (그냥 예쁜 얼굴이 아니라 궁합 얼굴). */
 function partnerProfile(myAnimal?: string): PartnerProfile {
-  const mine = (myAnimal ?? "").replace(/상$/, "");
-  const table: Array<[string[], PartnerProfile]> = [
-    [["고양이"], { animal: "강아지상", traitsKo: "둥글고 다정한 눈, 잘 웃는 입매", traitsEn: "soft round friendly eyes, warm smiling mouth, approachable puppy-like charm", reason: "도도한 고양이상인 당신에게는 먼저 다가와 주는 강아지상이 궁합이 좋아요." }],
-    [["강아지"], { animal: "고양이상", traitsKo: "살짝 올라간 눈꼬리, 도도하고 또렷한 인상", traitsEn: "slightly upturned eyes, chic and distinct cat-like charm", reason: "다정한 강아지상인 당신에게는 도도한 고양이상이 서로 끌리는 궁합이에요." }],
-    [["토끼"], { animal: "곰상", traitsKo: "넓은 이마, 듬직하고 편안한 인상", traitsEn: "broad forehead, sturdy calm bear-like reassurance", reason: "여린 토끼상인 당신에게는 듬직하게 지켜주는 곰상이 궁합이 좋아요." }],
-    [["곰"], { animal: "토끼상", traitsKo: "맑고 큰 눈, 부드럽고 사랑스러운 인상", traitsEn: "clear big eyes, soft lovable bunny-like charm", reason: "듬직한 곰상인 당신에게는 부드러운 토끼상이 마음을 녹이는 궁합이에요." }],
-    [["사슴"], { animal: "여우상", traitsKo: "또렷한 눈매, 영리하고 매력적인 인상", traitsEn: "defined eyes, clever charming fox-like allure", reason: "맑은 사슴상인 당신에게는 영리한 여우상이 서로 자극이 되는 궁합이에요." }],
-    [["여우"], { animal: "사슴상", traitsKo: "맑고 순한 눈, 깨끗하고 단정한 인상", traitsEn: "clear gentle eyes, clean neat deer-like purity", reason: "매력적인 여우상인 당신에게는 맑은 사슴상이 균형을 잡아주는 궁합이에요." }],
-    [["늑대", "흑표범", "아기사자"], { animal: "햄스터상", traitsKo: "동글동글한 볼, 귀엽고 순한 인상", traitsEn: "round soft cheeks, cute gentle hamster-like charm", reason: "강한 인상인 당신에게는 순하고 귀여운 햄스터상이 부드럽게 어울려요." }],
-    [["햄스터", "다람쥐", "쿼카", "카피바라", "수달", "랫서판다"], { animal: "늑대상", traitsKo: "날렵한 턱선, 시크하고 믿음직한 인상", traitsEn: "sharp jawline, chic dependable wolf-like charm", reason: "귀여운 인상인 당신에게는 시크하게 챙겨주는 늑대상이 궁합이 좋아요." }],
-    [["백조"], { animal: "부엉이상", traitsKo: "깊고 차분한 눈, 지적인 인상", traitsEn: "deep calm eyes, intellectual owl-like composure", reason: "우아한 백조상인 당신에게는 차분하고 지적인 부엉이상이 잘 맞아요." }],
-    [["부엉이"], { animal: "백조상", traitsKo: "긴 목선, 우아하고 깨끗한 인상", traitsEn: "elegant neck line, graceful swan-like cleanliness", reason: "지적인 부엉이상인 당신에게는 우아한 백조상이 서로 빛나는 궁합이에요." }],
-  ];
-  for (const [keys, profile] of table) {
-    if (keys.some((k) => mine.includes(k))) return profile;
+  const mine = findAnimal(myAnimal);
+  if (mine) {
+    return {
+      animal: `${mine.partner}상`,
+      traitsKo: mine.partnerTraitsKo,
+      traitsEn: mine.partnerTraitsEn,
+      reason: mine.partnerReason,
+    };
   }
   return {
     animal: "강아지상",
@@ -341,7 +335,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       emoji: "💘",
       label: "이성·인연운",
       score: loveScore,
-      copy: loveCopy(loveScore, result.animal?.name),
+      copy: loveCopy(loveScore, result.animal?.displayName ?? result.animal?.name),
       timing: timingHint(result.timeline, "love"),
       accent: "border-pink-400/45 bg-linear-to-br from-pink-500/16 via-violet-500/10 to-transparent",
       scoreClass: "text-pink-200",

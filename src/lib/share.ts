@@ -44,7 +44,7 @@ export function encodeSharePayload(result: Pick<AnalysisResult, "title" | "score
     n: result.profile.name.slice(0, 16),
     t: result.title.slice(0, 60),
     s: Math.max(0, Math.min(100, Math.round(result.score))),
-    a: result.animal.name.slice(0, 24),
+    a: (result.animal.displayName ?? result.animal.name).slice(0, 24),
     e: result.energy.slice(0, 30),
   };
   return toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));

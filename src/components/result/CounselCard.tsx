@@ -151,7 +151,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           worry: text,
           context: {
             name: result.profile.name,
-            animal: result.animal.name,
+            animal: result.animal.displayName ?? result.animal.name,
             energy: result.energy,
             keywords: result.keywords,
             fortunes: Object.fromEntries(

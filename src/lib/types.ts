@@ -90,7 +90,18 @@ export interface AnalysisResult {
   title: string;
   summary: string;
   score: number;
-  animal: { name: string; emoji: string; reason: string };
+  animal: {
+    /** 기본 동물상 (예: "수달상") */
+    name: string;
+    /** 표정 수식어 (예: "해맑은") */
+    modifier?: string;
+    /** 수식어+동물상 표시 이름 (예: "해맑은 수달상") */
+    displayName?: string;
+    /** 사진에서 읽은 표정·분위기 한 줄 */
+    expression?: string;
+    emoji: string;
+    reason: string;
+  };
   energy: string;
   keywords: string[];
   features: FaceFeature[];

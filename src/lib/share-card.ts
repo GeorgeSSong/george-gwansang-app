@@ -365,7 +365,7 @@ export function buildShareCardCanvas(
   ctx.fillText("동물상", rightX, cardTop + 56);
   ctx.fillStyle = "#ffffff";
   ctx.font = `700 34px ${SANS}`;
-  ctx.fillText(result.animal.name, rightX, cardTop + 100);
+  ctx.fillText(result.animal.displayName ?? result.animal.name, rightX, cardTop + 100);
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
   ctx.font = `600 23px ${SANS}`;
