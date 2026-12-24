@@ -69,7 +69,7 @@ interface CounselDraft {
 
 function saveCounselDraft(draft: Omit<CounselDraft, "savedAt">) {
   try {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       COUNSEL_DRAFT_KEY,
       JSON.stringify({ ...draft, savedAt: Date.now() }),
     );
@@ -80,11 +80,11 @@ function saveCounselDraft(draft: Omit<CounselDraft, "savedAt">) {
 
 function loadCounselDraft(): CounselDraft | null {
   try {
-    const raw = window.sessionStorage.getItem(COUNSEL_DRAFT_KEY);
+    const raw = window.localStorage.getItem(COUNSEL_DRAFT_KEY) ?? window.sessionStorage.getItem(COUNSEL_DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CounselDraft>;
-    // 하루 지난 초안은 버린다 (고민 내용이 오래 남지 않게)
-    if (!parsed.savedAt || Date.now() - parsed.savedAt > 24 * 60 * 60 * 1000) return null;
+    // 같은 브라우저에서 나중에 다시 와도 대화·남은 턴이 이어지게 90일 보관한다.
+    if (!parsed.savedAt || Date.now() - parsed.savedAt > 90 * 24 * 60 * 60 * 1000) return null;
     return {
       worry: typeof parsed.worry === "string" ? parsed.worry.slice(0, 500) : "",
       reply:
@@ -107,7 +107,7 @@ function loadCounselDraft(): CounselDraft | null {
 
 /**
  * 고민 털어놓기 상담 — 결과 화면 Paywall 아래.
- * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 1회 2,900원 / 3회권 5,900원.
+ * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 1회 3,900원 / 3회권 9,900원.
  * 입력은 텍스트·음성(마이크), 답변은 텍스트 기본 + 음성으로 듣기(TTS).
  */
 export function CounselCard({ result }: { result: AnalysisResult }) {
@@ -652,7 +652,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
                   ) : null}
                 </p>
                 <p className="mt-1 text-[16px] font-extrabold text-gold-soft">{option.priceLabel}</p>
-                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.id === "single" ? (locale==="en"?"A deep read of one worry":locale==="ja"?"悩み一つを深く読みます":locale==="zh"?"深入解读一个烦恼":"고민 하나를 깊게 읽어드려요") : (locale==="en"?"About 1,967 KRW each · whenever worries come":locale==="ja"?"1回約1,967ウォン・悩みのたびに":locale==="zh"?"每次约1,967韩元·有烦恼时随时用":"1회당 약 1,967원 · 고민이 생길 때마다")}</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.id === "single" ? (locale==="en"?"A deep read of one worry":locale==="ja"?"悩み一つを深く読みます":locale==="zh"?"深入解读一个烦恼":"고민 하나를 깊게 읽어드려요") : (locale==="en"?"About 3,300 KRW each · whenever worries come":locale==="ja"?"1回約3,300ウォン・悩みのたびに":locale==="zh"?"每次约3,300韩元·有烦恼时随时用":"1회당 약 3,300원 · 고민이 생길 때마다")}</p>
               </button>
             );
           })}

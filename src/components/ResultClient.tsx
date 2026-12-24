@@ -747,7 +747,7 @@ function ReportView({
         <PremiumLockCard />
       </div>
 
-      {/* 고민 털어놓기 상담 — 1년 1회·3년 3회 포함, 추가 건당 2,900원 */}
+      {/* 고민 털어놓기 상담 — 1년 1회·3년 3회 포함, 추가 건당 3,900원 */}
       <CounselCard result={result} />
 
       {/* 공유 */}
