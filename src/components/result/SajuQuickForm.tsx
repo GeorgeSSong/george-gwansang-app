@@ -7,6 +7,7 @@ import { makeDemoPlaceholderImage } from "@/lib/image";
 import { saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, Gender } from "@/lib/types";
 import { storedLocale, useLocale } from "@/lib/i18n";
+import { BIRTH_COUNTRIES, birthCountryLabel, defaultBirthTimezone } from "@/lib/birth-country";
 
 /**
  * 결과 화면에서 바로 펼쳐지는 "사주 정보 바로 입력" 폼.
@@ -23,7 +24,7 @@ export function SajuQuickForm({
   photoDataUrl: string | null;
   onUpdated: (result: AnalysisResult) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const demo = result.meta.mode === "demo";
   const [name, setName] = useState(
     result.profile.name === SITE_CONFIG.defaultName ? "" : result.profile.name,
@@ -40,6 +41,7 @@ export function SajuQuickForm({
   const [isLeapMonth, setIsLeapMonth] = useState(false);
   const [timeUnknown, setTimeUnknown] = useState(false);
   const [birthTime, setBirthTime] = useState("");
+  const [birthTimezone, setBirthTimezone] = useState(() => defaultBirthTimezone(storedLocale()));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +82,7 @@ export function SajuQuickForm({
           calendarType,
           isLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
           birthTime: timeUnknown || !birthTime ? null : birthTime,
+          birthTimezone,
           focus: result.profile.focus,
           locale: storedLocale(),
           demo,
@@ -261,6 +264,25 @@ export function SajuQuickForm({
             {timeUnknown ? `${t("unknown")} ✓` : t("unknown")}
           </button>
         </div>
+      </div>
+
+      {/* 태어난 나라 */}
+      <div>
+        <label htmlFor="quick-birthCountry" className="field-label">
+          {t("birthTimezone")} <span className="font-medium text-white/40">{t("optional")}</span>
+        </label>
+        <select
+          id="quick-birthCountry"
+          className="field-input mt-1.5"
+          value={birthTimezone}
+          onChange={(e) => setBirthTimezone(e.target.value)}
+        >
+          {BIRTH_COUNTRIES.map((country) => (
+            <option key={country.timezone} value={country.timezone}>
+              {birthCountryLabel(country, locale)}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* 성별 */}
