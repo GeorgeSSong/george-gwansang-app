@@ -48,25 +48,26 @@ interface SpeechRecognitionLike {
 
 /** TTS를 문장 단위로 쪼갠다 — 첫 조각이 짧아야 누르자마자 소리가 난다. */
 function splitTtsChunks(text: string): string[] {
-  const sentences = text.split(/(?<=[.!?…。！？])\s+/).map((s) => s.trim()).filter(Boolean);
+  const sentences = text.split(/(?<=[.!?…。！？])\s+/).map((x) => x.trim()).filter(Boolean);
   const chunks: string[] = [];
+  const capFor = () => (chunks.length === 0 ? 28 : chunks.length === 1 ? 90 : 180);
   for (const sentence of sentences.length ? sentences : [text]) {
-    // 첫 조각은 36자까지만 — 새 답변도 누르자마자 첫 소리가 나게.
-    const cap = chunks.length === 0 ? 36 : 180;
-    if (sentence.length <= cap) {
-      if (chunks.length > 0 && chunks[chunks.length - 1].length + sentence.length + 1 <= cap) {
-        chunks[chunks.length - 1] += ` ${sentence}`;
-      } else chunks.push(sentence);
-    } else {
-      let rest = sentence;
-      while (rest.length > cap) {
-        const limit = chunks.length === 0 ? 36 : cap;
-        let cut = Math.max(rest.lastIndexOf(",", limit), rest.lastIndexOf(" ", limit));
-        if (cut < limit * 0.5) cut = limit;
+    let rest = sentence;
+    while (rest) {
+      const cap = capFor();
+      const last = chunks[chunks.length - 1];
+      if (last && chunks.length > 1 && last.length + rest.length + 1 <= cap) {
+        chunks[chunks.length - 1] = `${last} ${rest}`;
+        rest = "";
+      } else if (rest.length <= cap) {
+        chunks.push(rest);
+        rest = "";
+      } else {
+        let cut = Math.max(rest.lastIndexOf(",", cap), rest.lastIndexOf(" ", cap));
+        if (cut < cap * 0.5) cut = cap;
         chunks.push(rest.slice(0, cut + (rest[cut] === "," ? 1 : 0)).trim());
         rest = rest.slice(cut + 1).trim();
       }
-      if (rest) chunks.push(rest);
     }
   }
   return chunks.filter(Boolean);
@@ -166,6 +167,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const speakSessionRef = useRef(0);
   /** 답변 도착 시 미리 생성해 둔 TTS 조각 캐시 (조각 텍스트 → mp3 blob) */
   const ttsCacheRef = useRef(new Map<string, Promise<Blob>>());
+  const prefetchTokenRef = useRef(0);
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
   const ttsSupported = true; // 서버 TTS 우선, 실패 시 speechSynthesis 폴백
 
@@ -242,10 +244,16 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   // 답변이 도착하면 음성듣기를 누르기 전에 TTS를 미리 생성해 캐시한다.
   // 첫 조각을 먼저, 나머지는 순서대로 — 누르는 순간 첫 소리가 바로 나게.
   function prefetchTts(text: string) {
-    // 순차 생성이면 첫 조각 뒤가 밀린다 — 전부 병렬로 미리 만든다.
-    for (const chunk of splitTtsChunks(text.replace(/\s+/g, " ").trim().slice(0, 1500))) {
-      void fetchTtsChunk(chunk).catch(() => {});
-    }
+    // 병렬로 다 만들면 첫 조각이 뒤 조각들과 경쟁해 오히려 늦어진다.
+    // 첫 조각을 최우선으로 만들고, 나머지는 한 번에 하나씩 뒤에서 만든다.
+    const token = ++prefetchTokenRef.current;
+    const chunks = splitTtsChunks(text.replace(/\s+/g, " ").trim().slice(0, 1500));
+    void (async () => {
+      for (const chunk of chunks) {
+        if (prefetchTokenRef.current !== token) return;
+        try { await fetchTtsChunk(chunk); } catch { return; }
+      }
+    })();
   }
   useEffect(() => {
     const last = [...messages].reverse().find((m) => m.role === "assistant");
@@ -385,6 +393,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       audio.onerror = null;
       try { audio.pause(); } catch { /* 무시 */ }
       audio.removeAttribute("src");
+      try { audio.load(); } catch { /* 무시 */ }
     }
     if (audioUrlRef.current) {
       URL.revokeObjectURL(audioUrlRef.current);
@@ -436,8 +445,11 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   function toggleSpeak(msg?: ChatMsg) {
     const target = msg?.reply ?? reply;
     if (!target && !msg) return;
-    if (speaking) { stopSpeaking(); setSpeakingId(null); return; }
-    setSpeakingId(msg?.id ?? "legacy");
+    const id = msg?.id ?? "legacy";
+    if (speaking && speakingId === id) { stopSpeaking(); setSpeakingId(null); return; }
+    // 다른 답변 재생 중이면 기존 재생(오디오+합성음성)을 먼저 완전히 끊는다 — 겹침 방지.
+    stopSpeaking();
+    setSpeakingId(id);
     stopListening();
     const lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
     const text = (msg?.text ?? `${target!.empathy} ${target!.basis} ${target!.caution} ${target!.hope}`)
@@ -447,38 +459,41 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     setSpeaking(true);
     setError(null);
     gaEvent("counsel_tts_play", {});
-    // iOS: 터치 핸들러 안에서 오디오 요소를 만들어 무음으로 한 번 재생해
-    // 잠금을 풀어 둔다. 서버 mp3가 도착한 뒤 같은 요소로 재생하면
-    // 비동기 fetch 뒤에도 재생이 허용된다.
     const audio = new Audio();
     audio.preload = "auto";
     audioRef.current = audio;
     audio.src =
       "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
     void audio.play().catch(() => { /* 잠금 해제 실패해도 본 재생을 시도한다 */ });
+    let started = false; // 한 조각이라도 소리가 났으면 합성음성 폴백 금지 (더블 보이스 방지)
     void (async () => {
-      // 문장 단위 분할 재생: 첫 조각(미리 캐시됨)부터 바로 틀고,
-      // 재생 중에 다음 조각을 미리 받아 끊김 없이 이어간다.
       const chunks = splitTtsChunks(text);
       try {
         for (let i = 0; i < chunks.length; i += 1) {
           if (speakSessionRef.current !== session) return;
           const blob = await fetchTtsChunk(chunks[i]);
           if (speakSessionRef.current !== session) return;
-          if (i + 1 < chunks.length) void fetchTtsChunk(chunks[i + 1]).catch(() => {});
           const url = URL.createObjectURL(blob);
           if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
           audioUrlRef.current = url;
           await new Promise<void>((resolve, reject) => {
             audio.onended = () => resolve();
             audio.onerror = () => reject(new Error("audio error"));
+            audio.onplaying = () => { started = true; };
+            try { audio.pause(); } catch { /* 무시 */ }
             audio.src = url;
-            audio.play().catch(reject);
+            audio.play().then(() => { started = true; }).catch((e) => {
+              // iOS는 실제로 재생 중인데도 play()를 거부하는 경우가 있다 — 그때 폴백하면 겹친다.
+              if (!audio.paused) { started = true; return; }
+              reject(e);
+            });
           });
+          audio.onplaying = null;
         }
         if (speakSessionRef.current === session) { stopSpeaking(); setSpeakingId(null); }
       } catch {
         if (speakSessionRef.current !== session) return;
+        if (started) { stopSpeaking(); setSpeakingId(null); return; }
         speakWithSynth(text, lang, session);
       }
     })();

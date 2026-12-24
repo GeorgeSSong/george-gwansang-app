@@ -44,9 +44,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "tts unavailable" }, { status: 503 });
   }
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const models = process.env.OPENAI_TTS_MODEL
-    ? [process.env.OPENAI_TTS_MODEL]
-    : ["tts-1", "gpt-4o-mini-tts"]; // tts-1이 첫 소리까지 훨씬 빠르다
+  // 톤 지시(instructions)가 먹는 모델을 먼저 쓴다. tts-1은 지시를 무시해
+  // 낮은 톤으로 나왔다. 첫 조각이 28자로 짧아 첫 소리 지연은 작다.
+  const models = ["gpt-4o-mini-tts", "tts-1"];
 
   for (const model of models) {
     const controller = new AbortController();
@@ -60,15 +60,15 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           model,
-          // 밝고 파이팅 넘치는 톤: shimmer + 조금 빠른 속도.
-          voice: process.env.OPENAI_TTS_VOICE || "shimmer",
+          // coral: 밝고 경쾌한 여성 목소리. tts-1 폴백은 nova.
+          voice: model.includes("gpt-4o") ? "coral" : "nova",
           input: text,
           response_format: "mp3",
-          speed: 1.15,
+          speed: 1.12,
           ...(model.includes("gpt-4o")
             ? {
                 instructions:
-                  "밝고 활기찬 젊은 여성 목소리로, 톤을 높여 파이팅 넘치고 응원하듯 경쾌하게 읽어주세요. 느리거나 낮은 톤은 피하세요.",
+                  "Speak in a bright, cheerful, high-pitched young woman's voice. Energetic and upbeat, like an encouraging friend cheering someone on, with lively intonation and a brisk pace. Never low, slow, flat, or somber.",
               }
             : {}),
         }),
