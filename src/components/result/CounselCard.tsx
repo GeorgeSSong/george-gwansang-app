@@ -53,6 +53,52 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return typeof ctor === "function" ? (ctor as new () => SpeechRecognitionLike) : null;
 }
 
+const COUNSEL_DRAFT_KEY = "gwansang:counsel-draft:v1";
+
+interface CounselDraft {
+  worry: string;
+  reply: CounselReply | null;
+  /** 상담받기를 눌렀는데 상담권이 없어 결제로 넘어간 상태 — 복귀 시 자동 제출 */
+  pendingSubmit: boolean;
+  savedAt: number;
+}
+
+function saveCounselDraft(draft: Omit<CounselDraft, "savedAt">) {
+  try {
+    window.sessionStorage.setItem(
+      COUNSEL_DRAFT_KEY,
+      JSON.stringify({ ...draft, savedAt: Date.now() }),
+    );
+  } catch {
+    // 저장 불가 환경 무시
+  }
+}
+
+function loadCounselDraft(): CounselDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(COUNSEL_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CounselDraft>;
+    // 하루 지난 초안은 버린다 (고민 내용이 오래 남지 않게)
+    if (!parsed.savedAt || Date.now() - parsed.savedAt > 24 * 60 * 60 * 1000) return null;
+    return {
+      worry: typeof parsed.worry === "string" ? parsed.worry.slice(0, 500) : "",
+      reply:
+        parsed.reply &&
+        typeof parsed.reply.empathy === "string" &&
+        typeof parsed.reply.basis === "string" &&
+        typeof parsed.reply.caution === "string" &&
+        typeof parsed.reply.hope === "string"
+          ? parsed.reply
+          : null,
+      pendingSubmit: parsed.pendingSubmit === true,
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 고민 털어놓기 상담 — 결과 화면 Paywall 아래.
  * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 1회 2,900원 / 3회권 5,900원.
@@ -76,13 +122,25 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const voiceWantRef = useRef(false);
   /** 재생 중인 발화 객체를 붙잡아 둔다 — 참조가 끊기면 iOS가 발화를 버리는 경우가 있다. */
   const utterancesRef = useRef<SpeechSynthesisUtterance[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const pendingSubmitRef = useRef(false);
+  const [restored, setRestored] = useState(false);
   const speakSessionRef = useRef(0);
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
-  const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const ttsSupported = true; // 서버 TTS 우선, 실패 시 speechSynthesis 폴백
 
   useEffect(() => {
     const sync = () => setCredits(counselCreditsLeft());
     sync();
+    // 결제 리다이렉트로 페이지를 떠났다 돌아와도 고민 입력/상담 결과가 남게 복원한다.
+    const draft = loadCounselDraft();
+    if (draft) {
+      if (draft.worry) setWorry(draft.worry);
+      if (draft.reply) setReply(draft.reply);
+      pendingSubmitRef.current = draft.pendingSubmit;
+    }
+    setRestored(true);
     window.addEventListener(COUNSEL_EVENT, sync);
     window.addEventListener(PURCHASE_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -106,10 +164,28 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", onHidden);
       stopListening();
+      stopSpeaking();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 입력/결과가 바뀔 때마다 저장 — 결제창으로 넘어가도 그대로 돌아온다.
+  useEffect(() => {
+    if (!restored) return;
+    saveCounselDraft({ worry, reply, pendingSubmit: pendingSubmitRef.current });
+  }, [worry, reply, restored]);
+
+  // 결제 후 복귀: 상담받기를 눌러둔 고민이 있고 상담권이 생겼으면 자동으로 제출한다.
+  useEffect(() => {
+    if (!restored || busy) return;
+    if (pendingSubmitRef.current && credits > 0 && worry.trim().length >= 2) {
+      pendingSubmitRef.current = false;
+      saveCounselDraft({ worry, reply, pendingSubmit: false });
+      void submit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [credits, worry, restored]);
 
   /**
    * 음성 인식 강제 정리. UI 상태 초기화가 항상 먼저다 —
@@ -296,6 +372,8 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       return;
     }
     if (credits <= 0) {
+      pendingSubmitRef.current = true;
+      saveCounselDraft({ worry: text, reply, pendingSubmit: true });
       setPayOpen(true);
       return;
     }
@@ -412,7 +490,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
               {busy ? t("reading") : t("getCounsel")}
             </button>
           ) : (
-            <button type="button" onClick={() => setPayOpen(true)} className="btn-primary flex-[1.4]">
+            <button type="button" onClick={() => { if (worry.trim().length >= 2) { pendingSubmitRef.current = true; saveCounselDraft({ worry, reply, pendingSubmit: true }); } setPayOpen(true); }} className="btn-primary flex-[1.4]">
               {t("addCounsel")}
             </button>
           )}
