@@ -60,15 +60,15 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           model,
-          // coral: 밝고 경쾌한 여성 목소리. tts-1 폴백은 nova.
-          voice: model.includes("gpt-4o") ? "coral" : "nova",
+          // nova: 젊고 밝은 여성 목소리. coral/shimmer는 낮고 이상하다는 피드백.
+          voice: "nova",
           input: text,
           response_format: "mp3",
-          speed: 1.12,
+          speed: 1.15,
           ...(model.includes("gpt-4o")
             ? {
                 instructions:
-                  "Speak in a bright, cheerful, high-pitched young woman's voice. Energetic and upbeat, like an encouraging friend cheering someone on, with lively intonation and a brisk pace. Never low, slow, flat, or somber.",
+                  "Voice: a pretty young Korean woman in her mid-20s, like a bright TV announcer. High, clear, sweet pitch with a smiling tone. Cheerful, lively, and encouraging, with bouncy intonation and a brisk, energetic pace. Sound youthful and fresh — never low, husky, slow, flat, mature, or somber.",
               }
             : {}),
         }),
