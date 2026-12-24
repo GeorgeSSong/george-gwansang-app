@@ -24,6 +24,8 @@ import {
   type PaymentMethodId,
 } from "@/lib/payment";
 import { storedLocale, useLocale } from "@/lib/i18n";
+import { renderCounselCardImages } from "@/lib/counsel-card-image";
+import { saveImageBlobsToPhone } from "@/lib/save-image";
 import type { AnalysisResult } from "@/lib/types";
 
 interface SpeechRecognitionLike {
@@ -152,6 +154,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
+  const [savingImage, setSavingImage] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceTimersRef = useRef<number[]>([]);
   const voiceSessionRef = useRef(0);
@@ -620,6 +623,11 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           ))}
           {busy ? <div className="flex justify-start"><div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-3.5 py-2.5 text-[12.5px] text-white/60">{t("reading")}…</div></div> : null}
         </div>
+        {messages.length>0 ? (
+          <button type="button" disabled={savingImage} onClick={async()=>{ if(savingImage) return; setSavingImage(true); try{ const blobs=await renderCounselCardImages(messages); await saveImageBlobsToPhone(blobs,"gwansang-counsel"); gaEvent("counsel_image_save",{pages:blobs.length}); }catch{ setError(locale==="en"?"Could not create the image.":locale==="ja"?"画像を作成できませんでした。":locale==="zh"?"无法生成图片。":"이미지를 만들지 못했어요."); } finally{ setSavingImage(false); } }} className="btn-ghost mt-2 w-full text-[12.5px] disabled:opacity-60">
+            {savingImage?(locale==="en"?"Creating image…":locale==="ja"?"画像を作成中…":locale==="zh"?"正在生成图片…":"이미지 만드는 중…"):(locale==="en"?"📥 Save chat as image":locale==="ja"?"📥 相談を画像で保存":locale==="zh"?"📥 将咨询保存为图片":"📥 상담 내용 이미지로 저장")}
+          </button>
+        ) : null}
         <p className="mt-2 text-center text-[11px] text-white/50">{turns>0?`${turns}/${COUNSEL_MAX_TURNS}턴 · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}턴 남음`:(locale==="en"?"First message uses 1 session (10 turns)":locale==="ja"?"最初のメッセージで相談1回（10ターン）を使います":locale==="zh"?"第一条消息使用1次咨询（10轮）":"첫 질문에서 상담권 1회가 차감되고 10턴 대화해요")}</p>
         {turns>=COUNSEL_MAX_TURNS ? (
           <button type="button" className="btn-primary mt-2 w-full" onClick={()=>{ if(credits>0){setMessages([]);setTurns(0);setReply(null);} else setPayOpen(true); }}>
