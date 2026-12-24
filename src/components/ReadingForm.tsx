@@ -79,6 +79,9 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const { t, locale } = useLocale();
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const albumInputRef = useRef<HTMLInputElement>(null);
   const photoSectionRef = useRef<HTMLElement>(null);
 
@@ -219,6 +222,81 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   // 나머지 프리셋은 미리 계산하지 않습니다. 촬영 직후 백그라운드 연산은
   // 선택된 프리셋 하나만 하고, 다른 프리셋은 칩을 누를 때 계산해 교체합니다.
   // (사진은 그 동안 원본/이전 보정본 그대로 화면에 떠 있습니다.)
+
+  // 인페이지 카메라: capture 파일 입력은 iOS가 카메라/사진 시트를 띄우는데,
+  // 그 시트 자체가 하얗게 뜨는 현상이 반복돼 웹 코드로는 못 고칩니다.
+  // getUserMedia로 페이지 안에서 촬영하면 iOS 시트를 거치지 않습니다.
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+  }
+
+  function openCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraOpen(true);
+  }
+
+  useEffect(() => {
+    if (!cameraOpen) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 1280 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => undefined);
+        }
+      } catch {
+        // 권한 거부/카메라 없음 — 기존 파일 입력(capture)으로 폴백
+        if (!cancelled) {
+          setCameraOpen(false);
+          cameraInputRef.current?.click();
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cameraOpen]);
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  function captureFromCamera() {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0) return;
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    // 미리보기와 같은 방향(거울)으로 저장
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        stopCamera();
+        if (blob) handleFile(new File([blob], "selfie.jpg", { type: "image/jpeg" }));
+      },
+      "image/jpeg",
+      0.92,
+    );
+  }
 
   /**
    * 촬영/선택 직후에는 아무 처리도 하지 않고 찍은 사진 원본을 그대로 보여줍니다.
@@ -519,7 +597,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={openCamera}
                   className="btn-primary text-[12.5px]"
                 >
                   {t("retake")}
@@ -689,7 +767,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={openCamera}
                 >
                   {t("retake")}
                 </button>
@@ -707,7 +785,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               <button
                 type="button"
                 disabled={photoBusy}
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={openCamera}
                 className="flex flex-col items-center gap-1.5 rounded-2xl border border-lilac/35 bg-linear-to-b from-violet-500/25 to-violet-500/5 px-3 py-5 text-center transition active:scale-[0.98] disabled:opacity-50"
               >
                 <span className="text-[26px]" aria-hidden="true">
@@ -787,6 +865,45 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
       <SiteFooter />
 
+
+      {cameraOpen ? (
+        <div className="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-modal="true">
+          <div className="relative flex-1 overflow-hidden">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              className="absolute inset-0 h-full w-full -scale-x-100 object-cover"
+            />
+            <div
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[62%] w-[74%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-2 border-white/50"
+              aria-hidden="true"
+            />
+            <p className="absolute inset-x-0 top-6 text-center text-[13px] font-bold text-white drop-shadow">
+              {t("cameraGuide")}
+            </p>
+          </div>
+          <div className="flex items-center justify-between px-8 py-6">
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="rounded-full border border-white/30 px-5 py-2.5 text-[13px] font-bold text-white"
+            >
+              {t("close")}
+            </button>
+            <button
+              type="button"
+              onClick={captureFromCamera}
+              aria-label={t("cameraShoot")}
+              className="flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-white bg-white/20 active:scale-95"
+            >
+              <span className="h-14 w-14 rounded-full bg-white" aria-hidden="true" />
+            </button>
+            <span className="w-[76px]" aria-hidden="true" />
+          </div>
+        </div>
+      ) : null}
 
       {submitting ? (
         <div
