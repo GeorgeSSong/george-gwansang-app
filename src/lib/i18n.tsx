@@ -35,7 +35,7 @@ const dict = {
     homeNoSignup: "가입 없음 · 사진은 분석 직후 즉시 폐기", homeDemo: "사진 없이 데모로 먼저 보기",
     animal: "동물상", energy: "타고난 기운", expression: "표정", scoreLabel: "관상 조화 지수",
     reportOf: "의 관상 리포트", interest: "관심", facePoints: "이목구비 3대 포인트",
-    money: "금전운", love: "이성·인연운", conclusion: "결론", good: "좋은 점", caution: "조심할 점",
+    money: "금전운", love: "이성·인연운", achieve: "성취운 · 시험/합격/사업", conclusion: "결론", good: "좋은 점", caution: "조심할 점",
     soulmate: "💘 나와 어울리는 인연의 얼굴", toMale: "⇄ 남자 얼굴로 전환", toFemale: "⇄ 여자 얼굴로 전환",
     drawing: "어울리는 얼굴을 그리고 있어요…", drawFail: "지금은 얼굴을 그릴 수 없어요. 잠시 뒤 다시 눌러보세요.",
     redraw: "다시 그려보기", virtualFace: "실제 사람이 아닌, 가상의 인연 이미지예요.",
@@ -49,7 +49,7 @@ const dict = {
     homeNoSignup: "No sign-up · Photo deleted right after analysis", homeDemo: "Try the demo without a photo",
     animal: "Animal look-alike", energy: "Innate energy", expression: "Expression", scoreLabel: "Harmony score",
     reportOf: "'s face report", interest: "focus", facePoints: "3 key facial points",
-    money: "Money luck", love: "Love luck", conclusion: "Bottom line", good: "Good", caution: "Watch out",
+    money: "Money luck", love: "Love luck", achieve: "Achievement · Exams/Business", conclusion: "Bottom line", good: "Good", caution: "Watch out",
     soulmate: "💘 A face that matches yours", toMale: "⇄ Switch to a man", toFemale: "⇄ Switch to a woman",
     drawing: "Drawing your match…", drawFail: "Can't draw a face right now. Try again shortly.",
     redraw: "Draw again", virtualFace: "A virtual face, not a real person.",
@@ -63,7 +63,7 @@ const dict = {
     homeNoSignup: "登録不要 · 写真は分析後すぐに破棄", homeDemo: "写真なしでデモを見る",
     animal: "動物顔", energy: "生まれ持った気", expression: "表情", scoreLabel: "顔相調和指数",
     reportOf: "の顔相レポート", interest: "関心", facePoints: "顔のパーツ 3ポイント",
-    money: "金運", love: "恋愛運", conclusion: "結論", good: "良い点", caution: "注意点",
+    money: "金運", love: "恋愛運", achieve: "成就運 · 試験/合格/事業", conclusion: "結論", good: "良い点", caution: "注意点",
     soulmate: "💘 あなたに合う運命の顔", toMale: "⇄ 男性の顔に切替", toFemale: "⇄ 女性の顔に切替",
     drawing: "合う顔を描いています…", drawFail: "今は顔を描けません。少し待って再試行してください。",
     redraw: "もう一度描く", virtualFace: "実在の人物ではなく、仮想の顔です。",
@@ -77,7 +77,7 @@ const dict = {
     homeNoSignup: "无需注册 · 照片分析后立即删除", homeDemo: "不拍照先看演示",
     animal: "动物相", energy: "天生气场", expression: "表情", scoreLabel: "面相和谐指数",
     reportOf: "的面相报告", interest: "关注", facePoints: "五官3大要点",
-    money: "财运", love: "桃花运", conclusion: "结论", good: "优点", caution: "注意",
+    money: "财运", love: "桃花运", achieve: "成就运 · 考试/合格/事业", conclusion: "结论", good: "优点", caution: "注意",
     soulmate: "💘 与你相配的缘分脸", toMale: "⇄ 切换为男生", toFemale: "⇄ 切换为女生",
     drawing: "正在绘制相配的脸…", drawFail: "现在无法绘制，请稍后再试。",
     redraw: "重新绘制", virtualFace: "这是虚拟形象，不是真人。",
@@ -104,14 +104,21 @@ export function useLocale() { return useContext(Ctx); }
 
 export function LanguageSelector() {
   const { locale, setLocale } = useLocale();
+  const short: Record<Locale, string> = { ko: "한", en: "EN", ja: "日", zh: "中" };
   return (
-    <select
-      aria-label="Language"
-      value={locale}
-      onChange={(e) => setLocale(e.target.value as Locale)}
-      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-white/80"
-    >
-      {LOCALES.map((l) => (<option key={l.id} value={l.id} className="bg-neutral-900">{l.label}</option>))}
-    </select>
+    <div role="group" aria-label="Language" className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/15 bg-white/5 p-0.5">
+      {LOCALES.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          aria-label={l.label}
+          aria-pressed={locale === l.id}
+          onClick={() => setLocale(l.id)}
+          className={`min-h-[32px] min-w-[32px] rounded-full px-1.5 text-[11px] font-extrabold ${locale === l.id ? "bg-white text-black" : "text-white/70"}`}
+        >
+          {short[l.id]}
+        </button>
+      ))}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocale } from "@/lib/i18n";
+import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
@@ -11,12 +11,12 @@ import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
  * 한 번에 읽히는 쉬운 말로만 쓴다. 단정·보장 표현 금지.
  */
 
-function grade(score: number): string {
-  if (score >= 90) return "아주 좋아요";
-  if (score >= 82) return "좋아요";
-  if (score >= 74) return "괜찮아요";
-  if (score >= 65) return "보통이에요";
-  return "천천히 좋아져요";
+function gradeKey(score: number): "gradeGreat"|"gradeGood"|"gradeOk"|"gradeMid"|"gradeSlow" {
+  if (score >= 90) return "gradeGreat";
+  if (score >= 82) return "gradeGood";
+  if (score >= 74) return "gradeOk";
+  if (score >= 65) return "gradeMid";
+  return "gradeSlow";
 }
 
 function clampScore(value: number | undefined, fallback: number): number {
@@ -139,6 +139,96 @@ function loveCopy(score: number, animalName?: string): CardCopy {
   };
 }
 
+
+
+const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve", CardCopy[]>> = {
+  en: {
+    money: [
+      {conclusion:"Money is coming in. Keep big spending in check and it will stay.",headline:"A face that attracts money",good:"Strong at saving what you earn.",caution:"Avoid big impulse purchases."},
+      {conclusion:"Money is coming in. Protect what arrives first.",headline:"Money flows to you easily",good:"Your work turns into income.",caution:"Avoid lending money."},
+      {conclusion:"It comes in little by little. Steady saving is the answer.",headline:"Small savings grow big",good:"Consistency beats one big hit.",caution:"Cut impulse buys."},
+      {conclusion:"Not yet — it's time to save. Plug the leaks first.",headline:"Stop the leaks and it builds",good:"Earning power is there.",caution:"Small subscriptions add up."},
+      {conclusion:"Not yet. Protecting beats spending right now.",headline:"Practice saving first",good:"Small habits become big money.",caution:"Avoid risky investment or debt."},
+    ],
+    love: [
+      {conclusion:"Yes — someone approaches you. Choose well.",headline:"Others come to you first",good:"Strong first impression.",caution:"Don't decide too fast."},
+      {conclusion:"Yes — the one who speaks first is your match. Don't just wait.",headline:"Love finds you easily",good:"Warm and attractive.",caution:"Don't hide your feelings."},
+      {conclusion:"Yes, slowly. It's someone you'll meet a few times.",headline:"Better the more they know you",good:"Charm grows over time.",caution:"Don't give up after one meeting."},
+      {conclusion:"Not yet. Look again at someone who was a friend.",headline:"Comfort draws people in",good:"Easy to be around.",caution:"Don't be only a friend."},
+      {conclusion:"Not yet. You need time for yourself first.",headline:"Slow, deep love suits you",good:"Long-known people fit best.",caution:"Don't settle from loneliness."},
+    ],
+    achieve: [
+      {conclusion:"You'll pass / it will work. Your effort shows in results.",headline:"A face that gets results",good:"Focus and persistence are strong.",caution:"Don't get overconfident at the end."},
+      {conclusion:"Good chance to pass and grow the business. Keep your pace.",headline:"Effort turns into results",good:"Steady work is recognized.",caution:"Avoid rushing big decisions."},
+      {conclusion:"Possible, if you prepare steadily. Basics decide it.",headline:"Steady preparation wins",good:"Consistency is your weapon.",caution:"Don't keep changing direction."},
+      {conclusion:"Not yet — it's preparation time. Fill the gaps first.",headline:"Prepare now, shine later",good:"Potential is there.",caution:"Avoid comparing yourself to others."},
+      {conclusion:"Not yet. Build the foundation before the challenge.",headline:"Foundation first",good:"Small wins build confidence.",caution:"Don't take on too much at once."},
+    ],
+  },
+  ja: {
+    money: [
+      {conclusion:"お金が入ってきます。大きな出費を避ければ残ります。",headline:"お金が集まる顔",good:"貯める力が強いです。",caution:"衝動買いを避けて。"},
+      {conclusion:"お金が入ってきます。入ったお金をまず守って。",headline:"お金が入りやすい顔",good:"仕事が収入につながります。",caution:"お金の貸し借りは避けて。"},
+      {conclusion:"少しずつ入ります。毎月貯めるのが答えです。",headline:"少しずつ積もれば大きく",good:"継続が合っています。",caution:"衝動買いを減らして。"},
+      {conclusion:"まだ貯める時期です。漏れを止めれば貯まります。",headline:"漏れを止めれば貯まる",good:"稼ぐ力はあります。",caution:"小さな固定費に注意。"},
+      {conclusion:"まだです。今は守ることが先です。",headline:"貯める練習が必要",good:"小さな習慣が大きなお金に。",caution:"無理な投資や借金は避けて。"},
+    ],
+    love: [
+      {conclusion:"できます。近づいてくる人がいます。選んで会って。",headline:"相手から近づく顔",good:"第一印象が強いです。",caution:"早く決めすぎないで。"},
+      {conclusion:"できます。先に声をかける人が運命です。待たないで。",headline:"良い縁が届きやすい顔",good:"安心感と魅力があります。",caution:"気持ちを隠さないで。"},
+      {conclusion:"できます、ゆっくりと。何度か会う人の中にいます。",headline:"知るほど良くなる顔",good:"魅力が時間とともに増えます。",caution:"一度で諦めないで。"},
+      {conclusion:"まだです。友達だった人をもう一度見て。",headline:"安心感で人を惹く顔",good:"一緒にいて楽です。",caution:"友達止まりに注意。"},
+      {conclusion:"まだです。今は自分の時間が必要です。",headline:"ゆっくり深まる縁が合う",good:"長く知る人が合います。",caution:"寂しさで妥協しないで。"},
+    ],
+    achieve: [
+      {conclusion:"合格します／うまくいきます。努力が結果に出ます。",headline:"結果を出す顔",good:"集中力と粘り強さが強いです。",caution:"最後に油断しないで。"},
+      {conclusion:"合格・事業の見込みは良いです。ペースを保って。",headline:"努力が結果になる",good:"地道な仕事が認められます。",caution:"大きな決断を急がないで。"},
+      {conclusion:"可能です。地道な準備が決め手です。",headline:"地道な準備が勝つ",good:"継続が武器です。",caution:"方向を変えすぎないで。"},
+      {conclusion:"まだ準備の時期です。弱点を埋めて。",headline:"今準備すれば後で光る",good:"可能性はあります。",caution:"人と比べすぎないで。"},
+      {conclusion:"まだです。挑戦の前に土台を作って。",headline:"まず土台作り",good:"小さな成功が自信に。",caution:"一度に抱えすぎないで。"},
+    ],
+  },
+  zh: {
+    money: [
+      {conclusion:"钱会进来。避开大额支出就能留住。",headline:"容易聚财的脸",good:"存钱能力强。",caution:"避免冲动消费。"},
+      {conclusion:"钱会进来。先守住到手的钱。",headline:"容易进财的脸",good:"努力能换来收入。",caution:"避免借钱给别人。"},
+      {conclusion:"会一点点进来。每月坚持存是答案。",headline:"积少成多",good:"坚持最适合你。",caution:"减少冲动购物。"},
+      {conclusion:"还不是时候，先存钱。堵住漏洞就会积累。",headline:"堵住漏洞就能存下",good:"赚钱能力是有的。",caution:"注意小额固定支出。"},
+      {conclusion:"还不是时候。现在守护比花钱重要。",headline:"需要练习存钱",good:"小习惯会变成大钱。",caution:"避免冒险投资和借债。"},
+    ],
+    love: [
+      {conclusion:"会有。有人会主动靠近你，好好选择。",headline:"对方先靠近的脸",good:"第一印象很强。",caution:"不要太快做决定。"},
+      {conclusion:"会有。先开口的人就是缘分，不要只等待。",headline:"容易遇到好缘分的脸",good:"温暖又有魅力。",caution:"不要隐藏感情。"},
+      {conclusion:"会有，但慢慢来。就在见过几次的人中。",headline:"越了解越喜欢的脸",good:"魅力随时间增长。",caution:"不要见一次就放弃。"},
+      {conclusion:"还不是时候。重新看看曾经的朋友。",headline:"以舒适感吸引人的脸",good:"相处很轻松。",caution:"小心只做朋友。"},
+      {conclusion:"还不是时候。现在需要自己的时间。",headline:"适合慢慢加深的缘分",good:"认识久的人更合适。",caution:"不要因孤单而将就。"},
+    ],
+    achieve: [
+      {conclusion:"会合格／会顺利。努力会体现在结果上。",headline:"能出成绩的脸",good:"专注和坚持很强。",caution:"最后不要大意。"},
+      {conclusion:"合格和事业前景不错。保持节奏。",headline:"努力会变成结果",good:"踏实工作会被认可。",caution:"大决定不要着急。"},
+      {conclusion:"有可能。踏实准备是关键。",headline:"踏实准备者胜",good:"坚持是你的武器。",caution:"不要频繁换方向。"},
+      {conclusion:"还不是时候，先准备。先补齐短板。",headline:"现在准备，以后发光",good:"潜力是有的。",caution:"不要总和别人比较。"},
+      {conclusion:"还不是时候。挑战前先打基础。",headline:"先打基础",good:"小胜利积累信心。",caution:"不要一次承担太多。"},
+    ],
+  },
+};
+function band(score:number){return score>=88?0:score>=80?1:score>=72?2:score>=64?3:4;}
+function achieveCopy(score:number):CardCopy{
+  if(score>=88)return{conclusion:"합격해요, 사업도 잘돼요. 준비한 만큼 결과가 바로 나와요.",headline:"결과로 보여주는 얼굴이에요",good:"집중력과 끈기가 강해요. 시험·사업 모두 끝까지 밀어붙이는 힘이 있어요.",caution:"마지막에 방심만 하지 마세요."};
+  if(score>=80)return{conclusion:"합격 가능성 높아요, 사업도 커져요. 지금 페이스만 유지하세요.",headline:"노력이 결과로 이어지는 얼굴이에요",good:"꾸준히 한 일이 인정받아요. 합격·매출 모두 오르는 흐름이에요.",caution:"큰 결정을 급하게 하지 마세요."};
+  if(score>=72)return{conclusion:"가능해요. 다만 요령보다 기본기를 채우는 쪽이 합격·성공에 가까워요.",headline:"꾸준히 준비하면 되는 얼굴이에요",good:"반복과 꾸준함이 무기예요. 방향만 고정하면 결과가 따라와요.",caution:"자꾸 방향을 바꾸면 시간이 새요."};
+  if(score>=64)return{conclusion:"아직은 준비할 때예요. 약한 부분부터 채우면 합격·사업 모두 열려요.",headline:"준비하면 빛나는 얼굴이에요",good:"가능성은 충분해요. 부족한 한 가지만 정해서 채우세요.",caution:"남과 비교하며 조급해하지 마세요."};
+  return{conclusion:"아직 아니에요. 지금은 도전보다 기초를 다지는 게 먼저예요.",headline:"기초부터 다지면 되는 얼굴이에요",good:"작은 성공을 쌓으면 자신감이 붙어요.",caution:"한 번에 너무 많이 벌이지 마세요."};
+}
+function localizedCopy(kind:"money"|"love"|"achieve",score:number,locale:Locale,animalName?:string):CardCopy{
+  if(locale==="ko")return kind==="money"?moneyCopy(score):kind==="love"?loveCopy(score,animalName):achieveCopy(score);
+  return L10N[locale][kind][band(score)];
+}
+function localizedTiming(kind:"money"|"love"|"achieve",locale:Locale,timeline:TimelineItem[]|undefined):string{
+  if(locale==="ko")return kind==="achieve"?"급하게 결과를 재촉하지 마세요. 매일 조금씩이 가장 빨라요.":timingHint(timeline,kind);
+  const m={en:{money:"Don't rush. Saving calmly attracts money.",love:"Smile and speak first — it works better than waiting.",achieve:"Don't rush results. A little every day is fastest."},ja:{money:"急がないで。落ち着いて貯めればお金が付きます。",love:"待つより先に笑って声をかけて。",achieve:"結果を急がないで。毎日少しずつが最速です。"},zh:{money:"不要着急。 calmly存钱，钱会靠近。".replace(" calmly","冷静"),love:"比起等待，先微笑开口更顺利。",achieve:"不要催结果。每天一点最快。"}} as const;
+  return m[locale][kind];
+}
 
 interface PartnerProfile {
   animal: string;
@@ -318,9 +408,10 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
 }
 
 export function PowerSummary({ result }: { result: AnalysisResult }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
   const loveScore = clampScore(result.fortunes?.love?.score, result.score ?? 70);
+  const achieveScore = clampScore(result.fortunes?.career?.score, result.score ?? 70);
 
   const cards = [
     {
@@ -328,8 +419,8 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       emoji: "💰",
       label: t("money"),
       score: wealthScore,
-      copy: moneyCopy(wealthScore),
-      timing: timingHint(result.timeline, "money"),
+      copy: localizedCopy("money", wealthScore, locale),
+      timing: localizedTiming("money", locale, result.timeline),
       accent: "border-gold/55 bg-linear-to-br from-gold/18 via-amber-500/10 to-transparent",
       scoreClass: "text-gold-soft",
     },
@@ -338,10 +429,20 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       emoji: "💘",
       label: t("love"),
       score: loveScore,
-      copy: loveCopy(loveScore, result.animal?.displayName ?? result.animal?.name),
-      timing: timingHint(result.timeline, "love"),
+      copy: localizedCopy("love", loveScore, locale, result.animal?.displayName ?? result.animal?.name),
+      timing: localizedTiming("love", locale, result.timeline),
       accent: "border-pink-400/45 bg-linear-to-br from-pink-500/16 via-violet-500/10 to-transparent",
       scoreClass: "text-pink-200",
+    },
+    {
+      key: "achieve" as const,
+      emoji: "🏆",
+      label: t("achieve"),
+      score: achieveScore,
+      copy: localizedCopy("achieve", achieveScore, locale),
+      timing: localizedTiming("achieve", locale, result.timeline),
+      accent: "border-emerald-400/45 bg-linear-to-br from-emerald-500/16 via-teal-500/10 to-transparent col-span-2",
+      scoreClass: "text-emerald-200",
     },
   ];
 
@@ -361,7 +462,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
               <p className="shrink-0 text-right leading-none">
                 <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}{t("points")}</span>
                 <span className="block mt-1 text-[9.5px] font-extrabold text-white/55">
-                  {grade(card.score)}
+                  {t(gradeKey(card.score))}
                 </span>
               </p>
             </div>
