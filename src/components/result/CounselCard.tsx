@@ -23,7 +23,7 @@ import {
   requestGenericPayment,
   type PaymentMethodId,
 } from "@/lib/payment";
-import { storedLocale } from "@/lib/i18n";
+import { storedLocale, useLocale } from "@/lib/i18n";
 import type { AnalysisResult } from "@/lib/types";
 
 interface SpeechRecognitionLike {
@@ -50,6 +50,7 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
  * 입력은 텍스트·음성(마이크), 답변은 텍스트 기본 + 음성으로 듣기(TTS).
  */
 export function CounselCard({ result }: { result: AnalysisResult }) {
+  const { t, locale } = useLocale();
   const [credits, setCredits] = useState(0);
   const [worry, setWorry] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,11 +86,11 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     }
     const Ctor = speechRecognitionCtor();
     if (!Ctor) {
-      setError("이 브라우저는 음성 입력을 지원하지 않아요. 텍스트로 적어 주세요.");
+      setError(t("voiceUnsupported"));
       return;
     }
     const rec = new Ctor();
-    rec.lang = "ko-KR";
+    rec.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
     rec.interimResults = false;
     rec.continuous = false;
     rec.onresult = (event) => {
@@ -99,7 +100,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     rec.onend = () => setListening(false);
     rec.onerror = () => {
       setListening(false);
-      setError("음성을 듣지 못했어요. 다시 눌러 말하거나 텍스트로 적어 주세요.");
+      setError(t("errVoice"));
     };
     recognitionRef.current = rec;
     setError(null);
@@ -120,7 +121,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     }
     const text = `${reply.empathy} ${reply.basis} ${reply.caution} ${reply.hope}`;
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ko-KR";
+    utterance.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
     utterance.rate = 1;
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
@@ -134,7 +135,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     const text = worry.trim();
     if (busy) return;
     if (text.length < 2) {
-      setError("고민을 한 줄만 적어 주세요.");
+      setError(t("errWorry"));
       return;
     }
     if (credits <= 0) {
@@ -182,33 +183,33 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         error?: string;
       };
       if (!res.ok || !data.reply) {
-        setError(data.error ?? "상담에 실패했어요. 잠시 후 다시 시도해 주세요.");
+        setError(data.error ?? t("errCounsel"));
         return;
       }
       setReply(data.reply);
       setCredits(consumeCounselCredit());
       setWorry("");
     } catch {
-      setError("상담에 실패했어요. 잠시 후 다시 시도해 주세요.");
+      setError(t("errCounsel"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="glass mt-3 p-5" aria-label="고민 털어놓기 상담">
+    <section className="glass mt-3 p-5" aria-label={t("counselPayTitle")}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <span className="label-eyebrow">COUNSEL</span>
           <h2 className="section-title mt-1.5 text-[19px] leading-snug">
-            고민, 한 줄만 털어놓아 보세요 💬
+            {t("counselTitle")}
           </h2>
           <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
-            사주 흐름으로 읽어드려요. 1년 리포트 1회 · 3년 리포트 3회 포함
+            {t("counselDesc")}
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-gold/45 bg-gold/12 px-2.5 py-1 text-[11px] font-extrabold text-gold-soft">
-          상담권 {credits}회
+          {t("counselCredits")}{credits}{t("times")}
         </span>
       </div>
 
@@ -220,7 +221,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           <p className="text-[12.5px] font-semibold leading-relaxed text-mint">{reply.hope}</p>
           {ttsSupported ? (
             <button type="button" onClick={toggleSpeak} className="btn-ghost w-full text-[12.5px]">
-              {speaking ? "⏹ 음성 멈추기" : "🔊 음성으로 듣기"}
+              {speaking ? t("stopVoice") : t("listenVoice")}
             </button>
           ) : null}
         </div>
@@ -233,7 +234,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           value={worry}
           onChange={(e) => setWorry(e.target.value.slice(0, 500))}
           rows={2}
-          placeholder="예: 빚이 많고 어떻게 다 갚을지 막막해요"
+          placeholder={t("worryPlaceholder")}
           className="w-full resize-none rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[13px] leading-relaxed text-white placeholder:text-white/35 focus:border-gold/60 focus:outline-none"
         />
         <div className="mt-2 flex gap-2">
@@ -247,26 +248,26 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
                 : "border-white/12 bg-white/5 text-white/75"
             }`}
           >
-            {listening ? "🔴 듣는 중… 눌러서 멈추기" : "🎙 음성으로 말하기"}
+            {listening ? t("listening") : t("speakVoice")}
           </button>
           {credits > 0 ? (
             <button type="button" onClick={submit} disabled={busy} className="btn-primary flex-[1.4]">
-              {busy ? "읽는 중…" : "상담 받기"}
+              {busy ? t("reading") : t("getCounsel")}
             </button>
           ) : (
             <button type="button" onClick={() => setPayOpen(true)} className="btn-primary flex-[1.4]">
-              상담 추가하기 · 2,900원부터
+              {t("addCounsel")}
             </button>
           )}
         </div>
         {!voiceSupported ? (
           <p className="mt-1.5 text-[10.5px] text-white/40">
-            이 브라우저는 음성 입력을 지원하지 않아요. 텍스트로 적어 주세요.
+            {t("voiceUnsupported")}
           </p>
         ) : null}
         {credits <= 0 ? (
           <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
-            1년·3년 리포트를 결제하면 상담권이 함께 들어 있어요. 상담만 따로도 1회 2,900원 · 3회권 5,900원에 받을 수 있어요.
+            {t("counselNote")}
           </p>
         ) : null}
         {error ? (
@@ -275,8 +276,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           </p>
         ) : null}
         <p className="mt-3 text-[10px] leading-relaxed text-white/35">
-          상담 내용은 자기 이해를 위한 참고·오락용이며, 의료·법률·투자 등 전문 판단을 대신하지
-          않아요.
+          {t("counselDisclaimer")}
         </p>
       </div>
 
@@ -294,6 +294,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
 }
 
 function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
+  const { t, locale } = useLocale();
   const config = useMemo(() => getPortOneClientConfig(), []);
   const methods = useMemo(() => availablePaymentMethods(config), [config]);
   const [busyMethod, setBusyMethod] = useState<PaymentMethodId | null>(null);
@@ -314,7 +315,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
       redirectUrl: buildCounselRedirectUrl(window.location.origin, method, pack.id),
     });
     if (!result.success) {
-      setError(result.message ?? "결제가 취소되었습니다.");
+      setError(result.message ?? t("payCancelled"));
       setBusyMethod(null);
       return;
     }
@@ -329,7 +330,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-4 pb-4 backdrop-blur-sm sm:items-center sm:pb-0"
       role="dialog"
       aria-modal="true"
-      aria-label="고민 상담 결제"
+      aria-label={t("counselPayTitle")}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -338,21 +339,21 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="label-eyebrow">COUNSEL</span>
-            <h3 className="section-title mt-1.5 text-[19px]">고민 털어놓기 상담</h3>
+            <h3 className="section-title mt-1.5 text-[19px]">{t("counselPayTitle")}</h3>
             <p className="mt-1 text-[11px] font-bold text-gold-soft/90">
-              결제 즉시 상담권 제공 · 디지털 콘텐츠
+              {t("counselPayDesc")}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="닫기"
+            aria-label={t("close")}
             className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[12px] font-bold text-white/70"
           >
             ✕
           </button>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="상담권 선택">
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="counsel pack">
           {COUNSEL_PACKS.map((option) => {
             const active = packId === option.id;
             return (
@@ -366,22 +367,22 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
                 }`}
               >
                 <p className="text-[12px] font-extrabold text-white">
-                  {option.name}
+                  {option.id === "single" ? (locale==="en"?"1 session":locale==="ja"?"相談1回":locale==="zh"?"咨询1次":"상담 1회") : (locale==="en"?"3-session pass":locale==="ja"?"相談3回券":locale==="zh"?"咨询3次券":"상담 3회권")}
                   {option.id === "triple" ? (
                     <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">
-                      추천
+                      {t("recommended")}
                     </span>
                   ) : null}
                 </p>
                 <p className="mt-1 text-[16px] font-extrabold text-gold-soft">{option.priceLabel}</p>
-                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.note}</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.id === "single" ? (locale==="en"?"A deep read of one worry":locale==="ja"?"悩み一つを深く読みます":locale==="zh"?"深入解读一个烦恼":"고민 하나를 깊게 읽어드려요") : (locale==="en"?"About 1,967 KRW each · whenever worries come":locale==="ja"?"1回約1,967ウォン・悩みのたびに":locale==="zh"?"每次约1,967韩元·有烦恼时随时用":"1회당 약 1,967원 · 고민이 생길 때마다")}</p>
               </button>
             );
           })}
         </div>
         <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
-          고민 하나를 사주 흐름으로 읽어 공감·근거·조심할 점·희망 메시지로 답해드려요.
-          {config?.testMode ? " 테스트 결제 모드라 실제 금액은 청구되지 않아요." : ""}
+          {t("counselPayBody")}
+          {config?.testMode ? t("testModeNote") : ""}
         </p>
         {error ? (
           <p role="alert" className="mt-3 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-3.5 py-3 text-[11.5px] text-rose-100">
@@ -396,7 +397,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
               disabled={busyMethod !== null}
               className="flex w-full items-center justify-center rounded-2xl bg-[#FEE500] px-4 py-3.5 text-[13.5px] font-extrabold text-[#191600] transition active:scale-[0.98] disabled:opacity-60"
             >
-              {busyMethod === "kakaopay" ? "카카오페이 결제창 여는 중…" : `💛 ${PAYMENT_METHOD_LABELS.kakaopay}로 결제하기 · ${pack.priceLabel}`}
+              {busyMethod === "kakaopay" ? t("openingKakao") : `💛 ${PAYMENT_METHOD_LABELS.kakaopay} ${t("payWith")} · ${pack.priceLabel}`}
             </button>
           ) : null}
           {methods.includes("tosspay") ? (
@@ -406,27 +407,27 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
               disabled={busyMethod !== null}
               className="flex w-full items-center justify-center rounded-2xl bg-[#3182F6] px-4 py-3.5 text-[13.5px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60"
             >
-              {busyMethod === "tosspay" ? "토스페이 결제창 여는 중…" : `💙 ${PAYMENT_METHOD_LABELS.tosspay}로 결제하기 · ${pack.priceLabel}`}
+              {busyMethod === "tosspay" ? t("openingToss") : `💙 ${PAYMENT_METHOD_LABELS.tosspay} ${t("payWith")} · ${pack.priceLabel}`}
             </button>
           ) : null}
           {methods.length === 0 ? (
             <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-[12px] text-white/60">
-              결제 수단을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
+              {t("errPayMethod")}
             </p>
           ) : null}
         </div>
         <p className="mt-3 text-center text-[10.5px] leading-relaxed text-white/45">
-          결제하기를 누르면{" "}
+          {t("agreePrefix")}
           <Link href={SITE_CONFIG.links.terms} className="underline decoration-white/30 underline-offset-2">
-            이용약관
+            {t("terms")}
           </Link>{" "}
-          및{" "}
+          {t("andWord")}
           <Link href={SITE_CONFIG.links.refund} className="underline decoration-white/30 underline-offset-2">
-            환불·청약철회 규정
+            {t("refundFull")}
           </Link>
-          에 동의한 것으로 봅니다.
+          {t("agreeSuffix")}
         </p>
-        <button type="button" onClick={onClose} className="btn-ghost mt-3 w-full">닫기</button>
+        <button type="button" onClick={onClose} className="btn-ghost mt-3 w-full">{t("close")}</button>
       </div>
     </div>
   );

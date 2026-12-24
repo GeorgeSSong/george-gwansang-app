@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, type Locale } from "@/lib/i18n";
-import { findAnimal } from "@/lib/animal";
+import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 
 /**
@@ -141,7 +141,7 @@ function loveCopy(score: number, animalName?: string): CardCopy {
 
 
 
-const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve", CardCopy[]>> = {
+const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve"|"lotto", CardCopy[]>> = {
   en: {
     money: [
       {conclusion:"Money is coming in. Keep big spending in check and it will stay.",headline:"A face that attracts money",good:"Strong at saving what you earn.",caution:"Avoid big impulse purchases."},
@@ -163,6 +163,13 @@ const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve", CardCo
       {conclusion:"Possible, if you prepare steadily. Basics decide it.",headline:"Steady preparation wins",good:"Consistency is your weapon.",caution:"Don't keep changing direction."},
       {conclusion:"Not yet — it's preparation time. Fill the gaps first.",headline:"Prepare now, shine later",good:"Potential is there.",caution:"Avoid comparing yourself to others."},
       {conclusion:"Not yet. Build the foundation before the challenge.",headline:"Foundation first",good:"Small wins build confidence.",caution:"Don't take on too much at once."},
+    ],
+    lotto: [
+      {conclusion:"Lucky flow is strong — worth one fun ticket. No guarantees, just for fun.",headline:"A face with lucky timing",good:"Small windfalls find you easily.",caution:"Keep it to a fun amount only."},
+      {conclusion:"Luck is decent. One ticket for fun could surprise you.",headline:"Luck visits sometimes",good:"Good timing sense.",caution:"Don't chase losses."},
+      {conclusion:"Average luck. Enjoy it lightly, don't expect big.",headline:"Luck comes and goes",good:"Occasional small wins.",caution:"Set a small budget."},
+      {conclusion:"Not your lucky stretch. Save the ticket money instead.",headline:"Luck is resting now",good:"Steady saving beats luck.",caution:"Avoid betting big."},
+      {conclusion:"Luck is quiet now. Skip it and keep your money.",headline:"Keep your wallet closed",good:"Your real luck is in steady work.",caution:"Never borrow to bet."},
     ],
   },
   ja: {
@@ -187,6 +194,13 @@ const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve", CardCo
       {conclusion:"まだ準備の時期です。弱点を埋めて。",headline:"今準備すれば後で光る",good:"可能性はあります。",caution:"人と比べすぎないで。"},
       {conclusion:"まだです。挑戦の前に土台を作って。",headline:"まず土台作り",good:"小さな成功が自信に。",caution:"一度に抱えすぎないで。"},
     ],
+    lotto: [
+      {conclusion:"運の流れが強いです。楽しみで1枚買う価値あり。当選保証なし、楽しみとして。",headline:"運のタイミングが良い顔",good:"小さな臨時収入が入りやすいです。",caution:"楽しめる金額だけに。"},
+      {conclusion:"運はまずまず。楽しみで1枚なら驚きがあるかも。",headline:"運が時々訪れる",good:"タイミング感覚が良いです。",caution:"負けを取り返そうとしないで。"},
+      {conclusion:"運は普通。軽く楽しんで、大きく期待しないで。",headline:"運は行ったり来たり",good:"たまに小さな当たり。",caution:"小さな予算を決めて。"},
+      {conclusion:"運の時期ではありません。買うお金を貯めて。",headline:"運は今休んでいます",good:"地道な貯金が運に勝ります。",caution:"大きく賭けないで。"},
+      {conclusion:"運は静かです。買わずにお金を守って。",headline:"財布を閉じておいて",good:"本当の運は地道な仕事に。",caution:"借りてまで賭けないで。"},
+    ],
   },
   zh: {
     money: [
@@ -210,6 +224,13 @@ const L10N: Record<Exclude<Locale,"ko">, Record<"money"|"love"|"achieve", CardCo
       {conclusion:"还不是时候，先准备。先补齐短板。",headline:"现在准备，以后发光",good:"潜力是有的。",caution:"不要总和别人比较。"},
       {conclusion:"还不是时候。挑战前先打基础。",headline:"先打基础",good:"小胜利积累信心。",caution:"不要一次承担太多。"},
     ],
+    lotto: [
+      {conclusion:"运气流很强，值得买一张玩玩。不保证中奖，仅供娱乐。",headline:"运气时机好的脸",good:"容易有小额意外之财。",caution:"只花娱乐金额。"},
+      {conclusion:"运气还不错。买一张玩玩可能有惊喜。",headline:"运气偶尔光顾",good:"时机感不错。",caution:"不要追输。"},
+      {conclusion:"运气一般。轻松玩玩，不要期待太高。",headline:"运气来来去去",good:"偶尔小奖。",caution:"设定小预算。"},
+      {conclusion:"不是运气好的时期。把买彩票的钱存起来吧。",headline:"运气正在休息",good:"踏实存钱胜过运气。",caution:"不要大额下注。"},
+      {conclusion:"运气很安静。跳过它，守住你的钱。",headline:"关好钱包",good:"真正的运气在踏实工作。",caution:"绝不要借钱下注。"},
+    ],
   },
 };
 function band(score:number){return score>=88?0:score>=80?1:score>=72?2:score>=64?3:4;}
@@ -220,13 +241,20 @@ function achieveCopy(score:number):CardCopy{
   if(score>=64)return{conclusion:"아직은 준비할 때예요. 약한 부분부터 채우면 합격·사업 모두 열려요.",headline:"준비하면 빛나는 얼굴이에요",good:"가능성은 충분해요. 부족한 한 가지만 정해서 채우세요.",caution:"남과 비교하며 조급해하지 마세요."};
   return{conclusion:"아직 아니에요. 지금은 도전보다 기초를 다지는 게 먼저예요.",headline:"기초부터 다지면 되는 얼굴이에요",good:"작은 성공을 쌓으면 자신감이 붙어요.",caution:"한 번에 너무 많이 벌이지 마세요."};
 }
-function localizedCopy(kind:"money"|"love"|"achieve",score:number,locale:Locale,animalName?:string):CardCopy{
-  if(locale==="ko")return kind==="money"?moneyCopy(score):kind==="love"?loveCopy(score,animalName):achieveCopy(score);
+function lottoCopy(score:number):CardCopy{
+  if(score>=88)return{conclusion:"행운 흐름이 강해요. 재미로 한 장 사볼 만해요. 당첨 보장은 아니고 재미로만요.",headline:"행운 타이밍이 좋은 얼굴이에요",good:"작은 횡재가 붙기 쉬운 흐름이에요. 기분 좋은 날 골라보세요.",caution:"재미로 살 금액만 정해두세요."};
+  if(score>=80)return{conclusion:"운이 괜찮아요. 재미로 한 장이면 의외의 기쁨이 있을 수 있어요.",headline:"행운이 가끔 찾아오는 얼굴이에요",good:"타이밍 감각이 좋아요. 끌리는 날이 좋은 날이에요.",caution:"잃은 돈 만회하려고 더 사지 마세요."};
+  if(score>=72)return{conclusion:"운은 보통이에요. 가볍게 즐기고 큰 기대는 하지 마세요.",headline:"행운이 오락가락하는 얼굴이에요",good:"가끔 작은 당첨 기운이 보여요.",caution:"한 달 예산을 작게 정해두세요."};
+  if(score>=64)return{conclusion:"지금은 행운 구간이 아니에요. 살 돈을 모으는 쪽이 나아요.",headline:"행운이 쉬어가는 시기예요",good:"꾸준히 모으는 돈이 로또보다 확실해요.",caution:"크게 거는 건 피하세요."};
+  return{conclusion:"행운이 조용해요. 이번엔 건너뛰고 돈을 지키세요.",headline:"지갑을 닫아둘 시기예요",good:"진짜 행운은 일해서 버는 돈에 있어요.",caution:"빌려서 사는 건 절대 금지예요."};
+}
+function localizedCopy(kind:"money"|"love"|"achieve"|"lotto",score:number,locale:Locale,animalName?:string):CardCopy{
+  if(locale==="ko")return kind==="money"?moneyCopy(score):kind==="love"?loveCopy(score,animalName):kind==="lotto"?lottoCopy(score):achieveCopy(score);
   return L10N[locale][kind][band(score)];
 }
-function localizedTiming(kind:"money"|"love"|"achieve",locale:Locale,timeline:TimelineItem[]|undefined):string{
-  if(locale==="ko")return kind==="achieve"?"급하게 결과를 재촉하지 마세요. 매일 조금씩이 가장 빨라요.":timingHint(timeline,kind);
-  const m={en:{money:"Don't rush. Saving calmly attracts money.",love:"Smile and speak first — it works better than waiting.",achieve:"Don't rush results. A little every day is fastest."},ja:{money:"急がないで。落ち着いて貯めればお金が付きます。",love:"待つより先に笑って声をかけて。",achieve:"結果を急がないで。毎日少しずつが最速です。"},zh:{money:"不要着急。 calmly存钱，钱会靠近。".replace(" calmly","冷静"),love:"比起等待，先微笑开口更顺利。",achieve:"不要催结果。每天一点最快。"}} as const;
+function localizedTiming(kind:"money"|"love"|"achieve"|"lotto",locale:Locale,timeline:TimelineItem[]|undefined):string{
+  if(locale==="ko")return kind==="achieve"?"급하게 결과를 재촉하지 마세요. 매일 조금씩이 가장 빨라요.":kind==="lotto"?"재미로만 즐기세요. 당첨은 보장할 수 없어요.":timingHint(timeline,kind);
+  const m={en:{money:"Don't rush. Saving calmly attracts money.",love:"Smile and speak first — it works better than waiting.",achieve:"Don't rush results. A little every day is fastest.",lotto:"Just for fun — winning is never guaranteed."},ja:{money:"急がないで。落ち着いて貯めればお金が付きます。",love:"待つより先に笑って声をかけて。",achieve:"結果を急がないで。毎日少しずつが最速です。",lotto:"楽しみとして。当選は保証できません。"},zh:{money:"不要着急。 calmly存钱，钱会靠近。".replace(" calmly","冷静"),love:"比起等待，先微笑开口更顺利。",achieve:"不要催结果。每天一点最快。",lotto:"仅供娱乐，中奖无法保证。"}} as const;
   return m[locale][kind];
 }
 
@@ -258,7 +286,7 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
 
 /** 나와 어울리는 인연의 얼굴 — 성별 자동 구분 후 결과 화면에서 바로 생성 */
 function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const myGender: Gender =
     result.profile?.gender && result.profile.gender !== "unspecified"
       ? result.profile.gender
@@ -361,11 +389,11 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         </button>
       </div>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
-        내 얼굴 분위기와 잘 맞는 {partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.
+        {locale === "ko" ? `내 얼굴 분위기와 잘 맞는 ${partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.` : locale === "en" ? `A ${partner === "female" ? "woman" : "man"} whose vibe matches yours.` : locale === "ja" ? `あなたの雰囲気に合う${partner === "female" ? "女性" : "男性"}の顔です。` : `与你的气质相配的${partner === "female" ? "女生" : "男生"}的脸。`}
       </p>
       <p className="mt-2 rounded-xl border border-pink-300/25 bg-black/20 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-pink-100/90">
-        {t("partnerIs")} {profile.animal} · {profile.traitsKo}
-        <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span>
+        {t("partnerIs")} {localizedAnimalBase(profile.animal.replace(/상$/, ""), locale)} · {locale === "ko" ? profile.traitsKo : profile.traitsEn}
+        {locale === "ko" ? <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span> : null}
       </p>
 
       {state === "loading" && (
@@ -379,7 +407,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={image}
-          alt="나와 어울리는 가상의 인연 얼굴"
+          alt="virtual soulmate face"
           className="mt-3 aspect-square w-full rounded-xl object-cover"
         />
       )}
@@ -412,6 +440,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
   const loveScore = clampScore(result.fortunes?.love?.score, result.score ?? 70);
   const achieveScore = clampScore(result.fortunes?.career?.score, result.score ?? 70);
+  const lottoScore = clampScore(Math.round(((result.fortunes?.wealth?.score ?? 70) + (result.fortunes?.overall?.score ?? result.score ?? 70)) / 2), result.score ?? 70);
 
   const cards = [
     {
@@ -441,13 +470,23 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       score: achieveScore,
       copy: localizedCopy("achieve", achieveScore, locale),
       timing: localizedTiming("achieve", locale, result.timeline),
-      accent: "border-emerald-400/45 bg-linear-to-br from-emerald-500/16 via-teal-500/10 to-transparent col-span-2",
+      accent: "border-emerald-400/45 bg-linear-to-br from-emerald-500/16 via-teal-500/10 to-transparent",
       scoreClass: "text-emerald-200",
+    },
+    {
+      key: "lotto" as const,
+      emoji: "🎰",
+      label: t("lotto"),
+      score: lottoScore,
+      copy: localizedCopy("lotto", lottoScore, locale),
+      timing: localizedTiming("lotto", locale, result.timeline),
+      accent: "border-yellow-400/45 bg-linear-to-br from-yellow-500/16 via-orange-500/10 to-transparent",
+      scoreClass: "text-yellow-200",
     },
   ];
 
   return (
-    <section aria-label="금전운·인연운 핵심 서머리" className="mt-3 fade-up">
+    <section aria-label="summary" className="mt-3 fade-up">
       <div className="grid grid-cols-2 gap-2.5">
         {cards.map((card) => (
           <article

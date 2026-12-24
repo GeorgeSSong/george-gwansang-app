@@ -10,11 +10,13 @@ import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useLocale } from "@/lib/i18n";
+import { localizedAnimalName } from "@/lib/animal";
+import { translateResult } from "@/lib/translate-result";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel, honorificName } from "@/config/site";
 import {
   BEAUTY_PRESETS,
-  beautyChipLabel,
+  beautyLabel,
   beautyPreset,
   defaultBeautyModeForGender,
   renderBeautifiedPreview,
@@ -46,22 +48,36 @@ type ViewState =
   | { kind: "ready"; result: AnalysisResult };
 
 const FORTUNE_META: Record<FortuneKey, { label: string; emoji: string }> = {
-  wealth: { label: "재물운", emoji: "💰" },
-  love: { label: "연애운", emoji: "💘" },
-  career: { label: "직장·사업운", emoji: "🚀" },
-  yearly: { label: "올해 대운", emoji: "🌟" },
-  overall: { label: "총운", emoji: "✨" },
+  wealth: { label: "wealth", emoji: "💰" },
+  love: { label: "loveF", emoji: "💘" },
+  career: { label: "careerF", emoji: "🚀" },
+  yearly: { label: "yearlyF", emoji: "🌟" },
+  overall: { label: "overallF", emoji: "✨" },
 };
 
+function focusKey(focus: string): "wealth"|"loveF"|"careerF"|"overallF" { return focus==="wealth"?"wealth":focus==="love"?"loveF":focus==="career"?"careerF":"overallF"; }
 const FORTUNE_ORDER: FortuneKey[] = ["wealth", "love", "career", "yearly", "overall"];
 
 export function ResultClient({ shareParam }: { shareParam: string | null }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [state, setState] = useState<ViewState>({ kind: "loading" });
 
   const handleResultUpdate = useCallback((result: AnalysisResult) => {
     setState({ kind: "ready", result });
   }, []);
+
+  const [translated, setTranslated] = useState<AnalysisResult | null>(null);
+  const [translating, setTranslating] = useState(false);
+  useEffect(() => {
+    if (state.kind !== "ready") return;
+    let cancelled = false;
+    setTranslating(true);
+    translateResult(state.result, locale)
+      .then((r) => { if (!cancelled) setTranslated(r); })
+      .catch(() => { if (!cancelled) setTranslated(state.result); })
+      .finally(() => { if (!cancelled) setTranslating(false); });
+    return () => { cancelled = true; };
+  }, [state, locale]);
 
   useEffect(() => {
     if (shareParam) {
@@ -76,7 +92,7 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
   if (state.kind === "loading") return <LoadingView />;
   if (state.kind === "shared") return <SharedView payload={state.payload} />;
   if (state.kind === "empty") return <EmptyView />;
-  return <ReportView result={state.result} onResultUpdate={handleResultUpdate} />;
+  return <>{translating ? <div className="fixed left-1/2 top-3 z-[70] -translate-x-1/2 rounded-full bg-white px-3 py-1.5 text-[11px] font-extrabold text-black shadow">{t("translating")}</div> : null}<ReportView result={translated ?? state.result} onResultUpdate={handleResultUpdate} /></>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -84,6 +100,7 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
 /* ------------------------------------------------------------------ */
 
 function LoadingView() {
+  const { t } = useLocale();
   return (
     <div className="app-shell">
       <SiteHeader />
@@ -93,7 +110,7 @@ function LoadingView() {
           aria-hidden="true"
         />
         <p className="mt-4 text-[13px] font-semibold text-white/60">
-          리포트를 불러오는 중이에요…
+          {t("loadingReport")}
         </p>
       </div>
       <SiteFooter />
@@ -102,6 +119,7 @@ function LoadingView() {
 }
 
 function EmptyView() {
+  const { t } = useLocale();
   return (
     <div className="app-shell">
       <SiteHeader
@@ -110,7 +128,7 @@ function EmptyView() {
             href="/"
             className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
           >
-            ← 홈
+            {t("home")}
           </Link>
         }
       />
@@ -118,21 +136,20 @@ function EmptyView() {
         <span className="text-[34px]" aria-hidden="true">
           🔮
         </span>
-        <h1 className="section-title mt-3 text-[22px]">아직 불러올 리포트가 없어요</h1>
+        <h1 className="section-title mt-3 text-[22px]">{t("noReport")}</h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
-          관상과 사주는 서버에 저장되지 않아요. 얼굴 사진 한 장만 올리면 바로 무료로 확인할 수
-          있고, 생년월일을 넣으면 사주 결합 풀이까지 더해져요.
+          {t("noReportDesc")}
           {SITE_CONFIG.preopen.free3m ? (
             <>
-              {" "}지금은 🌟 프리오픈 감사 이벤트로 3개월(1,900원) 집중 운세까지 전원 무료예요.
+              {" "}{t("preopenFree3m")}
             </>
           ) : null}
         </p>
         <Link href="/reading" className="btn-primary mt-5">
-          ✦ 내 관상 무료로 보기
+          {t("seeFree")}
         </Link>
         <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
-          사진 없이 데모로 체험하기
+          {t("demoTry")}
         </Link>
       </div>
       <SiteFooter />
@@ -155,7 +172,7 @@ function SharedView({ payload }: { payload: SharePayload }) {
             href="/"
             className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
           >
-            ← 홈
+            {t("home")}
           </Link>
         }
       />
@@ -163,46 +180,39 @@ function SharedView({ payload }: { payload: SharePayload }) {
       <div className="mt-8 fade-up">
         <span className="label-eyebrow">SHARED READING</span>
         <h1 className="section-title mt-2 text-[24px] leading-snug">
-          {callName}의 관상 요약이
-          <br />
-          도착했어요 ✦
+          {callName}{t("sharedArrived")}
         </h1>
       </div>
 
       <section className="glass-strong mt-5 p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-gold-soft/90">{callName}의 한 줄 관상</p>
+            <p className="text-[11px] font-bold text-gold-soft/90">{callName}{t("oneLineOf")}</p>
             <h2 className="section-title mt-1.5 text-[22px] leading-snug">{payload.t}</h2>
           </div>
           <ScoreRing score={payload.s} size={96} />
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="chip">🐾 동물상 · {payload.a}</span>
-          <span className="chip">✦ 기운 · {payload.e}</span>
+          <span className="chip">🐾 {t("animal")} · {payload.a}</span>
+          <span className="chip">✦ {t("energy")} · {payload.e}</span>
         </div>
 
         <p className="mt-4 text-[12px] leading-relaxed text-white/55">
-          이 링크에는 공유용 요약만 담겨 있어요. 얼굴 사진과 생년월일 등 개인 정보는 포함되지
-          않습니다.
+          {t("sharedNote")}
         </p>
       </section>
 
       <section className="glass mt-4 p-5 text-center">
-        <h2 className="section-title text-[18px]">나도 궁금하지 않으세요?</h2>
+        <h2 className="section-title text-[18px]">{t("curiousToo")}</h2>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/65">
-          얼굴 사진 한 장만으로 {t("facePoints")}와 관상 운세를, 생년월일을 넣으면 사주
-          결합 풀이까지 무료로 확인해 보세요.
-          {SITE_CONFIG.preopen.free3m
-            ? " 지금은 프리오픈 감사 이벤트로 3개월(1,900원) 집중 운세까지 전원 무료!"
-            : ""}
+          {t("sharedCta")}{SITE_CONFIG.preopen.free3m ? ` ${t("preopenFree3m")}` : ""}
         </p>
         <Link href="/reading" className="btn-primary mt-4">
-          ✦ 나도 내 관상 무료로 보기
+          {t("seeMineFree")}
         </Link>
         <Link href="/reading?demo=1" className="btn-ghost mt-2.5 w-full">
-          사진 없이 데모로 체험하기
+          {t("demoTry")}
         </Link>
       </section>
 
@@ -249,7 +259,7 @@ function BeautyThumb({ photo, mode }: { photo: string; mode: BeautyMode }) {
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={`${beautyPreset(mode).name} 보정 셀카`} className="h-full w-full object-cover" />
+    <img src={src} alt="selfie" className="h-full w-full object-cover" />
   );
 }
 
@@ -264,7 +274,7 @@ function ReportView({
   result: AnalysisResult;
   onResultUpdate: (result: AnalysisResult) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [toast, setToast] = useState<string | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
   const [siteShareBusy, setSiteShareBusy] = useState(false);
@@ -348,14 +358,14 @@ function ReportView({
         ]);
         showToast(
           copied
-            ? "결과 카드 공유 준비 완료! 사이트 링크도 복사해 뒀어요"
-            : "결과 카드 공유 준비 완료!",
+            ? t("toastCardCopied")
+            : t("toastCard"),
         );
       } else if (outcome === "failed") {
-        showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+        showToast(t("toastCardFail"));
       }
     } catch {
-      showToast("이미지를 만들지 못했어요. 다시 시도해 주세요");
+      showToast(t("toastCardFail"));
     } finally {
       setCardBusy(false);
     }
@@ -374,7 +384,7 @@ function ReportView({
             text: SHARE_RECOMMEND_TEXT,
             url: SHARE_KAKAO_URL,
           });
-          showToast("카톡·친구에게 사이트 링크를 보냈어요");
+          showToast(t("toastSent"));
           return;
         } catch (error) {
           if (error instanceof Error && error.name === "AbortError") return;
@@ -384,8 +394,8 @@ function ReportView({
       const ok = await copyText(`${SHARE_RECOMMEND_TEXT}\n${SHARE_KAKAO_URL}`);
       showToast(
         ok
-          ? "사이트 링크를 복사했어요! 카톡에 붙여넣어 보내보세요"
-          : "복사에 실패했어요. 잠시 후 다시 시도해 주세요",
+          ? t("toastCopied")
+          : t("toastCopyFail"),
       );
     } finally {
       setSiteShareBusy(false);
@@ -395,7 +405,7 @@ function ReportView({
   function handleQuickUpdated(next: AnalysisResult) {
     onResultUpdate(next);
     setSajuOpen(false);
-    showToast("사주 결합 풀이로 리포트를 새로 만들었어요 ✨");
+    showToast(t("toastSajuDone"));
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -417,10 +427,10 @@ function ReportView({
 
   const pillars: Array<{ key: string; label: string; value: string | null }> = saju
     ? [
-        { key: "year", label: "년주", value: saju.pillars.year },
-        { key: "month", label: "월주", value: saju.pillars.month },
-        { key: "day", label: "일주", value: saju.pillars.day },
-        { key: "hour", label: "시주", value: saju.pillars.hour },
+        { key: "year", label: "yearP", value: saju.pillars.year },
+        { key: "month", label: "monthP", value: saju.pillars.month },
+        { key: "day", label: "dayP", value: saju.pillars.day },
+        { key: "hour", label: "hourP", value: saju.pillars.hour },
       ]
     : [];
 
@@ -430,9 +440,9 @@ function ReportView({
         right={
           <Link
             href="/reading"
-            className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
+            className="shrink-0 whitespace-nowrap rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
           >
-            다시 보기
+            {t("again")}
           </Link>
         }
       />
@@ -444,7 +454,7 @@ function ReportView({
           className="mt-4 scroll-mt-4 rounded-2xl border border-gold/60 bg-linear-to-br from-gold/20 via-violet-500/15 to-gold/10 p-4 shadow-[0_14px_44px_-20px_rgba(242,198,109,0.85)] fade-up"
         >
           <p className="text-[12.5px] font-extrabold leading-relaxed text-gold-soft">
-            ✨ 생년월일을 넣으면 사주까지 결합해 더 정확해져요
+            {t("sajuBoost")}
           </p>
           <button
             type="button"
@@ -452,17 +462,16 @@ function ReportView({
             aria-expanded={sajuOpen}
             className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-linear-to-r from-gold-soft to-gold px-4 py-2.5 text-[12.5px] font-extrabold text-[#1a1025] shadow-[0_8px_24px_-10px_rgba(242,198,109,0.9)] transition active:scale-[0.98]"
           >
-            {sajuOpen ? "접기 ▲" : "🪐 사주 정보 추가하기"}
+            {sajuOpen ? t("collapse") : t("addSaju")}
           </button>
           {sajuOpen ? (
             canQuickReanalyze ? (
               <SajuQuickForm result={result} photoDataUrl={photo} onUpdated={handleQuickUpdated} />
             ) : (
               <div className="mt-3 rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-white/70">
-                업로드한 사진 정보가 유실되어 바로 재분석할 수 없어요. 번거롭지만 사진을 다시
-                올려 주세요.
+                {t("photoLost")}
                 <Link href="/reading" className="btn-ghost mt-2.5 w-full text-[12.5px]">
-                  📷 사진 다시 올리고 분석하기
+                  {t("reupload")}
                 </Link>
               </div>
             )
@@ -472,7 +481,7 @@ function ReportView({
 
       {demo ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[11.5px] leading-relaxed text-gold-soft">
-          <strong className="font-extrabold">데모 모드</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
+          <strong className="font-extrabold">{t("demoMode")}</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
         </div>
       ) : null}
 
@@ -499,18 +508,17 @@ function ReportView({
                 </div>
                 <div className="min-w-0">
                   <p className="text-[11.5px] font-extrabold text-gold-soft">
-                    {beautyChipLabel(beautyMode)} {beautyPreset(beautyMode).name} 필터 적용
+                    {beautyLabel(beautyMode, locale).chip} {beautyLabel(beautyMode, locale).name} {t("filterApplied")}
                   </p>
                   <p className="mt-0.5 text-[10.5px] leading-snug text-white/50">
-                    화면과 결과 카드에서만 보정했어요. AI 분석에는 보정 전 원본(압축본)이 쓰이고,
-                    사진은 서버에 저장되지 않아요.
+                    {t("filterNote")}
                   </p>
                 </div>
               </div>
               <div
                 className="mt-2 grid grid-cols-4 gap-1.5"
                 role="group"
-                aria-label="결과 사진 뷰티 프리셋 선택"
+                aria-label="beauty preset"
               >
                 {BEAUTY_PRESETS.map((preset) => {
                   const active = beautyMode === preset.id;
@@ -526,7 +534,7 @@ function ReportView({
                           : "border-white/12 bg-white/5 text-white/60"
                       }`}
                     >
-                      {preset.chip}
+                      {beautyLabel(preset.id, locale).chip}
                     </button>
                   );
                 })}
@@ -535,9 +543,9 @@ function ReportView({
           ) : null}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="label-eyebrow">{callName}의 관상 리포트</span>
+            <span className="label-eyebrow">{callName}{t("reportTitle")}</span>
             <span className="rounded-full border border-white/12 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-white/55">
-              {focusLabel(result.profile.focus)} 관심
+              {t(focusKey(result.profile.focus))} {t("interest")}
             </span>
           </div>
 
@@ -555,7 +563,7 @@ function ReportView({
                 <p className="text-[10px] font-bold tracking-wide text-white/45">{t("animal")}</p>
                 <p className="mt-0.5 text-[17px] font-black leading-snug text-white">
                   <span aria-hidden="true">{result.animal.emoji} </span>
-                  {result.animal.displayName ?? result.animal.name}
+                  {localizedAnimalName(result.animal, locale)}
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-white/65">
                   {result.animal.reason}
@@ -590,7 +598,7 @@ function ReportView({
       <section className="mt-8">
         <div className="star-divider">FACE READING</div>
         <h2 className="section-title mt-4 text-center text-[20px]">
-          이목구비 3대 포인트
+          {t("facePointsTitle")}
         </h2>
         <div className="mt-4 space-y-2">
           {result.features.map((feature) => (
@@ -616,9 +624,9 @@ function ReportView({
         <section className="mt-6">
           <div className="glass p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-extrabold text-white">사주 팔자</h2>
+              <h2 className="text-[14px] font-extrabold text-white">{t("sajuPillars")}</h2>
               <span className="text-[11px] font-semibold text-white/50">
-                {saju.zodiac}띠 · 일간 {saju.dayMaster}
+                {saju.zodiac}{t("zodiacSuffix")} · {t("dayMaster")} {saju.dayMaster}
               </span>
             </div>
             <div className="mt-3 grid grid-cols-4 gap-2">
@@ -631,14 +639,14 @@ function ReportView({
                       : "border-white/10 bg-white/5"
                   }`}
                 >
-                  <p className="text-[10px] font-bold text-white/45">{pillar.label}</p>
+                  <p className="text-[10px] font-bold text-white/45">{t(pillar.label as never)}</p>
                   {pillar.value ? (
                     <p className="mt-1 font-serif text-[19px] font-extrabold leading-none">
                       <span className="text-gold-soft">{pillar.value.charAt(0)}</span>
                       <span className="text-white">{pillar.value.charAt(1)}</span>
                     </p>
                   ) : (
-                    <p className="mt-1 text-[13px] font-bold leading-[19px] text-white/40">모름</p>
+                    <p className="mt-1 text-[13px] font-bold leading-[19px] text-white/40">{t("unknown")}</p>
                   )}
                 </div>
               ))}
@@ -649,7 +657,7 @@ function ReportView({
       ) : (
         <section className="mt-6">
           <div className="rounded-2xl border border-lilac/25 bg-violet-500/10 p-3.5">
-            <p className="text-[11px] font-extrabold tracking-wide text-lilac">관상 핵심 인사이트</p>
+            <p className="text-[11px] font-extrabold tracking-wide text-lilac">{t("coreInsight")}</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/78">{result.sajuInsight}</p>
           </div>
         </section>
@@ -659,7 +667,7 @@ function ReportView({
       <section className="mt-8">
         <div className="star-divider">FORTUNE</div>
         <h2 className="section-title mt-4 text-center text-[20px]">
-          {saju ? "관상 × 사주 운세 풀이" : "관상 운세 풀이"}
+          {saju ? t("fortuneReadingSaju") : t("fortuneReading")}
         </h2>
 
         <div className="mt-4 grid grid-cols-5 gap-1.5">
@@ -673,14 +681,14 @@ function ReportView({
               }`}
             >
               <p className="text-[14px]" aria-hidden="true">{FORTUNE_META[key].emoji}</p>
-              <p className="mt-0.5 text-[9.5px] font-bold text-white/55">{FORTUNE_META[key].label}</p>
+              <p className="mt-0.5 text-[9.5px] font-bold text-white/55">{t(FORTUNE_META[key].label as never)}</p>
               <p className="text-[14px] font-extrabold text-gold-soft">{result.fortunes[key].score}</p>
             </div>
           ))}
         </div>
         <article className="gold-frame mt-2.5 p-4">
           <p className="text-[11px] font-extrabold text-gold-soft">
-            {FORTUNE_META[result.profile.focus].emoji} {FORTUNE_META[result.profile.focus].label} · {result.fortunes[result.profile.focus].score}/100
+            {FORTUNE_META[result.profile.focus].emoji} {t(FORTUNE_META[result.profile.focus].label as never)} · {result.fortunes[result.profile.focus].score}/100
           </p>
           <h3 className="mt-1.5 text-[15px] font-extrabold text-white">
             {result.fortunes[result.profile.focus].headline}
@@ -713,7 +721,7 @@ function ReportView({
       {/* 공유 */}
       <section className="mt-8">
         <div className="star-divider">SHARE</div>
-        <h2 className="section-title mt-4 text-center text-[20px]">친구에게 공유하기</h2>
+        <h2 className="section-title mt-4 text-center text-[20px]">{t("shareTitle")}</h2>
         <div className="glass mt-4 space-y-2.5 p-4">
           <button
             type="button"
@@ -721,7 +729,7 @@ function ReportView({
             disabled={cardBusy}
             className="btn-primary"
           >
-            {cardBusy ? "카드 만드는 중…" : "📸 결과 카드 저장 · 공유"}
+            {cardBusy ? t("makingCard") : t("saveCard")}
           </button>
           <button
             type="button"
@@ -729,16 +737,16 @@ function ReportView({
             disabled={siteShareBusy}
             className="btn-primary"
           >
-            {siteShareBusy ? "여는 중…" : "🔗 카톡·친구에게 사이트 링크 보내기"}
+            {siteShareBusy ? t("opening") : t("shareLink")}
           </button>
           <Link href="/reading" className="btn-ghost w-full">
-            🔮 다른 사람 관상도 보기
+            {t("seeOther")}
           </Link>
         </div>
       </section>
 
       <p className="mt-8 text-center text-[10.5px] leading-relaxed text-white/35">
-        {SITE_CONFIG.legal.disclaimer}
+        {t("disclaimer")}
       </p>
 
       <SiteFooter />

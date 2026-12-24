@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
-import { storedLocale } from "@/lib/i18n";
+import { storedLocale, useLocale } from "@/lib/i18n";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/lib/image";
 import {
   BEAUTY_PRESETS,
+  beautyLabel,
   beautyPreset,
   renderBeautifiedPreview,
   type BeautyMode,
@@ -72,15 +73,10 @@ function ensureBeautified(cache: BeautyCache, mode: ProcessedBeautyMode): Promis
   return job;
 }
 
-const LOADING_MESSAGES_FACE_ONLY = [
-  "얼굴의 삼정과 이목구비를 읽고 있어요",
-  "동물상과 아키타입을 찾고 있어요",
-  "타고난 기운의 결을 살펴보는 중이에요",
-  "관상의 흐름을 하나의 이야기로 엮는 중이에요",
-  "마지막으로 리포트를 다듬고 있어요",
-];
+const LOADING_KEYS = ["load1","load2","load3","load4","load5"] as const;
 
 export function ReadingForm({ demoMode }: { demoMode: boolean }) {
+  const { t, locale } = useLocale();
   const router = useRouter();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
@@ -113,7 +109,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const [loadingStep, setLoadingStep] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const loadingMessages = LOADING_MESSAGES_FACE_ONLY;
+  const loadingMessages = LOADING_KEYS.map((k) => t(k));
 
   useEffect(() => {
     if (!submitting) {
@@ -121,7 +117,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       return;
     }
     const timer = setInterval(() => {
-      setLoadingStep((s) => Math.min(s + 1, LOADING_MESSAGES_FACE_ONLY.length - 1));
+      setLoadingStep((s) => Math.min(s + 1, LOADING_KEYS.length - 1));
     }, 2600);
     return () => clearInterval(timer);
   }, [submitting]);
@@ -283,7 +279,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           setPhotoError(
             error instanceof ImagePrepError
               ? error.message
-              : "사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.",
+              : t("errPhotoProcess"),
           );
         }
         return { photo: null, rejected: false };
@@ -327,8 +323,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
   function validate(): string | null {
     // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
-    if (!photo && !rawPreviewUrl && !demoMode) return "얼굴 사진을 추가해 주세요.";
-    if (!consent) return "사진 처리 및 분석 안내에 동의해 주세요.";
+    if (!photo && !rawPreviewUrl && !demoMode) return t("errPhotoAdd");
+    if (!consent) return t("errConsent");
     return null;
   }
 
@@ -351,7 +347,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
 
     const imageData = currentPhoto?.dataUrl ?? (demoMode ? makeDemoPlaceholderImage() : "");
     if (!imageData) {
-      setSubmitError("얼굴 사진을 추가해 주세요.");
+      setSubmitError(t("errPhotoAdd"));
       return;
     }
 
@@ -413,7 +409,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       }
 
       if (!response.ok || !data?.result) {
-        throw new Error(data?.error || "분석에 실패했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data?.error || t("errAnalyze"));
       }
 
       // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
@@ -429,12 +425,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
       router.push("/result");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
-        setSubmitError("시간이 조금 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.");
+        setSubmitError(t("errSlow"));
       } else {
         setSubmitError(
           error instanceof Error && error.message
             ? error.message
-            : "분석 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+            : t("errAnalyze2"),
         );
       }
       setSubmitting(false);
@@ -451,27 +447,25 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             href="/"
             className="rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
           >
-            ← 홈
+            {t("home")}
           </Link>
         }
       />
 
       <div className="mt-6 text-center fade-up">
-        <h1 className="section-title text-[25px] leading-tight">셀카 한 장이면 끝나요</h1>
+        <h1 className="section-title text-[25px] leading-tight">{t("oneSelfie")}</h1>
         <p className="mt-2 text-[12.5px] text-white/60">
-          사진만 올리면 동물상·관상·운세를 바로 보여드려요.
+          {t("oneSelfieDesc")}
           {SITE_CONFIG.preopen.free3m ? (
-            <strong className="text-gold-soft"> 지금은 3개월 운세까지 무료!</strong>
+            <strong className="text-gold-soft">{t("free3mStrong")}</strong>
           ) : null}
         </p>
-        <p className="mt-1 text-[11px] text-white/40">이름·생년월일은 결과 화면에서 추가할 수 있어요.</p>
+        <p className="mt-1 text-[11px] text-white/40">{t("addLater")}</p>
       </div>
 
       {demoMode ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[12px] leading-relaxed text-gold-soft">
-          <strong className="font-extrabold">데모 체험 모드</strong> — 사진을 올리지 않아도
-          아래 정보만으로 샘플 리포트를 볼 수 있어요. 사진을 올리면 그 사진은 사용되지 않고
-          즉시 폐기됩니다.
+          <strong className="font-extrabold">{t("demoMode")}</strong>{t("demoDesc")}
         </div>
       ) : null}
 
@@ -480,10 +474,10 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         <section ref={photoSectionRef} className="glass-strong p-4">
           <div className="flex items-center justify-between">
             <h2 className="field-label text-[14px]">
-              얼굴 사진
+              {t("facePhoto")}
             </h2>
             <span className="text-[10.5px] font-semibold text-white/40">
-              768px · 300KB 이하 자동 압축
+              {t("compressNote")}
             </span>
           </div>
 
@@ -493,16 +487,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               className="mt-3 rounded-2xl border border-rose-400/45 bg-rose-500/10 px-4 py-3.5"
             >
               <p className="flex items-center gap-2 text-[13.5px] font-extrabold text-rose-100">
-                <span aria-hidden="true">📷</span> {FACE_REJECTION_TITLE}
+                <span aria-hidden="true">📷</span> {t("rejectTitle")}
               </p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-rose-50/85">
-                동물·사물·풍경 사진 대신{" "}
-                <strong className="text-white">사람 얼굴이 또렷하게 나온 사진</strong>으로 다시 찍거나
-                올려 주세요.
+                {t("rejectDesc")}
               </p>
               {faceRejection.detail ? (
                 <p className="mt-1 text-[11px] leading-relaxed text-rose-100/70">
-                  판별 사유: {faceRejection.detail}
+                  {t("rejectReason")}{faceRejection.detail}
                 </p>
               ) : null}
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -511,14 +503,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   onClick={() => cameraInputRef.current?.click()}
                   className="btn-primary text-[12.5px]"
                 >
-                  🤳 다시 찍기
+                  {t("retake")}
                 </button>
                 <button
                   type="button"
                   onClick={() => albumInputRef.current?.click()}
                   className="btn-ghost text-[12.5px]"
                 >
-                  🖼️ 다른 사진 고르기
+                  {t("chooseOther")}
                 </button>
               </div>
               {faceRejection.source === "client" && retryPhoto ? (
@@ -527,11 +519,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   onClick={continueWithRejectedPhoto}
                   className="mt-2 w-full text-center text-[10.5px] font-semibold text-white/50 underline decoration-white/20 underline-offset-2"
                 >
-                  사람 얼굴이 맞는데요? 이 사진으로 계속 확인하기
+                  {t("continueAnyway")}
                 </button>
               ) : null}
               <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">
-                {FACE_REJECTION_TIP}
+                {t("photoTip")}
               </p>
             </div>
           ) : null}
@@ -583,7 +575,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                       src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
-                      alt="업로드한 얼굴 사진 미리보기"
+                      alt="face photo"
                       decoding="async"
                       className="mx-auto max-h-[320px] min-h-[240px] w-full object-contain"
                     />
@@ -596,18 +588,18 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   }`}
                 >
                   {!photo
-                    ? "원본 · 백그라운드 정리 중…"
+                    ? t("originalProcessing")
                     : beautyMode === "original"
-                      ? "원본"
-                      : `${beautyPreset(beautyMode).name}${beautyBusy ? " · 보정 중…" : ""}`}
+                      ? t("original")
+                      : `${beautyLabel(beautyMode, locale).name}${beautyBusy ? t("beautifying") : ""}`}
                 </span>
                 <button
                   type="button"
                   onClick={clearPhoto}
-                  aria-label="사진 삭제"
+                  aria-label={t("delete")}
                   className="absolute right-2.5 top-2.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur"
                 >
-                  ✕ 삭제
+                  {t("delete")}
                 </button>
               </div>
 
@@ -616,7 +608,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   <div
                     className="mt-2.5 grid grid-cols-4 gap-1.5"
                     role="group"
-                    aria-label="뷰티 프리셋 선택"
+                    aria-label="beauty preset"
                   >
                 {BEAUTY_PRESETS.map((preset) => {
                   const active = beautyMode === preset.id;
@@ -632,28 +624,26 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                           : "border-white/12 bg-white/5 text-white/60"
                       }`}
                     >
-                      {preset.chip}
+                      {beautyLabel(preset.id, locale).chip}
                     </button>
                   );
                 })}
               </div>
               <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">
-                <span className="font-bold text-white/70">{beautyPreset(beautyMode).name}</span>{" "}
-                · {beautyPreset(beautyMode).tagline}
+                <span className="font-bold text-white/70">{beautyLabel(beautyMode, locale).name}</span>{" "}
+                · {beautyLabel(beautyMode, locale).tagline}
                 <span className="mt-0.5 block text-white/40">
-                  화면·결과 카드에만 보정 · AI 분석은 보정 전 원본(압축본) 사용
+                  {t("beautyNote")}
                 </span>
               </p>
 
                   <p className="mt-1.5 text-[11px] text-white/50">
-                    {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · JPEG로
-                    재인코딩되어 EXIF(위치·촬영정보)가 제거됐어요.
+                    {photo.width}×{photo.height}px · {formatBytes(photo.bytes)} · {t("exifNote")}
                   </p>
                 </>
               ) : (
                 <p className="mt-2 text-[11px] leading-relaxed text-white/50">
-                  찍은 사진 그대로 보여드리고 있어요. 압축과 뷰티 보정은 백그라운드에서
-                  진행 중이며, 끝나면 자동으로 교체돼요.
+                  {t("rawNote")}
                 </p>
               )}
               <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -662,14 +652,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   className="btn-ghost text-[12.5px]"
                   onClick={() => cameraInputRef.current?.click()}
                 >
-                  🤳 다시 찍기
+                  {t("retake")}
                 </button>
                 <button
                   type="button"
                   className="btn-ghost text-[12.5px]"
                   onClick={() => albumInputRef.current?.click()}
                 >
-                  🖼️ 다른 사진
+                  {t("otherPhoto")}
                 </button>
               </div>
             </div>
@@ -684,8 +674,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 <span className="text-[26px]" aria-hidden="true">
                   🤳
                 </span>
-                <span className="text-[13px] font-extrabold text-white">셀카 찍기</span>
-                <span className="text-[10.5px] text-white/50">카메라로 바로 촬영</span>
+                <span className="text-[13px] font-extrabold text-white">{t("takeSelfie")}</span>
+                <span className="text-[10.5px] text-white/50">{t("cameraNow")}</span>
               </button>
               <button
                 type="button"
@@ -696,22 +686,22 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 <span className="text-[26px]" aria-hidden="true">
                   🖼️
                 </span>
-                <span className="text-[13px] font-extrabold text-white">앨범에서 선택</span>
-                <span className="text-[10.5px] text-white/50">최근 사진 · 정면 얼굴</span>
+                <span className="text-[13px] font-extrabold text-white">{t("chooseAlbum")}</span>
+                <span className="text-[10.5px] text-white/50">{t("recentFace")}</span>
               </button>
             </div>
           )}
 
           {photoBusy && !photo ? (
             <p className="mt-2 text-[11.5px] font-semibold text-lilac">
-              백그라운드에서 사진을 정리하는 중이에요…
+              {t("processingPhoto")}
             </p>
           ) : null}
           {photoError ? (
             <p className="mt-2 text-[11.5px] font-semibold text-rose-300">{photoError}</p>
           ) : null}
           <p className="mt-2.5 text-[10.5px] leading-relaxed text-white/40">
-            정면을 바라보는 밝은 사진일수록 정확해요. 모자·선글라스가 없다면 더 좋아요.
+            {t("photoTip")}
           </p>
         </section>
 
@@ -725,15 +715,15 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               onChange={(e) => setConsent(e.target.checked)}
             />
             <span className="text-[12px] leading-relaxed text-white/80">
-              <strong className="text-white">[필수]</strong> {SITE_CONFIG.legal.photoNotice}
+              <strong className="text-white">{t("requiredTag")}</strong> {t("photoNotice")}
               <span className="mt-1 block text-[11px] text-white/50">
-                {SITE_CONFIG.legal.disclaimer}
+                {t("disclaimer")}
               </span>
             </span>
           </label>
           <div className="mt-2.5 flex gap-3 text-[10.5px] text-white/40">
             <Link href="/privacy" className="underline decoration-white/25 underline-offset-2">
-              사진·개인정보 처리 안내 보기
+              {t("privacyLink")}
             </Link>
           </div>
         </section>
@@ -748,11 +738,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         ) : null}
 
         <button type="submit" className="btn-primary" disabled={submitting}>
-          {submitting ? "관상을 읽는 중…" : "✦ 내 관상 무료로 보기"}
+          {submitting ? t("readingNow") : t("seeFree")}
         </button>
 
         <p className="text-center text-[10.5px] leading-relaxed text-white/40">
-          버튼을 누르면 얼굴 사진이 분석을 위해 전송되며, 분석 직후 서버에서 즉시 폐기됩니다.
+          {t("submitNote")}
         </p>
       </form>
 
@@ -774,7 +764,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
               {loadingMessages[loadingStep]}
             </p>
             <p className="mt-2 text-[12px] text-white/55">
-              얼굴 사진은 분석이 끝나는 즉시 서버에서 폐기돼요.
+              {t("photoDeleted")}
             </p>
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
               <div

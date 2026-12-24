@@ -6,6 +6,7 @@ import { gaEvent } from "@/lib/ga";
 import { makeDemoPlaceholderImage } from "@/lib/image";
 import { saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, Gender } from "@/lib/types";
+import { storedLocale, useLocale } from "@/lib/i18n";
 
 /**
  * 결과 화면에서 바로 펼쳐지는 "사주 정보 바로 입력" 폼.
@@ -22,6 +23,7 @@ export function SajuQuickForm({
   photoDataUrl: string | null;
   onUpdated: (result: AnalysisResult) => void;
 }) {
+  const { t } = useLocale();
   const demo = result.meta.mode === "demo";
   const [name, setName] = useState(
     result.profile.name === SITE_CONFIG.defaultName ? "" : result.profile.name,
@@ -46,13 +48,13 @@ export function SajuQuickForm({
     setError(null);
 
     if (!birthDate) {
-      setError("사주 결합 풀이를 위해 생년월일을 입력해 주세요.");
+      setError(t("errBirth"));
       return;
     }
 
     const imageData = photoDataUrl ?? (demo ? makeDemoPlaceholderImage() : "");
     if (!imageData) {
-      setError("사진 정보가 사라졌어요. 사진을 다시 올려 주세요.");
+      setError(t("errPhotoGone"));
       return;
     }
 
@@ -73,6 +75,7 @@ export function SajuQuickForm({
           isLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
           birthTime: timeUnknown || !birthTime ? null : birthTime,
           focus: result.profile.focus,
+          locale: storedLocale(),
           demo,
         }),
         signal: controller.signal,
@@ -84,7 +87,7 @@ export function SajuQuickForm({
         | null;
 
       if (!response.ok || !data?.result) {
-        throw new Error(data?.error || "분석에 실패했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data?.error || t("errAnalyze"));
       }
 
       saveLastResult(data.result);
@@ -96,12 +99,12 @@ export function SajuQuickForm({
       onUpdated(data.result);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        setError("시간이 조금 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.");
+        setError(t("errSlow"));
       } else {
         setError(
           err instanceof Error && err.message
             ? err.message
-            : "분석 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+            : t("errAnalyze2"),
         );
       }
     } finally {
@@ -113,21 +116,19 @@ export function SajuQuickForm({
   return (
     <form onSubmit={handleSubmit} className="mt-3 space-y-3.5" noValidate>
       <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[10.5px] leading-relaxed text-white/60">
-        방금 분석에 사용한 사진을 <strong className="text-white/85">그대로 다시 사용</strong>해요.
-        사진을 다시 올릴 필요 없이 이름·생년월일 등만 넣으면 바로 사주 결합 풀이로 업데이트돼요.
-        {demo ? " (데모 체험 모드에서는 샘플 리포트로 업데이트돼요)" : ""}
+        {t("sajuReuse")}{demo ? t("sajuDemoNote") : ""}
       </p>
 
       {/* 이름 */}
       <div>
         <label htmlFor="quick-name" className="field-label">
-          이름 <span className="font-medium text-white/40">(닉네임 · 선택)</span>
+          {t("nameLabel")} <span className="font-medium text-white/40">{t("nicknameOpt")}</span>
         </label>
         <input
           id="quick-name"
           type="text"
           className="field-input mt-1.5"
-          placeholder="비워두면 '회원님'으로 불러드려요"
+          placeholder={t("namePlaceholder")}
           maxLength={16}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -138,7 +139,7 @@ export function SajuQuickForm({
       {/* 생년월일 + 양력/음력 */}
       <div>
         <label htmlFor="quick-birthDate" className="field-label">
-          생년월일 <span className="font-medium text-gold-soft/80">(필수)</span>
+          {t("birthLabel")} <span className="font-medium text-gold-soft/80">{t("required")}</span>
         </label>
         <div className="mt-1.5 flex gap-2">
           <input
@@ -164,7 +165,7 @@ export function SajuQuickForm({
                     active ? "bg-lilac text-[#140b26]" : "text-white/60"
                   }`}
                 >
-                  {type === "solar" ? "양력" : "음력"}
+                  {type === "solar" ? t("solar") : t("lunar")}
                 </button>
               );
             })}
@@ -178,7 +179,7 @@ export function SajuQuickForm({
               checked={isLeapMonth}
               onChange={(e) => setIsLeapMonth(e.target.checked)}
             />
-            윤달(閏月)에 태어났어요
+            {t("leapMonth")}
           </label>
         ) : null}
       </div>
@@ -186,7 +187,7 @@ export function SajuQuickForm({
       {/* 태어난 시간 */}
       <div>
         <label htmlFor="quick-birthTime" className="field-label">
-          태어난 시간 <span className="font-medium text-white/40">(선택)</span>
+          {t("birthTime")} <span className="font-medium text-white/40">{t("optional")}</span>
         </label>
         <div className="mt-1.5 flex gap-2">
           <input
@@ -207,7 +208,7 @@ export function SajuQuickForm({
                 : "border-white/12 bg-white/5 text-white/65"
             }`}
           >
-            {timeUnknown ? "모름 ✓" : "모름"}
+            {timeUnknown ? `${t("unknown")} ✓` : t("unknown")}
           </button>
         </div>
       </div>
@@ -215,9 +216,9 @@ export function SajuQuickForm({
       {/* 성별 */}
       <div>
         <span className="field-label">
-          성별 <span className="font-medium text-white/40">(선택)</span>
+          {t("genderLabel")} <span className="font-medium text-white/40">{t("optional")}</span>
         </span>
-        <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="성별 선택">
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label={t("genderLabel")}>
           {GENDER_OPTIONS.map((option) => {
             const active = gender === option.id;
             return (
@@ -232,7 +233,7 @@ export function SajuQuickForm({
                     : "border-white/12 bg-white/5 text-white/65"
                 }`}
               >
-                {option.label}
+                {t(option.id === "female" ? "female" : option.id === "male" ? "male" : "unspecified")}
               </button>
             );
           })}
@@ -249,7 +250,7 @@ export function SajuQuickForm({
       ) : null}
 
       <button type="submit" className="btn-primary" disabled={submitting}>
-        {submitting ? "사주 결합 풀이를 만드는 중…" : "✦ 사주 정보 넣고 바로 다시 풀기"}
+        {submitting ? t("makingSaju") : t("redoSaju")}
       </button>
     </form>
   );

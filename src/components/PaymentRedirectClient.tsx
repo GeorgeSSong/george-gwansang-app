@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AutoTranslate } from "@/components/AutoTranslate";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
@@ -93,6 +94,7 @@ export function PaymentRedirectClient() {
 
   return (
     <div className="app-shell">
+      <AutoTranslate>
       <SiteHeader
         right={
           <Link
@@ -166,6 +168,7 @@ export function PaymentRedirectClient() {
       </div>
 
       <SiteFooter />
+      </AutoTranslate>
     </div>
   );
 }

@@ -98,3 +98,77 @@ export function animalDisplayName(animal: {
   if (!modifier || name.startsWith(modifier)) return name;
   return `${modifier} ${name}`;
 }
+
+/** 동물 이름 4개 언어 (표시용). ko는 "수달상", en은 "Otter look", ja "カワウソ顔", zh "水獭相" */
+export const ANIMAL_NAMES: Record<string, { en: string; ja: string; zh: string }> = {
+  고양이: { en: "Cat", ja: "猫", zh: "猫" }, 강아지: { en: "Puppy", ja: "子犬", zh: "小狗" },
+  시바견: { en: "Shiba Inu", ja: "柴犬", zh: "柴犬" }, 토끼: { en: "Bunny", ja: "うさぎ", zh: "兔子" },
+  곰: { en: "Bear", ja: "熊", zh: "熊" }, 여우: { en: "Fox", ja: "狐", zh: "狐狸" },
+  사막여우: { en: "Fennec Fox", ja: "フェネック", zh: "耳廓狐" }, 사슴: { en: "Deer", ja: "鹿", zh: "鹿" },
+  호랑이: { en: "Tiger", ja: "虎", zh: "老虎" }, 늑대: { en: "Wolf", ja: "狼", zh: "狼" },
+  수달: { en: "Otter", ja: "カワウソ", zh: "水獭" }, 부엉이: { en: "Owl", ja: "フクロウ", zh: "猫头鹰" },
+  올빼미: { en: "Owl", ja: "ミミズク", zh: "猫头鹰" }, 카피바라: { en: "Capybara", ja: "カピバラ", zh: "水豚" },
+  낙타: { en: "Camel", ja: "ラクダ", zh: "骆驼" }, 햄스터: { en: "Hamster", ja: "ハムスター", zh: "仓鼠" },
+  다람쥐: { en: "Squirrel", ja: "リス", zh: "松鼠" }, 쿼카: { en: "Quokka", ja: "クオッカ", zh: "短尾矮袋鼠" },
+  랫서판다: { en: "Red Panda", ja: "レッサーパンダ", zh: "小熊猫" }, 판다: { en: "Panda", ja: "パンダ", zh: "熊猫" },
+  코알라: { en: "Koala", ja: "コアラ", zh: "考拉" }, 알파카: { en: "Alpaca", ja: "アルパカ", zh: "羊驼" },
+  기린: { en: "Giraffe", ja: "キリン", zh: "长颈鹿" }, 펭귄: { en: "Penguin", ja: "ペンギン", zh: "企鹅" },
+  너구리: { en: "Raccoon Dog", ja: "タヌキ", zh: "貉" }, 사자: { en: "Lion", ja: "ライオン", zh: "狮子" },
+  표범: { en: "Leopard", ja: "ヒョウ", zh: "豹子" }, 치타: { en: "Cheetah", ja: "チーター", zh: "猎豹" },
+  말: { en: "Horse", ja: "馬", zh: "马" }, 양: { en: "Sheep", ja: "羊", zh: "绵羊" },
+  염소: { en: "Goat", ja: "ヤギ", zh: "山羊" }, 돼지: { en: "Pig", ja: "豚", zh: "猪" },
+  원숭이: { en: "Monkey", ja: "猿", zh: "猴子" }, 고릴라: { en: "Gorilla", ja: "ゴリラ", zh: "大猩猩" },
+  독수리: { en: "Eagle", ja: "鷲", zh: "雄鹰" }, 참새: { en: "Sparrow", ja: "雀", zh: "麻雀" },
+  까치: { en: "Magpie", ja: "カササギ", zh: "喜鹊" }, 두더지: { en: "Mole", ja: "モグラ", zh: "鼹鼠" },
+  고슴도치: { en: "Hedgehog", ja: "ハリネズミ", zh: "刺猬" }, 미어캣: { en: "Meerkat", ja: "ミーアキャット", zh: "猫鼬" },
+  백조: { en: "Swan", ja: "白鳥", zh: "天鹅" }, 오리: { en: "Duck", ja: "アヒル", zh: "鸭子" },
+  거북: { en: "Turtle", ja: "亀", zh: "乌龟" }, 코끼리: { en: "Elephant", ja: "象", zh: "大象" },
+};
+
+/** 표정 수식어 4개 언어 */
+export const MODIFIER_NAMES: Record<string, { en: string; ja: string; zh: string }> = {
+  해맑은: { en: "Cheerful", ja: "明るい", zh: "开朗的" }, 걱정없는: { en: "Carefree", ja: "悩みなしの", zh: "无忧无虑的" },
+  햇살같은: { en: "Sunny", ja: "陽だまりのような", zh: "阳光般的" }, 신난: { en: "Excited", ja: "ワクワクの", zh: "兴奋的" },
+  "방긋 웃는": { en: "Beaming", ja: "にっこり笑う", zh: "笑眯眯的" },
+  "슬픈 눈망울의": { en: "Sad-eyed", ja: "悲しい瞳の", zh: "眼神忧伤的" },
+  "촉촉한 눈망울의": { en: "Dewy-eyed", ja: "潤んだ瞳の", zh: "眼眸湿润的" },
+  아련한: { en: "Wistful", ja: "切ない", zh: "惆怅的" }, "그리움 가득한": { en: "Longing", ja: "恋しさいっぱいの", zh: "满怀思念的" },
+  멍때리는: { en: "Daydreaming", ja: "ぼーっとした", zh: "发呆的" }, 느긋한: { en: "Laid-back", ja: "のんびりした", zh: "悠闲的" },
+  여유만만한: { en: "Easygoing", ja: "余裕たっぷりの", zh: "从容的" }, "생각에 잠긴": { en: "Lost in thought", ja: "考え込む", zh: "沉思的" },
+  성난: { en: "Fierce", ja: "怒りん坊の", zh: "生气的" }, "카리스마 넘치는": { en: "Charismatic", ja: "カリスマ溢れる", zh: "魅力十足的" },
+  진지한: { en: "Serious", ja: "真剣な", zh: "认真的" }, 도도한: { en: "Chic", ja: "クールな", zh: "高冷的" },
+  시크한: { en: "Chic", ja: "シックな", zh: "冷艳的" },
+  귀여운: { en: "Cute", ja: "可愛い", zh: "可爱的" }, 장난꾸러기: { en: "Playful", ja: "いたずらっ子の", zh: "调皮的" },
+  깜찍한: { en: "Adorable", ja: "キュートな", zh: "萌萌的" }, "호기심 많은": { en: "Curious", ja: "好奇心旺盛な", zh: "好奇心强的" },
+  졸린: { en: "Sleepy", ja: "眠そうな", zh: "困倦的" }, 나른한: { en: "Drowsy", ja: "けだるい", zh: "慵懒的" },
+  "꿈꾸는 듯한": { en: "Dreamy", ja: "夢見るような", zh: "梦幻的" }, 포근한: { en: "Cozy", ja: "ほんわかした", zh: "温暖的" },
+  "깜짝 놀란": { en: "Startled", ja: "びっくりした", zh: "受惊的" }, "눈이 동그래진": { en: "Wide-eyed", ja: "目を丸くした", zh: "瞪大眼睛的" },
+  "또렷한 눈빛의": { en: "Bright-eyed", ja: "はっきりした眼差しの", zh: "目光明亮的" },
+  차분한: { en: "Calm", ja: "落ち着いた", zh: "沉稳的" }, 지적인: { en: "Intellectual", ja: "知的な", zh: "知性的" },
+  고요한: { en: "Serene", ja: "穏やかな", zh: "宁静的" }, 우아한: { en: "Elegant", ja: "優雅な", zh: "优雅的" },
+};
+
+export type AnimalLocale = "ko" | "en" | "ja" | "zh";
+
+/** 동물상 표시 이름을 선택 언어로. 매핑 없으면 원래 이름 그대로. */
+export function localizedAnimalName(
+  animal: { name: string; modifier?: string; displayName?: string },
+  locale: AnimalLocale,
+): string {
+  if (locale === "ko") return animalDisplayName(animal);
+  const info = findAnimal(animal.name) ?? findAnimal(animal.displayName);
+  if (!info) return animalDisplayName(animal);
+  const base = ANIMAL_NAMES[info.base]?.[locale] ?? info.base;
+  const suffix = locale === "en" ? " look" : locale === "ja" ? "顔" : "相";
+  const modKo = animal.modifier?.trim() ||
+    (animal.displayName ? Object.keys(MODIFIER_NAMES).find((m) => animal.displayName!.startsWith(m)) : undefined);
+  const mod = modKo ? MODIFIER_NAMES[modKo]?.[locale] : undefined;
+  return mod ? `${mod} ${base}${suffix}` : `${base}${suffix}`;
+}
+
+/** 궁합 상대 동물 이름 번역 */
+export function localizedAnimalBase(base: string, locale: AnimalLocale): string {
+  if (locale === "ko") return `${base}상`;
+  const name = ANIMAL_NAMES[base]?.[locale] ?? base;
+  return locale === "en" ? `${name} look` : locale === "ja" ? `${name}顔` : `${name}相`;
+}

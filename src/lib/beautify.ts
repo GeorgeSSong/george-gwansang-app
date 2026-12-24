@@ -878,3 +878,29 @@ export function drawBeautifiedPortrait(
   ctx.stroke();
   ctx.restore();
 }
+
+export function beautyLabel(mode: BeautyMode, locale: string): { chip: string; name: string; tagline: string } {
+  const preset = beautyPreset(mode);
+  if (locale === "ko") return preset;
+  const table: Record<string, Record<string, { chip: string; name: string; tagline: string }>> = {
+    en: {
+      radiant: { chip: "✨ Glow", name: "Glow Beauty", tagline: "Clear peach-rose tone lift with soft radiance" },
+      sharp: { chip: "💎 Sharp", name: "Sharp Beauty", tagline: "Clean neutral-cool tone, clearer features and contour" },
+      natural: { chip: "🌟 Natural", name: "Natural", tagline: "Balanced retouch that looks clean and natural for everyone" },
+      original: { chip: "Original", name: "Original", tagline: "Your photo without retouching" },
+    },
+    ja: {
+      radiant: { chip: "✨ 華やか", name: "華やかビューティー", tagline: "澄んだピーチ・ローズトーンと柔らかな輝き" },
+      sharp: { chip: "💎 シャープ", name: "シャープビューティー", tagline: "クリーンなニュートラルクールトーン、はっきりした輪郭" },
+      natural: { chip: "🌟 ナチュラル", name: "ナチュラル", tagline: "誰でも自然できれいに見えるバランス補正" },
+      original: { chip: "原本", name: "原本", tagline: "補正なしの元の写真" },
+    },
+    zh: {
+      radiant: { chip: "✨ 亮丽", name: "亮丽美颜", tagline: "清透蜜桃玫瑰色调与柔和光泽" },
+      sharp: { chip: "💎 清晰", name: "清晰美颜", tagline: "干净中性冷色调，五官轮廓更清晰" },
+      natural: { chip: "🌟 自然", name: "自然", tagline: "男女都自然干净的平衡修图" },
+      original: { chip: "原图", name: "原图", tagline: "未修图的原照片" },
+    },
+  };
+  return table[locale]?.[mode] ?? preset;
+}

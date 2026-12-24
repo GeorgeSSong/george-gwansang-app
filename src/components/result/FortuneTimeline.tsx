@@ -7,6 +7,8 @@ import { getUnlockingPurchase } from "@/lib/payment";
 import { TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
 import { usePurchasedTiers } from "@/lib/use-purchases";
 import type { TimelineItem } from "@/lib/types";
+import { useLocale } from "@/lib/i18n";
+const LABEL_KEY: Record<string,string> = {month1:"m1",month3:"m3",month6:"m6",year1:"y1",year3:"y3",year5:"y5"};
 
 /**
  * 운세 타임라인 — 핵심만.
@@ -17,16 +19,17 @@ import type { TimelineItem } from "@/lib/types";
 const VISIBLE_KEYS = ["month1", "month3", "year1", "year3"];
 
 export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
+  const { t } = useLocale();
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
   const purchases = usePurchasedTiers();
   const visible = items.filter((item) => VISIBLE_KEYS.includes(item.key));
 
   return (
-    <section className="mt-8" aria-label="앞으로의 운세">
-      <h2 className="section-title text-center text-[20px]">앞으로의 운세</h2>
+    <section className="mt-8" aria-label={t("futureFortune")}>
+      <h2 className="section-title text-center text-[20px]">{t("futureFortune")}</h2>
       {SITE_CONFIG.preopen.free3m ? (
         <p className="mt-1.5 text-center text-[11.5px] font-semibold text-gold-soft">
-          🌟 프리오픈 · 3개월 운세까지 전원 무료
+          {t("preopenBanner")}
         </p>
       ) : null}
 
@@ -56,13 +59,13 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
 }
 
 function OpenCard({ item }: { item: TimelineItem }) {
+  const { t } = useLocale();
   return (
     <article className="glass p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-extrabold text-gold-soft">
-            앞으로 {item.label}
-            {item.preopenFree ? " · 프리오픈 무료" : item.tier === "free" ? " · 무료" : ""}
+            {t("nextPrefix")}{t((LABEL_KEY[item.key] ?? "m1") as never)}{item.preopenFree ? t("preopenFree") : item.tier === "free" ? t("freeSuffix") : ""}
           </p>
           <h3 className="mt-1 text-[16px] font-extrabold text-white">{item.keyword}</h3>
           <p className="mt-0.5 text-[12.5px] font-semibold leading-snug text-white/75">
@@ -85,7 +88,7 @@ function OpenCard({ item }: { item: TimelineItem }) {
       <p className="mt-2.5 text-[12.5px] leading-relaxed text-white/72">{item.advice}</p>
       <details className="group mt-2">
         <summary className="cursor-pointer list-none text-[11.5px] font-bold text-lilac">
-          실천 팁 보기 <span className="inline-block transition-transform group-open:rotate-180">▾</span>
+          {t("actionTips")} <span className="inline-block transition-transform group-open:rotate-180">▾</span>
         </summary>
         <ul className="mt-2 space-y-1.5">
           {item.detail.map((tip, index) => (
@@ -101,17 +104,18 @@ function OpenCard({ item }: { item: TimelineItem }) {
 }
 
 function LockedCard({ item, onOpen }: { item: TimelineItem; onOpen: () => void }) {
+  const { t } = useLocale();
   const tier = TIMELINE_TIERS[item.tier];
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`앞으로 ${item.label} ${tier.name}(${tier.priceLabel}) 결제하고 바로 보기`}
+      aria-label={`${t("nextPrefix")}${t((LABEL_KEY[item.key] ?? "m1") as never)} ${tier.priceLabel}`}
       className="gold-frame relative block w-full overflow-hidden p-4 text-left transition active:scale-[0.99]"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-extrabold text-gold-soft">앞으로 {item.label}</p>
+          <p className="text-[11px] font-extrabold text-gold-soft">{t("nextPrefix")}{t((LABEL_KEY[item.key] ?? "m1") as never)}</p>
           <h3 className="mt-1 text-[16px] font-extrabold text-white">{item.keyword}</h3>
           <p className="mt-0.5 text-[12.5px] font-semibold leading-snug text-white/75">
             {item.headline}
@@ -133,7 +137,7 @@ function LockedCard({ item, onOpen }: { item: TimelineItem; onOpen: () => void }
         </div>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="rounded-full border border-gold/45 bg-night-900/85 px-4 py-1.5 text-[11.5px] font-extrabold text-gold-soft shadow-lg backdrop-blur">
-            🔒 여기서부터는 {tier.name} · {tier.priceLabel}
+            {t("lockedFrom")}{t(item.key==="year3"?"tier3y":item.key==="year1"?"tier1y":"tier3m")} · {tier.priceLabel}
           </span>
         </div>
       </div>

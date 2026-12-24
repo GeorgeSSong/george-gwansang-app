@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AutoTranslate } from "@/components/AutoTranslate";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
@@ -55,6 +56,7 @@ const SECTIONS = [
 export default function PrivacyPage() {
   return (
     <div className="app-shell">
+      <AutoTranslate>
       <SiteHeader
         right={
           <Link
@@ -107,6 +109,7 @@ export default function PrivacyPage() {
       </Link>
 
       <SiteFooter />
+      </AutoTranslate>
     </div>
   );
 }
