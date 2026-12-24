@@ -81,6 +81,8 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
   const photoSectionRef = useRef<HTMLElement>(null);
+  /** 화면에 떠 있는 원본 <img> — 압축 시 이 디코딩본을 재사용합니다 */
+  const rawImgRef = useRef<HTMLImageElement>(null);
 
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
@@ -142,24 +144,29 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setRawPreviewUrl(null);
   }
 
-  // 표시 이미지는 실제로 디코딩된 뒤에만 교체합니다. 그 전까지 원본을 그대로 유지해
-  // 교체 과정에서 빈/하얀 화면이 번쩍이지 않게 합니다.
-  const [displaySrc, setDisplaySrc] = useState<string | null>(null);
-  const targetSrc = photo ? (beautyPreview ?? photo.dataUrl) : rawPreviewUrl;
+  // 원본(object URL)은 아래층에 계속 깔아 두고, 압축본/보정본은 실제로
+  // 디코딩이 끝난 뒤에만 위에 겹칩니다. 원본을 교체·폐기하지 않으므로
+  // 보정본이 실패하거나 메모리에서 밀려나도 원본이 그대로 보입니다.
+  const [overlaySrc, setOverlaySrc] = useState<string | null>(null);
+  const targetSrc = photo ? (beautyPreview ?? photo.dataUrl) : null;
   useEffect(() => {
     if (!targetSrc) {
-      setDisplaySrc(null);
+      setOverlaySrc(null);
       return;
     }
-    if (targetSrc === displaySrc) return;
+    if (targetSrc === overlaySrc) return;
     let cancelled = false;
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
-      if (!cancelled) setDisplaySrc(targetSrc);
+      const show = () => {
+        if (!cancelled) setOverlaySrc(targetSrc);
+      };
+      if (typeof img.decode === "function") img.decode().then(show, show);
+      else show();
     };
     img.onerror = () => {
-      // 교체 실패 시 현재 표시(원본)를 그대로 둡니다.
+      // 겹치기 실패 시 원본 표시를 그대로 둡니다.
     };
     img.src = targetSrc;
     return () => {
@@ -167,14 +174,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetSrc]);
-
-  // 압축본 표시가 확정된 뒤에만 원본 object URL을 정리합니다.
-  useEffect(() => {
-    if (photo && displaySrc && displaySrc !== rawPreviewUrlRef.current && rawPreviewUrlRef.current) {
-      clearRawPreview();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo, displaySrc]);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
   // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
@@ -254,7 +253,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const rawUrl = URL.createObjectURL(file);
     rawPreviewUrlRef.current = rawUrl;
     setRawPreviewUrl(rawUrl);
-    setDisplaySrc(rawUrl);
+    setOverlaySrc(null);
     setPhotoBusy(true);
 
     // 2) 압축·얼굴 검사·뷰티 필터는 화면이 안정된 뒤 백그라운드에서 순차 처리.
@@ -271,7 +270,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         });
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
-        const prepared = await prepareFaceImage(file);
+        const prepared = await prepareFaceImage(file, rawImgRef.current);
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
         // 1차 사람 얼굴 검사. 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
@@ -282,7 +281,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             beautyCacheRef.current = null;
             setBeautyPreview(null);
             setPhoto(null);
-            clearRawPreview();
+            setOverlaySrc(null);
             setRetryPhoto(prepared);
             setFaceRejection({
               code: FACE_REJECTION_CODE,
@@ -324,7 +323,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     prepGenRef.current += 1;
     prepJobRef.current = null;
     setPhotoBusy(false);
-    setDisplaySrc(null);
+    setOverlaySrc(null);
     setPhoto(null);
     setBeautyPreview(null);
     setBeautyBusy(false);
@@ -345,7 +344,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const prepared = retryPhoto;
     setFaceRejection(null);
     setRetryPhoto(null);
-    clearRawPreview();
     beautyCacheRef.current = null;
     setBeautyPreview(prepared.dataUrl);
     setPhoto(prepared);
@@ -424,7 +422,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         beautyCacheRef.current = null;
         setBeautyPreview(null);
         setPhoto(null);
-        clearRawPreview();
+        setOverlaySrc(null);
         setFaceRejection({
           code: FACE_REJECTION_CODE,
           message: data?.error || FACE_REJECTION_MESSAGE,
@@ -602,16 +600,29 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                       : `beauty-frame beauty-frame-${beautyMode}`
                   }
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                      src={displaySrc ?? rawPreviewUrl ?? undefined}
+                  <div className="relative">
+                    {/* 아래층: 찍은 원본 그대로. 어떤 백그라운드 처리 결과로도 교체·폐기하지 않습니다. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      ref={rawImgRef}
+                      src={rawPreviewUrl ?? overlaySrc ?? undefined}
                       alt="face photo"
                       decoding="async"
-                      onError={() => {
-                        if (rawPreviewUrlRef.current) setDisplaySrc(rawPreviewUrlRef.current);
-                      }}
                       className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f] object-contain"
                     />
+                    {/* 위층: 디코딩이 끝난 압축본/보정본만 겹칩니다. 실패하면 걷어내고 원본이 보입니다. */}
+                    {overlaySrc && rawPreviewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={overlaySrc}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="async"
+                        onError={() => setOverlaySrc(null)}
+                        className="absolute inset-0 mx-auto h-full max-h-[320px] min-h-[240px] w-full object-contain"
+                      />
+                    ) : null}
+                  </div>
                 </div>
                 <span
                   className={`absolute left-2.5 top-2.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold backdrop-blur ${

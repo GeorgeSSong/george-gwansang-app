@@ -757,13 +757,36 @@ export async function renderBeautifiedPreview(
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return dataUrl;
 
+  // 그리기 실패 시 투명/흰 캔버스가 화면을 대체하지 않도록 어두운 배경을 먼저 깝니다.
+  ctx.fillStyle = "#07040f";
+  ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, w, h);
 
+  const statsOf = (data: Uint8ClampedArray) => {
+    let sum = 0;
+    let sumSq = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      sum += v;
+      sumSq += v * v;
+      n += 1;
+    }
+    const mean = n ? sum / n : 0;
+    return { mean, std: Math.sqrt(Math.max(0, sumSq / Math.max(1, n) - mean * mean)) };
+  };
+
   try {
     const imageData = ctx.getImageData(0, 0, w, h);
+    const before = statsOf(imageData.data);
+    // 입력 캔버스 자체가 단색(그리기 실패)이면 보정본을 만들지 않고 원본 유지
+    if (before.std < 2) return dataUrl;
     await applyBeautyPipelineAsync(imageData.data, w, h, mode);
+    const after = statsOf(imageData.data);
+    // 보정 결과가 하얗게 날아가거나 단색이 됐으면 화면에 올리지 않고 원본 유지
+    if (after.std < 2 || (after.mean > 245 && before.mean < 200)) return dataUrl;
     ctx.putImageData(imageData, 0, 0);
   } catch {
     return dataUrl;

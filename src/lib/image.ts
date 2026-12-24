@@ -52,29 +52,40 @@ function yieldToMain(): Promise<void> {
  * 됩니다. 그래서 canvas는 처음부터 목표 크기로만 만들고, 풀해상도 디코딩본은
  * 축소 그리기가 끝나자마자 해제합니다.
  */
-/** 캔버스가 사실상 빈(흰/투명) 화면인지 표본 검사. iOS에서 큰 사진 drawImage가 조용히 실패하면 빈 캔버스가 됩니다. */
+/**
+ * 캔버스가 사실상 빈 화면인지 전체 격자 표본으로 검사합니다.
+ * iOS에서 큰 사진 drawImage가 조용히 실패하면 배경색만 남은 단색 캔버스가 됩니다.
+ * 이전 검사는 좌상단 32×32에서 "흰색"만 봤기 때문에, 어두운 배경(#07040f)으로
+ * 채운 실패 캔버스를 정상으로 통과시켰습니다. 색과 무관하게 단색이면 빈 것으로 봅니다.
+ * 실제 셀카는 어두운 곳에서 찍어도 밝기 표준편차가 이보다 훨씬 큽니다.
+ */
 function isBlankCanvas(canvas: HTMLCanvasElement): boolean {
   try {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return true;
-    const sw = Math.min(32, canvas.width);
-    const sh = Math.min(32, canvas.height);
-    const { data } = ctx.getImageData(0, 0, sw, sh);
+    const tiles = 8;
+    const tw = Math.max(1, Math.floor(canvas.width / tiles));
+    const th = Math.max(1, Math.floor(canvas.height / tiles));
     let sum = 0;
     let sumSq = 0;
     let opaque = 0;
-    const n = sw * sh;
-    for (let i = 0; i < n; i += 1) {
-      const a = data[i * 4 + 3];
-      if (a > 10) opaque += 1;
-      const v = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
-      sum += v;
-      sumSq += v * v;
+    let n = 0;
+    for (let ty = 0; ty < tiles; ty += 1) {
+      for (let tx = 0; tx < tiles; tx += 1) {
+        const { data } = ctx.getImageData(tx * tw, ty * th, Math.min(16, tw), Math.min(16, th));
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] > 10) opaque += 1;
+          const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+          sum += v;
+          sumSq += v * v;
+          n += 1;
+        }
+      }
     }
-    if (opaque < n * 0.5) return true;
+    if (n === 0 || opaque < n * 0.5) return true;
     const mean = sum / n;
     const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
-    return mean > 248 && std < 3;
+    return std < 2 || (mean > 248 && std < 3);
   } catch {
     return false;
   }
@@ -83,6 +94,7 @@ function isBlankCanvas(canvas: HTMLCanvasElement): boolean {
 async function decodeDownscaledCanvas(
   file: File,
   maxSide: number,
+  displayedImg?: HTMLImageElement | null,
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
   const drawScaled = (
     source: CanvasImageSource,
@@ -111,6 +123,21 @@ async function decodeDownscaledCanvas(
     }
     return { canvas, width, height };
   };
+
+  // 화면에 이미 떠 있는 원본 <img>가 있으면 그 디코딩본을 재사용합니다.
+  // 같은 사진을 createImageBitmap으로 또 풀해상도 디코딩하면(특히 iOS는
+  // resize 옵션을 무시) 표시 중인 원본과 합쳐 메모리 압박이 커져
+  // 웹뷰가 죽고 하얀 화면이 될 수 있습니다.
+  if (displayedImg && displayedImg.naturalWidth > 0 && displayedImg.naturalHeight > 0) {
+    for (const side of [maxSide, 512, 384]) {
+      try {
+        return drawScaled(displayedImg, displayedImg.naturalWidth, displayedImg.naturalHeight, side);
+      } catch {
+        // 다음 크기
+      }
+    }
+    // 표시본에서 못 그리면 아래 일반 경로로 폴백
+  }
 
   if (typeof createImageBitmap === "function") {
     // 축소 옵션을 지원하는 브라우저(Chrome 등)는 디코딩 단계에서 줄여줍니다.
@@ -170,8 +197,11 @@ async function decodeDownscaledCanvas(
   }
 }
 
-async function loadImage(file: File): Promise<LoadedImage> {
-  const { canvas, width, height } = await decodeDownscaledCanvas(file, MAX_SIDE);
+async function loadImage(
+  file: File,
+  displayedImg?: HTMLImageElement | null,
+): Promise<LoadedImage> {
+  const { canvas, width, height } = await decodeDownscaledCanvas(file, MAX_SIDE, displayedImg);
   return {
     source: canvas,
     width,
@@ -215,7 +245,10 @@ async function encodeJpegDataUrl(
   return { dataUrl, bytes: Math.floor((b64.length * 3) / 4) - padding };
 }
 
-export async function prepareFaceImage(file: File): Promise<PreparedImage> {
+export async function prepareFaceImage(
+  file: File,
+  displayedImg?: HTMLImageElement | null,
+): Promise<PreparedImage> {
   if (!file.type.startsWith("image/")) {
     throw new ImagePrepError("사진 파일(jpg, png, webp 등)만 업로드할 수 있어요.");
   }
@@ -223,44 +256,22 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
     throw new ImagePrepError("사진 파일이 너무 커요. 25MB 이하의 사진을 선택해 주세요.");
   }
 
-  const loaded = await loadImage(file);
+  // 축소 캔버스 하나로 바로 인코딩합니다. 예전에는 축소 캔버스를 또 다른
+  // 캔버스에 다시 그렸는데, 캔버스 한 장이 더 생기는 만큼 메모리 압박과
+  // 조용한 그리기 실패 지점이 늘어났습니다.
+  const loaded = await loadImage(file, displayedImg);
   try {
     if (!loaded.width || !loaded.height) {
       throw new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요.");
     }
+    const canvas = loaded.source as HTMLCanvasElement;
+    let width = loaded.width;
+    let height = loaded.height;
 
-    let scale = Math.min(1, MAX_SIDE / Math.max(loaded.width, loaded.height));
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const width = Math.max(1, Math.round(loaded.width * scale));
-      const height = Math.max(1, Math.round(loaded.height * scale));
-
-      // 그리기 전에 한 번 양보해 화면(원본 미리보기)이 먼저 그려지게 합니다.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       await yieldToMain();
-
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new ImagePrepError("이 브라우저에서는 사진을 처리할 수 없어요.");
-
-      // 투명 PNG 배경 + 그리기 실패 시 하얀 화면 방지용 어두운 배경
-      ctx.fillStyle = "#07040f";
-      ctx.fillRect(0, 0, width, height);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(loaded.source, 0, 0, width, height);
-      if (isBlankCanvas(canvas)) {
-        canvas.width = 0;
-        canvas.height = 0;
-        scale *= 0.66;
-        continue;
-      }
-
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;
-
-      // 768px JPEG는 보통 첫 품질에서 300KB 이하라 인코딩은 대개 1회로 끝납니다.
       for (const quality of [0.86, 0.8, 0.74, 0.68, 0.6]) {
         const { dataUrl, bytes } = await encodeJpegDataUrl(canvas, quality);
         if (bytes < smallestBytes) {
@@ -272,12 +283,36 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
         }
         await yieldToMain();
       }
-
-      // 품질을 최소까지 낮춰도 300KB를 넘으면 한 단계 더 축소
       if (smallestBytes <= MAX_BYTES) {
         return { dataUrl: smallest, width, height, bytes: smallestBytes };
       }
-      scale *= 0.82;
+      // 품질을 낮춰도 크면 작은 캔버스로 한 번 더 축소 (원본은 이미 작은 캔버스)
+      const nextW = Math.max(1, Math.round(width * 0.82));
+      const nextH = Math.max(1, Math.round(height * 0.82));
+      const next = document.createElement("canvas");
+      next.width = nextW;
+      next.height = nextH;
+      const ctx = next.getContext("2d");
+      if (!ctx) break;
+      ctx.fillStyle = "#07040f";
+      ctx.fillRect(0, 0, nextW, nextH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(canvas, 0, 0, nextW, nextH);
+      if (isBlankCanvas(next)) {
+        next.width = 0;
+        next.height = 0;
+        break;
+      }
+      canvas.width = nextW;
+      canvas.height = nextH;
+      const selfCtx = canvas.getContext("2d");
+      if (!selfCtx) break;
+      selfCtx.drawImage(next, 0, 0);
+      next.width = 0;
+      next.height = 0;
+      width = nextW;
+      height = nextH;
     }
 
     throw new ImagePrepError(
