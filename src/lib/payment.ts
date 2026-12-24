@@ -71,11 +71,11 @@ export interface PurchaseRecord {
 const PURCHASES_KEY = "gwansang:purchases:v1";
 export const PURCHASE_EVENT = "gwansang:purchases-updated";
 
-export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
+const PURCHASES_COOKIE = "gwansang_purchases";
+
+function parsePurchases(raw: string | null): Partial<Record<PaidTier, PurchaseRecord>> {
+  if (!raw) return {};
   try {
-    if (typeof window === "undefined") return {};
-    const raw = window.localStorage.getItem(PURCHASES_KEY);
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return parsed as Partial<Record<PaidTier, PurchaseRecord>>;
@@ -84,15 +84,79 @@ export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
   }
 }
 
-export function savePurchase(record: PurchaseRecord): void {
+function readCookie(name: string): string | null {
   try {
-    if (typeof window === "undefined") return;
-    const all = loadPurchases();
-    all[record.tier] = record;
-    window.localStorage.setItem(PURCHASES_KEY, JSON.stringify(all));
-    window.dispatchEvent(new Event(PURCHASE_EVENT));
+    const hit = document.cookie.split("; ").find((c) => c.startsWith(`${name}=`));
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
   } catch {
-    // 저장 공간이 부족하거나 시크릿 모드에서 막힌 경우는 조용히 무시
+    return null;
+  }
+}
+
+export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
+  if (typeof window === "undefined") return {};
+  let local: Partial<Record<PaidTier, PurchaseRecord>> = {};
+  try {
+    local = parsePurchases(window.localStorage.getItem(PURCHASES_KEY));
+  } catch {
+    local = {};
+  }
+  // 인앱 브라우저 등에서 localStorage가 비워져도 쿠키 백업으로 결제 상태를 복원합니다.
+  const cookie = parsePurchases(readCookie(PURCHASES_COOKIE));
+  return { ...cookie, ...local };
+}
+
+export function savePurchase(record: PurchaseRecord): void {
+  if (typeof window === "undefined") return;
+  const all = loadPurchases();
+  all[record.tier] = record;
+  const raw = JSON.stringify(all);
+  try {
+    window.localStorage.setItem(PURCHASES_KEY, raw);
+  } catch {
+    // 쿠키 백업이 아래에서 이어받습니다.
+  }
+  try {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${PURCHASES_COOKIE}=${encodeURIComponent(raw)}; Max-Age=${60 * 60 * 24 * 180}; Path=/; SameSite=Lax${secure}`;
+  } catch {
+    // 무시
+  }
+  window.dispatchEvent(new Event(PURCHASE_EVENT));
+}
+
+/* 모바일 리다이렉트 결제 전 대기 기록 — 복귀 파라미터가 누락돼도 완료 처리할 수 있게 */
+const PENDING_KEY = "gwansang:pending-payment:v1";
+export interface PendingPayment {
+  productKey: string;
+  paymentId: string;
+  method: PaymentMethodId;
+  amount: number;
+  createdAt: number;
+}
+export function savePendingPayment(pending: PendingPayment): void {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    // 무시
+  }
+}
+export function loadPendingPayment(): PendingPayment | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingPayment;
+    if (!parsed.paymentId || Date.now() - parsed.createdAt > 60 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+export function clearPendingPayment(): void {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // 무시
   }
 }
 
@@ -199,6 +263,13 @@ export async function requestGenericPayment(
   try {
     const PortOne = await import("@portone/browser-sdk/v2");
     const paymentId = createPaymentId(params.productKey);
+    savePendingPayment({
+      productKey: params.productKey,
+      paymentId,
+      method: params.method,
+      amount: params.amount,
+      createdAt: Date.now(),
+    });
     const response = await PortOne.requestPayment({
       storeId: config.storeId,
       channelKey,
@@ -289,6 +360,7 @@ export function completePurchase(params: {
     paidAt: new Date().toISOString(),
   };
   savePurchase(record);
+  clearPendingPayment();
   gaEvent("purchase", {
     tier: params.tier,
     method: record.method,

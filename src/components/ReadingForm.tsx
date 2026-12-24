@@ -81,13 +81,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const albumInputRef = useRef<HTMLInputElement>(null);
   const photoSectionRef = useRef<HTMLElement>(null);
-  /** 화면에 떠 있는 원본 <img> — 압축 시 이 디코딩본을 재사용합니다 */
-  const rawImgRef = useRef<HTMLImageElement>(null);
 
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
-  /** 촬영 직후 아무 처리 없이 그대로 보여주는 원본 미리보기 (object URL) */
-  const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
-  const rawPreviewUrlRef = useRef<string | null>(null);
+  /** 촬영 직후 압축본이 준비될 때까지 어두운 자리표시자를 보여줍니다.
+      풀해상도 원본을 <img>로 띄우면 iOS가 12MP를 디코딩하며 화면을 하얗게
+      다시 그리는 일이 간간히 생겨, 원본은 화면에 올리지 않습니다. */
+  const [photoPending, setPhotoPending] = useState(false);
   /** 백그라운드 사진 준비(압축·얼굴 검사) 작업 — 제출 시 완료를 기다릴 수 있게 보관 */
   const prepJobRef = useRef<Promise<{ photo: PreparedImage | null; rejected: boolean }> | null>(
     null,
@@ -137,20 +136,6 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     if (saved) setBeautyMode(saved);
   }, []);
 
-  // 화면을 떠날 때 원본 미리보기 object URL 정리
-  useEffect(() => {
-    return () => {
-      if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
-    };
-  }, []);
-
-  function clearRawPreview() {
-    if (rawPreviewUrlRef.current) {
-      URL.revokeObjectURL(rawPreviewUrlRef.current);
-      rawPreviewUrlRef.current = null;
-    }
-    setRawPreviewUrl(null);
-  }
 
   // 원본(object URL)은 아래층에 계속 깔아 두고, 압축본/보정본은 실제로
   // 디코딩이 끝난 뒤에만 위에 겹칩니다. 원본을 교체·폐기하지 않으므로
@@ -251,12 +236,10 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setBeautyBusy(false);
     setPhoto(null);
 
-    // 1) 찍은 사진 원본을 가공 없이 그대로 즉시 표시합니다.
-    //    표시 경로에서는 canvas/createImageBitmap/디코딩 가공을 일절 하지 않습니다.
-    if (rawPreviewUrlRef.current) URL.revokeObjectURL(rawPreviewUrlRef.current);
-    const rawUrl = URL.createObjectURL(file);
-    rawPreviewUrlRef.current = rawUrl;
-    setRawPreviewUrl(rawUrl);
+    // 1) 풀해상도 원본은 화면에 올리지 않습니다. 어두운 자리표시자를 띄우고
+    //    압축본(768px)이 준비되면 그것만 표시합니다. (iOS 풀해상도 디코딩 시
+    //    화면 타일을 버리고 하얗게 다시 그리는 현상 방지)
+    setPhotoPending(true);
     setOverlaySrc(null);
     setPhotoBusy(true);
 
@@ -274,7 +257,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
         });
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
-        const prepared = await prepareFaceImage(file, rawImgRef.current);
+        const prepared = await prepareFaceImage(file);
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
         // 1차 사람 얼굴 검사. 데모 체험 모드는 사진을 쓰지 않으므로 검사하지 않음.
@@ -287,6 +270,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             setPhoto(null);
             setOverlaySrc(null);
             setRetryPhoto(prepared);
+            setPhotoPending(false);
             setFaceRejection({
               code: FACE_REJECTION_CODE,
               message: FACE_REJECTION_MESSAGE,
@@ -299,15 +283,16 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
           }
         }
 
-        // 준비 완료: 원본 미리보기를 압축본으로 교체하고, 뷰티 보정은
+        // 준비 완료: 자리표시자를 압축본으로 교체하고, 뷰티 보정은
         // photo 변경을 감지한 effect가 백그라운드에서 이어서 계산합니다.
         beautyCacheRef.current = null;
         setBeautyPreview(prepared.dataUrl);
         setPhoto(prepared);
+        setPhotoPending(false);
         return { photo: prepared, rejected: false };
       } catch (error) {
         if (gen === prepGenRef.current) {
-          // 백그라운드 처리가 실패해도 찍은 사진 화면은 그대로 유지
+          setPhotoPending(false);
           setPhotoError(
             error instanceof ImagePrepError
               ? error.message
@@ -334,7 +319,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setFaceRejection(null);
     setRetryPhoto(null);
     beautyCacheRef.current = null;
-    clearRawPreview();
+    setPhotoPending(false);
   }
 
   function resetInputs() {
@@ -351,11 +336,12 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     beautyCacheRef.current = null;
     setBeautyPreview(prepared.dataUrl);
     setPhoto(prepared);
+    setPhotoPending(false);
   }
 
   function validate(): string | null {
-    // 백그라운드 준비 중인 사진(rawPreviewUrl)도 제출할 수 있습니다 — 완료를 기다립니다.
-    if (!photo && !rawPreviewUrl && !demoMode) return t("errPhotoAdd");
+    // 백그라운드 준비 중인 사진도 제출할 수 있습니다 — 완료를 기다립니다.
+    if (!photo && !photoPending && !demoMode) return t("errPhotoAdd");
     if (!consent) return t("errConsent");
     return null;
   }
@@ -586,7 +572,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
             }}
           />
 
-          {photo || rawPreviewUrl ? (
+          {photo || photoPending ? (
             <div className="mt-3">
               <div
                 className={`relative overflow-hidden rounded-2xl border border-white/12 bg-[#07040f] ${
@@ -605,33 +591,31 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   }
                 >
                   <div className="relative">
-                    {/* 아래층: 찍은 원본 그대로. 어떤 백그라운드 처리 결과로도 교체·폐기하지 않습니다. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {!overlaySrc || !rawPreviewUrl ? (
-                    <img
-                      ref={rawImgRef}
-                      src={rawPreviewUrl ?? overlaySrc ?? undefined}
-                      alt="face photo"
-                      decoding="async"
-                      className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f] object-contain"
-                    />
-                    ) : (
-                      // 오버레이(압축본/보정본)가 디코딩돼 뜬 뒤에는 풀해상도 원본
-                      // 비트맵을 DOM에서 내려 메모리 압박(하얀 repaint)을 줄입니다.
-                      <div className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f]" style={photo ? { aspectRatio: `${photo.width} / ${photo.height}` } : undefined} aria-hidden="true" />
-                    )}
-                    {/* 위층: 디코딩이 끝난 압축본/보정본만 겹칩니다. 실패하면 걷어내고 원본이 보입니다. */}
-                    {overlaySrc && rawPreviewUrl ? (
+                    {photo ? (
+                      // 압축본(768px)만 표시합니다. 풀해상도 원본은 DOM에 올리지 않습니다.
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={overlaySrc}
-                        alt=""
-                        aria-hidden="true"
+                        src={overlaySrc ?? photo.dataUrl}
+                        alt="face photo"
                         decoding="async"
                         onError={() => setOverlaySrc(null)}
-                        className="absolute inset-0 mx-auto h-full max-h-[320px] min-h-[240px] w-full object-contain"
+                        className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f] object-contain"
                       />
-                    ) : null}
+                    ) : (
+                      <div
+                        className="mx-auto flex min-h-[280px] w-full flex-col items-center justify-center gap-3 bg-[#07040f]"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <div
+                          className="h-10 w-10 animate-spin-slow rounded-full border-2 border-white/10 border-t-gold"
+                          aria-hidden="true"
+                        />
+                        <p className="text-[12px] font-semibold text-white/60">
+                          {t("processingPhoto")}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <span

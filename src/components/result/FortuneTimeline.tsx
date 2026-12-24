@@ -22,7 +22,10 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
   const { t } = useLocale();
   const [modalTier, setModalTier] = useState<PaidTier | null>(null);
   const purchases = usePurchasedTiers();
-  const visible = items.filter((item) => VISIBLE_KEYS.includes(item.key));
+  // 위에서부터 1개월 → 3개월 → 1년 → 3년 순차 표시 (데이터 순서와 무관하게 고정)
+  const visible = VISIBLE_KEYS.map((key) => items.find((item) => item.key === key)).filter(
+    (item): item is TimelineItem => Boolean(item),
+  );
 
   return (
     <section className="mt-8" aria-label={t("futureFortune")}>

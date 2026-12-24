@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PaymentModal } from "@/components/result/PaymentModal";
 import { PREOPEN_FREE_3M, SITE_CONFIG } from "@/config/site";
 import { getUnlockingPurchase } from "@/lib/payment";
@@ -23,6 +23,11 @@ export function PremiumLockCard() {
   const [selected, setSelected] = useState<PaidTier>("gold");
   const [openTier, setOpenTier] = useState<PaidTier | null>(null);
   const premiumUnlocked = Boolean(getUnlockingPurchase("premium", purchases));
+  const goldUnlocked = Boolean(getUnlockingPurchase("gold", purchases));
+  // 이미 결제한 구간은 다시 권하지 않습니다. 1년을 샀으면 남은 3년만 선택지로 둡니다.
+  useEffect(() => {
+    if (goldUnlocked && !premiumUnlocked) setSelected("premium");
+  }, [goldUnlocked, premiumUnlocked]);
 
   if (premiumUnlocked) {
     return (
@@ -41,6 +46,12 @@ export function PremiumLockCard() {
         <h2 className="section-title text-[19px] leading-snug">
           {t("whereIn3y")}
         </h2>
+        <p className="mt-1 text-[11px] font-bold text-gold-soft/80">{t("paywallOrder")}</p>
+        {goldUnlocked ? (
+          <p className="mt-2 rounded-xl border border-mint/35 bg-mint/10 px-3 py-2 text-[11.5px] font-bold text-mint">
+            ✓ {t("tier1y")} {t("tierOpened")} · {t("paidTierOpen")}
+          </p>
+        ) : null}
 
         <ul className="mt-3 space-y-1.5">
           {CHECKLIST.map((line) => (
@@ -55,12 +66,14 @@ export function PremiumLockCard() {
           {PAID_TIER_ORDER.map((tier) => {
             const info = TIMELINE_TIERS[tier];
             const freeNow = PREOPEN_FREE_3M && tier === "lite";
-            const active = selected === tier;
+            const owned = Boolean(getUnlockingPurchase(tier, purchases));
+            const active = selected === tier && !owned;
             return (
               <button
                 key={tier}
                 type="button"
                 aria-pressed={active}
+                disabled={owned}
                 onClick={() => setSelected(tier)}
                 className={`rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
                   active
@@ -70,7 +83,11 @@ export function PremiumLockCard() {
               >
                 <p className="text-[12px] font-extrabold text-white">
                   {t(tier === "lite" ? "tier3m" : tier === "gold" ? "tier1y" : "tier3y")}
-                  {tier === "gold" ? (
+                  {owned ? (
+                    <span className="ml-1.5 rounded-full bg-mint px-1.5 py-0.5 text-[9px] font-extrabold text-[#10251c]">
+                      {t("tierOpened")}
+                    </span>
+                  ) : tier === "gold" ? (
                     <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">
                       {t("recommended")}
                     </span>

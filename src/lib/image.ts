@@ -26,7 +26,7 @@ export interface PreparedImage {
 }
 
 export const MAX_SIDE = 768;
-export const MAX_BYTES = 300 * 1024;
+export const MAX_BYTES = 450 * 1024;
 const MAX_INPUT_BYTES = 25 * 1024 * 1024;
 
 interface LoadedImage {
@@ -63,24 +63,20 @@ function isBlankCanvas(canvas: HTMLCanvasElement): boolean {
   try {
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return true;
-    const tiles = 8;
-    const tw = Math.max(1, Math.floor(canvas.width / tiles));
-    const th = Math.max(1, Math.floor(canvas.height / tiles));
+    // getImageData는 GPU→CPU 동기 읽기로 메인 스레드를 막습니다.
+    // 타일마다 64번 부르지 않고 한 번만 읽어 stride로 표본을 뽑습니다.
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     let sum = 0;
     let sumSq = 0;
     let opaque = 0;
     let n = 0;
-    for (let ty = 0; ty < tiles; ty += 1) {
-      for (let tx = 0; tx < tiles; tx += 1) {
-        const { data } = ctx.getImageData(tx * tw, ty * th, Math.min(16, tw), Math.min(16, th));
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] > 10) opaque += 1;
-          const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
-          sum += v;
-          sumSq += v * v;
-          n += 1;
-        }
-      }
+    const step = Math.max(4, Math.floor(data.length / 4096 / 4) * 4);
+    for (let i = 0; i < data.length; i += step) {
+      if (data[i + 3] > 10) opaque += 1;
+      const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      sum += v;
+      sumSq += v * v;
+      n += 1;
     }
     if (n === 0 || opaque < n * 0.5) return true;
     const mean = sum / n;
@@ -272,7 +268,7 @@ export async function prepareFaceImage(
       await yieldToMain();
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;
-      for (const quality of [0.82, 0.74, 0.66, 0.58]) {
+      for (const quality of [0.8, 0.66]) {
         const { dataUrl, bytes } = await encodeJpegDataUrl(canvas, quality);
         if (bytes < smallestBytes) {
           smallest = dataUrl;
@@ -316,7 +312,7 @@ export async function prepareFaceImage(
     }
 
     throw new ImagePrepError(
-      "사진을 300KB 이하로 압축하지 못했어요. 다른 사진을 선택해 주세요.",
+      "사진을 압축하지 못했어요. 다른 사진을 선택해 주세요.",
     );
   } finally {
     loaded.cleanup();

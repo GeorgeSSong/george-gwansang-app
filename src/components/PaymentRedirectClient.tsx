@@ -9,7 +9,9 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
 import {
   PAYMENT_METHOD_LABELS,
+  clearPendingPayment,
   completePurchase,
+  loadPendingPayment,
   type PaymentMethodId,
 } from "@/lib/payment";
 import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
@@ -38,10 +40,13 @@ export function PaymentRedirectClient() {
   useEffect(() => {
     const tierParam = (searchParams.get("tier") ?? "").trim();
     const methodParam = (searchParams.get("method") ?? "kakaopay").trim() as PaymentMethodId;
+    const pending = loadPendingPayment();
     const paymentId =
       searchParams.get("paymentId")?.trim() ||
       searchParams.get("payment_id")?.trim() ||
       searchParams.get("merchant_uid")?.trim() ||
+      // 복귀 파라미터에 결제번호가 빠져도, 결제 전에 남긴 대기 기록으로 완료 처리합니다.
+      pending?.paymentId ||
       "";
     const code =
       searchParams.get("code")?.trim() ||
@@ -58,6 +63,7 @@ export function PaymentRedirectClient() {
       return;
     }
     if (code) {
+      clearPendingPayment();
       setState({ kind: "error", message: message || "결제가 취소되었습니다." });
       return;
     }
@@ -71,6 +77,7 @@ export function PaymentRedirectClient() {
     if (isCounsel) {
       const pack = counselPackById(searchParams.get("pack"));
       grantExtraCounselCredit(paymentId, pack.credits);
+      clearPendingPayment();
       setState({
         kind: "success",
         tierName: `고민 털어놓기 ${pack.name}`,
@@ -82,6 +89,7 @@ export function PaymentRedirectClient() {
     }
     if (!isPaidTier(tierParam)) return;
     completePurchase({ tier: tierParam, paymentId, method });
+    clearPendingPayment();
 
     setState({
       kind: "success",
