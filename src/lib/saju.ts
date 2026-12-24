@@ -148,8 +148,28 @@ export function computeSaju(input: SajuInput): SajuSummary {
   const solar = Solar.fromYmdHms(solarYmd.year, solarYmd.month, solarYmd.day, time.hour, time.minute, 0);
   const eightChar = solar.getLunar().getEightChar();
 
-  const yearHanja = eightChar.getYear();
-  const monthHanja = eightChar.getMonth();
+  // lunar-javascript의 절기 시각은 중국 시간(UTC+8) 벽시계 기준이다.
+  // 한국 출생 시각(UTC+9)을 그대로 넣으면 절기 경계 ±1시간 구간에서
+  // 년·월주가 1시간 일찍 바뀐다. 년·월주는 출생 시각을 중국 시간으로
+  // 환산해 계산하고, 일·시주는 한국 벽시계 그대로 둔다.
+  // (1954-03-21~1961-08-09 한국 표준시는 UTC+8:30이었다)
+  const birthUtcMs = Date.UTC(solarYmd.year, solarYmd.month - 1, solarYmd.day, time.hour, time.minute);
+  const koreaOffsetHours =
+    birthUtcMs >= Date.UTC(1954, 2, 21) && birthUtcMs < Date.UTC(1961, 7, 10) ? 8.5 : 9;
+  const chinaWall = new Date(birthUtcMs - (koreaOffsetHours - 8) * 60 * 60 * 1000);
+  const jieqiEightChar = Solar.fromYmdHms(
+    chinaWall.getUTCFullYear(),
+    chinaWall.getUTCMonth() + 1,
+    chinaWall.getUTCDate(),
+    chinaWall.getUTCHours(),
+    chinaWall.getUTCMinutes(),
+    0,
+  )
+    .getLunar()
+    .getEightChar();
+
+  const yearHanja = jieqiEightChar.getYear();
+  const monthHanja = jieqiEightChar.getMonth();
   const dayHanja = eightChar.getDay();
   const hourHanja = hasTime ? eightChar.getTime() : null;
 
@@ -160,8 +180,8 @@ export function computeSaju(input: SajuInput): SajuSummary {
 
   // 오행 분포 (천간·지지 8글자, 시간 모름이면 6글자)
   const wuxingStrings = [
-    eightChar.getYearWuXing(),
-    eightChar.getMonthWuXing(),
+    jieqiEightChar.getYearWuXing(),
+    jieqiEightChar.getMonthWuXing(),
     eightChar.getDayWuXing(),
     ...(hasTime ? [eightChar.getTimeWuXing()] : []),
   ];
