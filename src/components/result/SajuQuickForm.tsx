@@ -28,8 +28,14 @@ export function SajuQuickForm({
   const [name, setName] = useState(
     result.profile.name === SITE_CONFIG.defaultName ? "" : result.profile.name,
   );
-  const [gender, setGender] = useState<Gender>(result.profile.gender);
+  const [gender, setGender] = useState<Gender>(
+    result.profile.gender !== "unspecified"
+      ? result.profile.gender
+      : (result.profile.detectedGender ?? "unspecified"),
+  );
   const [birthDate, setBirthDate] = useState("");
+  const [dateTextMode, setDateTextMode] = useState(false);
+  const [dateText, setDateText] = useState("");
   const [calendarType, setCalendarType] = useState<CalendarType>("solar");
   const [isLeapMonth, setIsLeapMonth] = useState(false);
   const [timeUnknown, setTimeUnknown] = useState(false);
@@ -142,16 +148,60 @@ export function SajuQuickForm({
           {t("birthLabel")} <span className="font-medium text-gold-soft/80">{t("required")}</span>
         </label>
         <div className="mt-1.5 flex gap-2">
-          <input
-            id="quick-birthDate"
-            type="date"
-            className="field-input flex-1"
-            min="1920-01-01"
-            max={todayIso}
-            value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
-            autoFocus
-          />
+          {dateTextMode ? (
+            <input
+              id="quick-birthDate"
+              type="text"
+              inputMode="numeric"
+              className="field-input flex-1"
+              placeholder="YYYYMMDD"
+              maxLength={8}
+              value={dateText}
+              autoFocus
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
+                setDateText(digits);
+                if (digits.length === 8) {
+                  const iso = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+                  const d = new Date(`${iso}T00:00:00`);
+                  if (!Number.isNaN(d.getTime()) && iso >= "1920-01-01" && iso <= todayIso) {
+                    setBirthDate(iso);
+                  } else {
+                    setBirthDate("");
+                  }
+                } else {
+                  setBirthDate("");
+                }
+              }}
+            />
+          ) : (
+            <input
+              id="quick-birthDate"
+              type="date"
+              className="field-input flex-1"
+              min="1920-01-01"
+              max={todayIso}
+              value={birthDate}
+              onChange={(e) => setBirthDate(e.target.value)}
+              onClick={(e) => {
+                if (document.activeElement === e.currentTarget && birthDate) {
+                  setDateText(birthDate.replace(/-/g, ""));
+                  setDateTextMode(true);
+                }
+              }}
+            />
+          )}
+          <button
+            type="button"
+            aria-pressed={dateTextMode}
+            onClick={() => {
+              setDateText(birthDate.replace(/-/g, ""));
+              setDateTextMode((v) => !v);
+            }}
+            className="shrink-0 rounded-2xl border border-white/12 bg-white/5 px-3 text-[12px] font-extrabold text-white/65"
+          >
+            {dateTextMode ? "달력" : "숫자 입력"}
+          </button>
           <div className="flex shrink-0 overflow-hidden rounded-2xl border border-white/12 bg-white/5 p-1">
             {(["solar", "lunar"] as const).map((type) => {
               const active = calendarType === type;

@@ -60,9 +60,17 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           model,
-          voice: process.env.OPENAI_TTS_VOICE || "nova",
+          // 밝고 파이팅 넘치는 톤: shimmer + 조금 빠른 속도.
+          voice: process.env.OPENAI_TTS_VOICE || "shimmer",
           input: text,
           response_format: "mp3",
+          speed: 1.15,
+          ...(model.includes("gpt-4o")
+            ? {
+                instructions:
+                  "밝고 활기찬 젊은 여성 목소리로, 톤을 높여 파이팅 넘치고 응원하듯 경쾌하게 읽어주세요. 느리거나 낮은 톤은 피하세요.",
+              }
+            : {}),
         }),
         signal: controller.signal,
         cache: "no-store",
