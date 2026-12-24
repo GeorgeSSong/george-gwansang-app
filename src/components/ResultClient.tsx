@@ -11,7 +11,7 @@ import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useLocale } from "@/lib/i18n";
 import { localizedAnimalName } from "@/lib/animal";
-import { translateResult } from "@/lib/translate-result";
+import { hasCachedTranslation, prefetchTranslations, translateResult } from "@/lib/translate-result";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FOCUS_OPTIONS, SITE_CONFIG, focusLabel, honorificName } from "@/config/site";
 import {
@@ -71,12 +71,16 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
   useEffect(() => {
     if (state.kind !== "ready") return;
     let cancelled = false;
-    setTranslating(true);
+    // 캐시가 있으면 즉시 전환, 없을 때만 0.6초 뒤 작은 표시
+    const cached = hasCachedTranslation(state.result, locale);
+    const timer = cached ? null : setTimeout(() => { if (!cancelled) setTranslating(true); }, 600);
     translateResult(state.result, locale)
       .then((r) => { if (!cancelled) setTranslated(r); })
       .catch(() => { if (!cancelled) setTranslated(state.result); })
       .finally(() => { if (!cancelled) setTranslating(false); });
-    return () => { cancelled = true; };
+    // 나머지 언어는 백그라운드로 미리 번역
+    prefetchTranslations(state.result, locale);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [state, locale]);
 
   useEffect(() => {
@@ -92,7 +96,7 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
   if (state.kind === "loading") return <LoadingView />;
   if (state.kind === "shared") return <SharedView payload={state.payload} />;
   if (state.kind === "empty") return <EmptyView />;
-  return <>{translating ? <div className="fixed left-1/2 top-3 z-[70] -translate-x-1/2 rounded-full bg-white px-3 py-1.5 text-[11px] font-extrabold text-black shadow">{t("translating")}</div> : null}<ReportView result={translated ?? state.result} onResultUpdate={handleResultUpdate} /></>;
+  return <>{translating ? <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold text-white/85 backdrop-blur">{t("translating")}</div> : null}<ReportView result={translated ?? state.result} onResultUpdate={handleResultUpdate} /></>;
 }
 
 /* ------------------------------------------------------------------ */

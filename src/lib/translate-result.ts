@@ -39,8 +39,37 @@ function apply(r: AnalysisResult, texts: string[]): AnalysisResult {
 
 const cache = new Map<string, AnalysisResult>();
 
+/** 결과 원문 언어를 글자 종류로 추정 — 같은 언어면 번역 호출 자체를 생략 */
+export function detectLocale(r: AnalysisResult): Locale {
+  const sample = `${r.title} ${r.summary}`;
+  if (/[가-힣]/.test(sample)) return "ko";
+  if (/[぀-ヿ]/.test(sample)) return "ja";
+  if (/[一-鿿]/.test(sample)) return "zh";
+  return "en";
+}
+
+function cacheKey(r: AnalysisResult, locale: Locale): string {
+  return `${locale}:${r.title}:${r.summary.slice(0, 40)}:${r.meta.generatedAt}`;
+}
+
+export function hasCachedTranslation(r: AnalysisResult, locale: Locale): boolean {
+  if (detectLocale(r) === locale) return true;
+  const key = cacheKey(r, locale);
+  if (cache.has(key)) return true;
+  try { return Boolean(sessionStorage.getItem(`gwansang-tr-${key}`)); } catch { return false; }
+}
+
+/** 결과 표시 직후 나머지 언어를 백그라운드로 미리 번역해 전환을 즉시로 만든다 */
+export function prefetchTranslations(r: AnalysisResult, current: Locale): void {
+  const others = (["ko", "en", "ja", "zh"] as Locale[]).filter((l) => l !== current && !hasCachedTranslation(r, l));
+  others.forEach((locale, i) => {
+    setTimeout(() => { void translateResult(r, locale).catch(() => {}); }, 400 + i * 500);
+  });
+}
+
 export async function translateResult(r: AnalysisResult, locale: Locale): Promise<AnalysisResult> {
-  const key = `${locale}:${r.title}:${r.summary.slice(0, 40)}:${r.meta.generatedAt}`;
+  if (detectLocale(r) === locale) return r;
+  const key = cacheKey(r, locale);
   const hit = cache.get(key);
   if (hit) return hit;
   try {

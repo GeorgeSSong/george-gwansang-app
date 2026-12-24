@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
-/** 결과 텍스트 일괄 번역 — 언어 전환 시 이미 생성된 AI 결과를 선택 언어로 바꾼다. */
+/** 결과 텍스트 번역 — 작은 묶음으로 나눠 병렬 호출해 체감 속도를 높인다. */
 export async function POST(request: Request) {
   let body: { texts?: unknown; locale?: unknown };
   try { body = await request.json(); } catch { return NextResponse.json({ error: "bad request" }, { status: 400 }); }
@@ -10,35 +11,58 @@ export async function POST(request: Request) {
   const texts = Array.isArray(body.texts) ? body.texts.slice(0, 120).map((t) => String(t ?? "").slice(0, 2000)) : [];
   if (!texts.length) return NextResponse.json({ texts: [] });
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return NextResponse.json({ texts }); // 키 없으면 원문 유지
+  if (!apiKey) return NextResponse.json({ texts });
   const langName = ({ ko: "한국어", en: "English", ja: "日本語", zh: "简体中文" } as Record<string, string>)[locale];
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45000);
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: `You translate UI/result strings of a Korean face-reading (physiognomy) app into ${langName}. Translate every string naturally and warmly, keeping emojis, numbers, and line breaks. Animal look-alike names like "해맑은 수달상" become natural equivalents (e.g. English "Cheerful Otter look", Japanese "明るいカワウソ顔", Chinese "开朗的水獭相"). Short tags (2-4 chars) become short tags. Return ONLY JSON: {"texts":[...]} with exactly the same number of items in the same order. Empty strings stay empty.` },
-          { role: "user", content: JSON.stringify({ texts }) },
-        ],
-      }),
-    });
-    clearTimeout(timer);
-    if (!res.ok) return NextResponse.json({ texts });
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
-    const parsed = JSON.parse(content);
-    const out = Array.isArray(parsed.texts) ? parsed.texts.map((t: unknown, i: number) => (typeof t === "string" && t.trim() ? t : texts[i])) : texts;
-    while (out.length < texts.length) out.push(texts[out.length]);
-    return NextResponse.json({ texts: out.slice(0, texts.length) });
-  } catch {
-    return NextResponse.json({ texts });
+
+  // 빈 문자열은 번역에서 제외하고, 나머지를 글자 수 기준 작은 묶음으로 분할
+  const jobs: { index: number; text: string }[] = [];
+  texts.forEach((text, index) => { if (text.trim()) jobs.push({ index, text }); });
+  const chunks: { index: number; text: string }[][] = [];
+  let current: { index: number; text: string }[] = [];
+  let chars = 0;
+  for (const job of jobs) {
+    if (current.length && (chars + job.text.length > 900 || current.length >= 10)) {
+      chunks.push(current); current = []; chars = 0;
+    }
+    current.push(job); chars += job.text.length;
   }
+  if (current.length) chunks.push(current);
+
+  const system = `Translate each string into ${langName}, naturally and warmly. Keep emojis, numbers, line breaks. Return ONLY JSON {"texts":[...]} same count and order.`;
+
+  async function translateChunk(chunk: { index: number; text: string }[]): Promise<string[]> {
+    const fallback = chunk.map((c) => c.text);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: process.env.OPENAI_TRANSLATE_MODEL || process.env.OPENAI_MODEL || "gpt-4o-mini",
+          temperature: 0,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: JSON.stringify({ texts: chunk.map((c) => c.text) }) },
+          ],
+        }),
+      });
+      clearTimeout(timer);
+      if (!res.ok) return fallback;
+      const data = await res.json();
+      const parsed = JSON.parse(data?.choices?.[0]?.message?.content ?? "{}");
+      if (!Array.isArray(parsed.texts)) return fallback;
+      return chunk.map((c, i) => (typeof parsed.texts[i] === "string" && parsed.texts[i].trim() ? parsed.texts[i] : c.text));
+    } catch {
+      return fallback;
+    }
+  }
+
+  const results = await Promise.all(chunks.map(translateChunk));
+  const out = [...texts];
+  chunks.forEach((chunk, ci) => chunk.forEach((job, i) => { out[job.index] = results[ci][i]; }));
+  return NextResponse.json({ texts: out });
 }
