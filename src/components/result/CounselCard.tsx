@@ -45,10 +45,6 @@ interface SpeechRecognitionLike {
   onstart: (() => void) | null;
 }
 
-/** iOS Safari는 onend/onerror를 끝내 안 쏘는 경우가 있어 하드 타임아웃으로 강제 종료한다. */
-const VOICE_HARD_TIMEOUT_MS = 20_000;
-/** 말소리가 전혀 안 잡히면 더 빨리 풀어준다. */
-const VOICE_SILENCE_TIMEOUT_MS = 8_000;
 
 function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === "undefined") return null;
@@ -76,6 +72,8 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const voiceTimersRef = useRef<number[]>([]);
   const voiceSessionRef = useRef(0);
   const voiceBaseRef = useRef("");
+  /** 사용자가 멈추기를 누르기 전까지는 iOS가 인식을 끊어도 자동 재시작한다. */
+  const voiceWantRef = useRef(false);
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -107,6 +105,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
    * iOS에서 stop()/abort()가 걸리거나 던져도 화면이 "듣는 중"에 고착되면 안 된다.
    */
   function stopListening() {
+    voiceWantRef.current = false;
     voiceSessionRef.current += 1;
     voiceTimersRef.current.forEach((id) => window.clearTimeout(id));
     voiceTimersRef.current = [];
@@ -127,7 +126,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   }
 
   function toggleListening() {
-    if (listening || recognitionRef.current) {
+    if (listening || recognitionRef.current || voiceWantRef.current) {
       stopListening();
       return;
     }
@@ -137,65 +136,73 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       return;
     }
     const session = ++voiceSessionRef.current;
-    const isCurrent = () => voiceSessionRef.current === session;
+    const isCurrent = () => voiceSessionRef.current === session && voiceWantRef.current;
+    voiceWantRef.current = true;
     voiceBaseRef.current = worry.trim();
-    const rec = new Ctor();
-    rec.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
-    // 중간 결과를 받아둬야 onend가 안 와도 말한 내용이 남는다.
-    rec.interimResults = true;
-    rec.continuous = false;
-    if ("maxAlternatives" in rec) rec.maxAlternatives = 1;
-    rec.onresult = (event) => {
-      if (!isCurrent()) return;
-      let transcript = "";
-      let finalSeen = false;
-      for (let i = 0; i < event.results.length; i += 1) {
-        const alt = event.results[i]?.[0]?.transcript ?? "";
-        transcript += alt;
-        if (event.results[i]?.isFinal) finalSeen = true;
-      }
-      const text = transcript.trim();
-      if (text) {
-        const base = voiceBaseRef.current;
-        setWorry((base ? `${base} ${text}` : text).slice(0, 500));
-      }
-      // 결과가 들어오는 동안은 무음 타이머를 미룬다 (말하는 중에 끊기면 안 됨).
-      if (voiceTimersRef.current[1]) window.clearTimeout(voiceTimersRef.current[1]);
-      voiceTimersRef.current[1] = window.setTimeout(() => {
-        if (isCurrent()) stopListening();
-      }, 4_000);
-      // iOS는 최종 결과 뒤 onend를 안 쏘기도 한다 — 여기서 바로 풀어준다.
-      if (finalSeen) stopListening();
-    };
-    rec.onend = () => {
-      if (isCurrent()) stopListening();
-    };
-    rec.onerror = (event) => {
-      if (!isCurrent()) return;
-      const code = event?.error ?? "";
-      stopListening();
-      // 사용자가 멈춘 경우·무음은 오류로 띄우지 않는다.
-      if (code !== "aborted" && code !== "no-speech") setError(t("errVoice"));
-    };
-    recognitionRef.current = rec;
     setError(null);
     setListening(true);
-    // onend/onerror가 영영 안 와도 반드시 풀리는 하드 타임아웃.
-    voiceTimersRef.current = [
-      window.setTimeout(() => {
-        if (isCurrent()) stopListening();
-      }, VOICE_HARD_TIMEOUT_MS),
-      window.setTimeout(() => {
-        // 시작 후 아무 결과도 없으면 무음으로 보고 정리 (텍스트가 이미 들어왔으면 유지)
-        if (isCurrent()) stopListening();
-      }, VOICE_SILENCE_TIMEOUT_MS),
-    ];
-    try {
-      rec.start();
-    } catch {
-      stopListening();
-      setError(t("errVoice"));
-    }
+
+    // 자동 종료 없음: 사용자가 멈추기를 누를 때만 종료한다.
+    const startRecognition = () => {
+      if (!isCurrent()) return;
+      const rec = new Ctor();
+      rec.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
+      rec.interimResults = true;
+      // iOS는 continuous를 무시하고 문장 단위로 끊는 경우가 많아, 아래 onend 자동 재시작이 본체다.
+      rec.continuous = true;
+      if ("maxAlternatives" in rec) rec.maxAlternatives = 1;
+      let processedFinals = 0;
+      rec.onresult = (event) => {
+        if (!isCurrent()) return;
+        let finalText = "";
+        let interimText = "";
+        let finalCount = 0;
+        for (let i = 0; i < event.results.length; i += 1) {
+          const alt = event.results[i]?.[0]?.transcript ?? "";
+          if (event.results[i]?.isFinal) {
+            if (finalCount >= processedFinals) finalText += alt;
+            finalCount += 1;
+          } else interimText += alt;
+        }
+        processedFinals = finalCount;
+        // 최종 결과는 확정 텍스트에 누적하고, 인식은 계속 이어간다 (여기서 멈추면 말하는 중에 꺼진다).
+        if (finalText.trim()) {
+          const base = voiceBaseRef.current;
+          voiceBaseRef.current = (base ? `${base} ${finalText.trim()}` : finalText.trim()).slice(0, 500);
+        }
+        const shown = [voiceBaseRef.current, interimText.trim()].filter(Boolean).join(" ").slice(0, 500);
+        if (shown) setWorry(shown);
+      };
+      const restart = () => {
+        if (!isCurrent()) return;
+        if (recognitionRef.current === rec) recognitionRef.current = null;
+        rec.onresult = null;
+        rec.onend = null;
+        rec.onerror = null;
+        rec.onstart = null;
+        voiceTimersRef.current[2] = window.setTimeout(startRecognition, 300);
+      };
+      rec.onend = restart;
+      rec.onerror = (event) => {
+        if (!isCurrent()) return;
+        const code = event?.error ?? "";
+        // 무음/일시 중단은 오류가 아니다 — 사용자가 멈추기 전까지 다시 듣는다.
+        if (code === "no-speech" || code === "aborted") {
+          restart();
+          return;
+        }
+        stopListening();
+        setError(t("errVoice"));
+      };
+      recognitionRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        // 이미 시작된 객체 등 — 잠시 뒤 새 객체로 재시도
+        restart();
+      }
+    };
+    startRecognition();
   }
 
   function toggleSpeak() {
