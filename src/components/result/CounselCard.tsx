@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { SITE_CONFIG } from "@/config/site";
 import {
   COUNSEL_EVENT,
@@ -148,6 +149,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [turns, setTurns] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatFull, setChatFull] = useState(false);
+  const [chatZoom, setChatZoom] = useState(1);
+  const pinchRef = useRef<{dist:number; zoom:number}|null>(null);
   const [speakingId, setSpeakingId] = useState<string|null>(null);
   const scrollRef = useRef<HTMLDivElement|null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -223,7 +227,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     saveCounselDraft({ worry, reply, messages, turns, pendingSubmit: pendingSubmitRef.current });
   }, [worry, reply, messages, turns, restored]);
 
-  useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen]);
+  useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen,chatFull]);
 
   function fetchTtsChunk(chunk: string): Promise<Blob> {
     // 목소리 버전 포함 — 목소리를 바꿔도 이전 음성이 캐시에서 재생되지 않게.
@@ -588,30 +592,19 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     }
   }
 
-  return (
-    <section className="glass mt-3 p-5" aria-label={t("counselPayTitle")}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="label-eyebrow">COUNSEL</span>
-          <h2 className="section-title mt-1.5 text-[19px] leading-snug">
-            {t("counselTitle")}
-          </h2>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
-            {t("counselDesc")}
-          </p>
+  const chatPanel = (full: boolean) => (
+      <div className={full ? "flex min-h-0 flex-1 flex-col" : "mt-3"}>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[12px] font-extrabold text-white/70">{t("counselTitle")}{full ? ` · ${Math.round(chatZoom*100)}%` : ""}</span>
+          <button type="button" onClick={()=>setChatFull(v=>!v)} className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/80">{full ? (locale==="en"?"✕ Close":locale==="ja"?"✕ 閉じる":locale==="zh"?"✕ 关闭":"✕ 닫기") : (locale==="en"?"⛶ Full screen":locale==="ja"?"⛶ 全画面":locale==="zh"?"⛶ 全屏":"⛶ 크게 보기")}</button>
         </div>
-        <span className="shrink-0 rounded-full border border-gold/45 bg-gold/12 px-2.5 py-1 text-[11px] font-extrabold text-gold-soft">
-          {t("counselCredits")}{credits}{t("times")}
-        </span>
-      </div>
-
-      <button type="button" onClick={()=>setChatOpen(v=>!v)} className="btn-ghost mt-4 w-full text-[12.5px]">
-        {chatOpen ? (locale==="en"?"Close chat":locale==="ja"?"チャットを閉じる":locale==="zh"?"关闭聊天":"채팅창 닫기") : (locale==="en"?"Open counseling chat 💬":locale==="ja"?"相談チャットを開く 💬":locale==="zh"?"打开咨询聊天 💬":"상담 채팅창 열기 💬")}
-        {turns>0 ? ` · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}${locale==="en"?" turns left":locale==="ja"?"ターン残り":locale==="zh"?"轮剩余":"턴 남음"}` : ""}
-      </button>
-      {chatOpen ? (
-      <div className="mt-3">
-        <div ref={scrollRef} className="h-[420px] max-h-[65vh] space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5">
+        <div ref={scrollRef}
+          onTouchStart={(e)=>{ if(e.touches.length===2){ pinchRef.current={dist:Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)||1, zoom:chatZoom}; } }}
+          onTouchMove={(e)=>{ if(e.touches.length===2 && pinchRef.current){ e.preventDefault(); const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY); setChatZoom(Math.min(2.5,Math.max(1,pinchRef.current.zoom*d/pinchRef.current.dist))); } }}
+          onTouchEnd={(e)=>{ if(e.touches.length<2) pinchRef.current=null; }}
+          style={{touchAction:"pan-y"}}
+          className={full ? "min-h-0 flex-1 space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5" : "h-[420px] max-h-[65vh] space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5"}>
+          <div style={{zoom:chatZoom} as React.CSSProperties} className="space-y-2.5">
           {messages.length===0 ? <p className="pt-16 text-center text-[12px] leading-relaxed text-white/45">{locale==="en"?"One session = one topic, up to 10 turns.\nShare your worry to start.":locale==="ja"?"相談1回＝1つのテーマで10ターンまで。\n悩みを話して始めてください。":locale==="zh"?"一次咨询＝一个主题，最多10轮。\n说说你的烦恼开始吧。":"상담 1회 = 한 가지 주제로 10턴까지 대화해요.\n고민을 털어놓으면 시작돼요."}</p> : null}
           {messages.map(m=> m.role==="user" ? (
             <div key={m.id} className="flex justify-end"><div className="max-w-[85%] rounded-2xl rounded-br-md bg-gold/85 px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-[#1a1025]">{m.text}</div></div>
@@ -622,6 +615,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
             </div></div>
           ))}
           {busy ? <div className="flex justify-start"><div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-3.5 py-2.5 text-[12.5px] text-white/60">{t("reading")}…</div></div> : null}
+          </div>
         </div>
         {messages.length>0 ? (
           <button type="button" disabled={savingImage} onClick={async()=>{ if(savingImage) return; setSavingImage(true); try{ const blobs=await renderCounselCardImages(messages); await saveImageBlobsToPhone(blobs,"gwansang-counsel"); gaEvent("counsel_image_save",{pages:blobs.length}); }catch{ setError(locale==="en"?"Could not create the image.":locale==="ja"?"画像を作成できませんでした。":locale==="zh"?"无法生成图片。":"이미지를 만들지 못했어요."); } finally{ setSavingImage(false); } }} className="btn-ghost mt-2 w-full text-[12.5px] disabled:opacity-60">
@@ -649,7 +643,34 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         {credits<=0&&turns===0 ? <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">{t("counselNote")}</p> : null}
         {error ? <p role="alert" className="mt-2 rounded-xl border border-rose-400/40 bg-rose-500/10 px-3 py-2.5 text-[11.5px] text-rose-100">{error}</p> : null}
         <p className="mt-3 text-[10px] leading-relaxed text-white/35">{t("counselDisclaimer")}</p>
-      </div>) : null}
+      </div>);
+
+  return (
+    <section className="glass mt-3 p-5" aria-label={t("counselPayTitle")}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <span className="label-eyebrow">COUNSEL</span>
+          <h2 className="section-title mt-1.5 text-[19px] leading-snug">
+            {t("counselTitle")}
+          </h2>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-white/60">
+            {t("counselDesc")}
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full border border-gold/45 bg-gold/12 px-2.5 py-1 text-[11px] font-extrabold text-gold-soft">
+          {t("counselCredits")}{credits}{t("times")}
+        </span>
+      </div>
+
+      <button type="button" onClick={()=>setChatOpen(v=>!v)} className="btn-ghost mt-4 w-full text-[12.5px]">
+        {chatOpen ? (locale==="en"?"Close chat":locale==="ja"?"チャットを閉じる":locale==="zh"?"关闭聊天":"채팅창 닫기") : (locale==="en"?"Open counseling chat 💬":locale==="ja"?"相談チャットを開く 💬":locale==="zh"?"打开咨询聊天 💬":"상담 채팅창 열기 💬")}
+        {turns>0 ? ` · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}${locale==="en"?" turns left":locale==="ja"?"ターン残り":locale==="zh"?"轮剩余":"턴 남음"}` : ""}
+      </button>
+      {chatOpen && !chatFull ? chatPanel(false) : null}
+      {chatOpen && chatFull ? createPortal(
+        <div className="fixed inset-0 z-[70] flex flex-col bg-[#120b1e] p-4" style={{height:"100dvh"}} role="dialog" aria-modal="true" aria-label={t("counselTitle")}>
+          {chatPanel(true)}
+        </div>, document.body) : null}
 
       {payOpen ? (
         <CounselPayModal
