@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -27,6 +27,16 @@ function clampView(v: View): View {
 }
 
 export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  return (
+    <ZoomLightbox label={alt} onClose={onClose}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} draggable={false} className="max-h-[88dvh] w-auto max-w-full select-none rounded-2xl object-contain" />
+    </ZoomLightbox>
+  );
+}
+
+/** 글자 카드 등 임의 콘텐츠 전체화면 확대 — 핀치/더블탭/드래그/스와이프 닫기 동일 */
+export function ZoomLightbox({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [dragY, setDragY] = useState(0);
   const [gesturing, setGesturing] = useState(false);
@@ -89,7 +99,7 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
       style={{ touchAction: "none", overscrollBehavior: "none", height: "100dvh" }}
       role="dialog"
       aria-modal="true"
-      aria-label={alt}
+      aria-label={label}
       onClick={() => {
         if (suppressClick.current) { suppressClick.current = false; return; }
         if (viewRef.current.scale <= 1.01) onClose();
@@ -180,12 +190,8 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
         zoomAt(e.clientX, e.clientY, next);
       }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt={alt}
-        draggable={false}
-        className="max-h-[88dvh] w-auto max-w-full select-none rounded-2xl object-contain"
+      <div
+        className="max-h-[88dvh] max-w-full select-none"
         style={{
           transform: `translate(${view.x}px, ${view.y + dragY}px) scale(${view.scale})`,
           opacity: dragY > 0 ? Math.max(0.4, 1 - dragY / 400) : 1,
@@ -193,7 +199,9 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
           cursor: view.scale > 1.01 ? "grab" : "zoom-in",
         }}
         onClick={(e) => e.stopPropagation()}
-      />
+      >
+        {children}
+      </div>
       <button type="button" onClick={onClose} aria-label="닫기" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[16px] font-bold text-white">✕</button>
     </div>,
     document.body,

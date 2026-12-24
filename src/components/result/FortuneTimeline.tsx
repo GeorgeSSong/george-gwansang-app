@@ -8,6 +8,7 @@ import { TIMELINE_TIERS, type PaidTier } from "@/lib/timeline";
 import { usePurchasedTiers } from "@/lib/use-purchases";
 import type { TimelineItem } from "@/lib/types";
 import { useLocale } from "@/lib/i18n";
+import { ZoomLightbox } from "@/components/Lightbox";
 const LABEL_KEY: Record<string,string> = {month1:"m1",month3:"m3",month6:"m6",year1:"y1",year3:"y3",year5:"y5"};
 
 /**
@@ -66,11 +67,15 @@ export function FortuneTimeline({ items }: { items: TimelineItem[] }) {
 
 function OpenCard({ item, purchased }: { item: TimelineItem; purchased?: boolean }) {
   const { t } = useLocale();
-  return (
-    <article className="glass p-4">
+  const [zoom, setZoom] = useState(false);
+  const render = (large: boolean) => (
+    <article
+      onClick={large ? undefined : () => setZoom(true)}
+      className={`${large ? "w-[min(92vw,560px)] bg-[#17122b] p-6" : "glass cursor-zoom-in p-4"} rounded-2xl border border-white/10`}
+    >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-extrabold text-gold-soft">
+          <p className={`${large ? "text-[15px]" : "text-[11px]"} font-extrabold text-gold-soft`}>
             {t("nextPrefix")}{t((LABEL_KEY[item.key] ?? "m1") as never)}{item.preopenFree ? t("preopenFree") : item.tier === "free" ? t("freeSuffix") : ""}
             {purchased ? (
               <span className="ml-1.5 rounded-full bg-mint px-1.5 py-0.5 text-[9px] font-extrabold text-[#10251c]">
@@ -78,13 +83,13 @@ function OpenCard({ item, purchased }: { item: TimelineItem; purchased?: boolean
               </span>
             ) : null}
           </p>
-          <h3 className="mt-1 text-[16px] font-extrabold text-white">{item.keyword}</h3>
-          <p className="mt-0.5 text-[12.5px] font-semibold leading-snug text-white/75">
+          <h3 className={`mt-1 ${large ? "text-[24px]" : "text-[16px]"} font-extrabold text-white`}>{item.keyword}</h3>
+          <p className={`mt-0.5 ${large ? "text-[18px]" : "text-[12.5px]"} font-semibold leading-snug text-white/75`}>
             {item.headline}
           </p>
         </div>
         <div className="shrink-0 text-right">
-          <span className="text-[28px] font-extrabold leading-none text-gold-soft">
+          <span className={`${large ? "text-[42px]" : "text-[28px]"} font-extrabold leading-none text-gold-soft`}>
             {Math.round(item.score)}
           </span>
           <span className="text-[11px] font-bold text-white/40"> /100</span>
@@ -96,14 +101,14 @@ function OpenCard({ item, purchased }: { item: TimelineItem; purchased?: boolean
           style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
         />
       </div>
-      <p className="mt-2.5 text-[12.5px] leading-relaxed text-white/72">{item.advice}</p>
-      <details className="group mt-2">
-        <summary className="cursor-pointer list-none text-[11.5px] font-bold text-lilac">
+      <p className={`mt-2.5 ${large ? "text-[18px]" : "text-[12.5px]"} leading-relaxed text-white/72`}>{item.advice}</p>
+      <details className="group mt-2" open={large || undefined} onClick={(e) => e.stopPropagation()}>
+        <summary className={`cursor-pointer list-none ${large ? "text-[16px]" : "text-[11.5px]"} font-bold text-lilac`}>
           {t("actionTips")} <span className="inline-block transition-transform group-open:rotate-180">▾</span>
         </summary>
         <ul className="mt-2 space-y-1.5">
           {item.detail.map((tip, index) => (
-            <li key={index} className="flex gap-2 text-[12px] leading-relaxed text-white/68">
+            <li key={index} className={`flex gap-2 ${large ? "text-[17px]" : "text-[12px]"} leading-relaxed text-white/68`}>
               <span className="text-gold/80" aria-hidden="true">✦</span>
               <span>{tip}</span>
             </li>
@@ -111,6 +116,16 @@ function OpenCard({ item, purchased }: { item: TimelineItem; purchased?: boolean
         </ul>
       </details>
     </article>
+  );
+  return (
+    <>
+      {render(false)}
+      {zoom ? (
+        <ZoomLightbox label={item.keyword} onClose={() => setZoom(false)}>
+          {render(true)}
+        </ZoomLightbox>
+      ) : null}
+    </>
   );
 }
 

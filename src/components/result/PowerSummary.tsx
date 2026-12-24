@@ -5,7 +5,7 @@ import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 import { saveImageToPhone } from "@/lib/save-image";
-import { Lightbox } from "@/components/Lightbox";
+import { Lightbox, ZoomLightbox } from "@/components/Lightbox";
 
 /**
  * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
@@ -458,6 +458,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
 
 export function PowerSummary({ result }: { result: AnalysisResult }) {
   const { t, locale } = useLocale();
+  const [zoomKey, setZoomKey] = useState<string | null>(null);
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
   const loveScore = clampScore(result.fortunes?.love?.score, result.score ?? 70);
   const achieveScore = clampScore(result.fortunes?.career?.score, result.score ?? 70);
@@ -506,46 +507,55 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
     },
   ];
 
+  const renderCard = (card: (typeof cards)[number], large: boolean) => (
+    <article
+      key={card.key}
+      onClick={large ? undefined : () => setZoomKey(card.key)}
+      className={`${large ? "w-[min(92vw,560px)] p-6" : "cursor-zoom-in p-3.5"} rounded-2xl border shadow-[0_14px_40px_-22px_rgba(0,0,0,0.9)] ${card.accent} ${large ? "bg-[#17122b]" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className={`${large ? "text-[16px]" : "text-[11px]"} font-extrabold tracking-wide text-white/70`}>
+          <span aria-hidden="true">{card.emoji} </span>
+          {card.label}
+        </p>
+        <p className="shrink-0 text-right leading-none">
+          <span className={`${large ? "text-[34px]" : "text-[22px]"} font-black ${card.scoreClass}`}>{card.score}{t("points")}</span>
+          <span className={`block mt-1 ${large ? "text-[13px]" : "text-[9.5px]"} font-extrabold text-white/55`}>
+            {t(gradeKey(card.score))}
+          </span>
+        </p>
+      </div>
+      <p className={`mt-2 rounded-xl bg-white/12 ${large ? "px-4 py-3.5 text-[19px]" : "px-2.5 py-2 text-[12.5px]"} font-extrabold leading-snug text-white`}>
+        {t("conclusion")}: {card.copy.conclusion}
+      </p>
+      <h2 className={`mt-2 ${large ? "text-[22px]" : "text-[14px]"} font-extrabold leading-snug text-white/90`}>
+        {card.copy.headline}
+      </h2>
+      <p className={`mt-2 ${large ? "text-[17px]" : "text-[11.5px]"} leading-relaxed text-white/72`}>
+        <span className="font-extrabold text-white/90">{t("good")} </span>
+        {card.copy.good}
+      </p>
+      <p className={`mt-1.5 ${large ? "text-[17px]" : "text-[11.5px]"} leading-relaxed text-white/72`}>
+        <span className="font-extrabold text-white/90">{t("caution")} </span>
+        {card.copy.caution}
+      </p>
+      <p className={`mt-2 rounded-xl border border-white/10 bg-black/20 ${large ? "px-4 py-3 text-[16px]" : "px-2.5 py-2 text-[11px]"} font-bold leading-relaxed text-white/82`}>
+        ⏰ {card.timing}
+      </p>
+    </article>
+  );
+  const zoomCard = cards.find((c) => c.key === zoomKey);
+
   return (
     <section aria-label="summary" className="mt-3 fade-up">
       <div className="grid grid-cols-2 gap-2.5">
-        {cards.map((card) => (
-          <article
-            key={card.key}
-            className={`rounded-2xl border p-3.5 shadow-[0_14px_40px_-22px_rgba(0,0,0,0.9)] ${card.accent}`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[11px] font-extrabold tracking-wide text-white/70">
-                <span aria-hidden="true">{card.emoji} </span>
-                {card.label}
-              </p>
-              <p className="shrink-0 text-right leading-none">
-                <span className={`text-[22px] font-black ${card.scoreClass}`}>{card.score}{t("points")}</span>
-                <span className="block mt-1 text-[9.5px] font-extrabold text-white/55">
-                  {t(gradeKey(card.score))}
-                </span>
-              </p>
-            </div>
-            <p className="mt-2 rounded-xl bg-white/12 px-2.5 py-2 text-[12.5px] font-extrabold leading-snug text-white">
-              {t("conclusion")}: {card.copy.conclusion}
-            </p>
-            <h2 className="mt-2 text-[14px] font-extrabold leading-snug text-white/90">
-              {card.copy.headline}
-            </h2>
-            <p className="mt-2 text-[11.5px] leading-relaxed text-white/72">
-              <span className="font-extrabold text-white/90">{t("good")} </span>
-              {card.copy.good}
-            </p>
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-white/72">
-              <span className="font-extrabold text-white/90">{t("caution")} </span>
-              {card.copy.caution}
-            </p>
-            <p className="mt-2 rounded-xl border border-white/10 bg-black/20 px-2.5 py-2 text-[11px] font-bold leading-relaxed text-white/82">
-              ⏰ {card.timing}
-            </p>
-          </article>
-        ))}
+        {cards.map((card) => renderCard(card, false))}
       </div>
+      {zoomCard ? (
+        <ZoomLightbox label={zoomCard.label} onClose={() => setZoomKey(null)}>
+          {renderCard(zoomCard, true)}
+        </ZoomLightbox>
+      ) : null}
       <SoulmateFace result={result} loveScore={loveScore} />
       <p className="mt-2 text-center text-[10px] text-white/35">
         {t("funNote")}
