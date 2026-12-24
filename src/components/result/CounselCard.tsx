@@ -30,12 +30,25 @@ interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
+  maxAlternatives?: number;
   start: () => void;
   stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  abort?: () => void;
+  onresult:
+    | ((event: {
+        resultIndex?: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+      }) => void)
+    | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
+  onstart: (() => void) | null;
 }
+
+/** iOS Safari는 onend/onerror를 끝내 안 쏘는 경우가 있어 하드 타임아웃으로 강제 종료한다. */
+const VOICE_HARD_TIMEOUT_MS = 20_000;
+/** 말소리가 전혀 안 잡히면 더 빨리 풀어준다. */
+const VOICE_SILENCE_TIMEOUT_MS = 8_000;
 
 function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === "undefined") return null;
@@ -60,6 +73,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const [speaking, setSpeaking] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceTimersRef = useRef<number[]>([]);
+  const voiceSessionRef = useRef(0);
+  const voiceBaseRef = useRef("");
   const voiceSupported = useMemo(() => speechRecognitionCtor() !== null, []);
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -69,19 +85,50 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     window.addEventListener(COUNSEL_EVENT, sync);
     window.addEventListener(PURCHASE_EVENT, sync);
     window.addEventListener("storage", sync);
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") stopListening();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", onHidden);
     return () => {
       window.removeEventListener(COUNSEL_EVENT, sync);
       window.removeEventListener(PURCHASE_EVENT, sync);
       window.removeEventListener("storage", sync);
-      recognitionRef.current?.stop();
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", onHidden);
+      stopListening();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * 음성 인식 강제 정리. UI 상태 초기화가 항상 먼저다 —
+   * iOS에서 stop()/abort()가 걸리거나 던져도 화면이 "듣는 중"에 고착되면 안 된다.
+   */
+  function stopListening() {
+    voiceSessionRef.current += 1;
+    voiceTimersRef.current.forEach((id) => window.clearTimeout(id));
+    voiceTimersRef.current = [];
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    setListening(false);
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onend = null;
+    rec.onerror = null;
+    rec.onstart = null;
+    try {
+      if (rec.abort) rec.abort();
+      else rec.stop();
+    } catch {
+      // 이미 종료된 객체 — 무시
+    }
+  }
+
   function toggleListening() {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+    if (listening || recognitionRef.current) {
+      stopListening();
       return;
     }
     const Ctor = speechRecognitionCtor();
@@ -89,26 +136,65 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       setError(t("voiceUnsupported"));
       return;
     }
+    const session = ++voiceSessionRef.current;
+    const isCurrent = () => voiceSessionRef.current === session;
+    voiceBaseRef.current = worry.trim();
     const rec = new Ctor();
     rec.lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : locale === "zh" ? "zh-CN" : "ko-KR";
-    rec.interimResults = false;
+    // 중간 결과를 받아둬야 onend가 안 와도 말한 내용이 남는다.
+    rec.interimResults = true;
     rec.continuous = false;
+    if ("maxAlternatives" in rec) rec.maxAlternatives = 1;
     rec.onresult = (event) => {
-      const text = event.results[0]?.[0]?.transcript?.trim();
-      if (text) setWorry((prev) => (prev ? `${prev} ${text}` : text).slice(0, 500));
+      if (!isCurrent()) return;
+      let transcript = "";
+      let finalSeen = false;
+      for (let i = 0; i < event.results.length; i += 1) {
+        const alt = event.results[i]?.[0]?.transcript ?? "";
+        transcript += alt;
+        if (event.results[i]?.isFinal) finalSeen = true;
+      }
+      const text = transcript.trim();
+      if (text) {
+        const base = voiceBaseRef.current;
+        setWorry((base ? `${base} ${text}` : text).slice(0, 500));
+      }
+      // 결과가 들어오는 동안은 무음 타이머를 미룬다 (말하는 중에 끊기면 안 됨).
+      if (voiceTimersRef.current[1]) window.clearTimeout(voiceTimersRef.current[1]);
+      voiceTimersRef.current[1] = window.setTimeout(() => {
+        if (isCurrent()) stopListening();
+      }, 4_000);
+      // iOS는 최종 결과 뒤 onend를 안 쏘기도 한다 — 여기서 바로 풀어준다.
+      if (finalSeen) stopListening();
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => {
-      setListening(false);
-      setError(t("errVoice"));
+    rec.onend = () => {
+      if (isCurrent()) stopListening();
+    };
+    rec.onerror = (event) => {
+      if (!isCurrent()) return;
+      const code = event?.error ?? "";
+      stopListening();
+      // 사용자가 멈춘 경우·무음은 오류로 띄우지 않는다.
+      if (code !== "aborted" && code !== "no-speech") setError(t("errVoice"));
     };
     recognitionRef.current = rec;
     setError(null);
     setListening(true);
+    // onend/onerror가 영영 안 와도 반드시 풀리는 하드 타임아웃.
+    voiceTimersRef.current = [
+      window.setTimeout(() => {
+        if (isCurrent()) stopListening();
+      }, VOICE_HARD_TIMEOUT_MS),
+      window.setTimeout(() => {
+        // 시작 후 아무 결과도 없으면 무음으로 보고 정리 (텍스트가 이미 들어왔으면 유지)
+        if (isCurrent()) stopListening();
+      }, VOICE_SILENCE_TIMEOUT_MS),
+    ];
     try {
       rec.start();
     } catch {
-      setListening(false);
+      stopListening();
+      setError(t("errVoice"));
     }
   }
 
