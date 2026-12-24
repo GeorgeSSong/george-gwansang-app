@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const models = process.env.OPENAI_TTS_MODEL
     ? [process.env.OPENAI_TTS_MODEL]
-    : ["gpt-4o-mini-tts", "tts-1"];
+    : ["tts-1", "gpt-4o-mini-tts"]; // tts-1이 첫 소리까지 훨씬 빠르다
 
   for (const model of models) {
     const controller = new AbortController();

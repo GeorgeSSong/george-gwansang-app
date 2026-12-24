@@ -5,6 +5,7 @@ import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 import { saveImageToPhone } from "@/lib/save-image";
+import { Lightbox } from "@/components/Lightbox";
 
 /**
  * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
@@ -296,6 +297,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
     myGender === "female" ? "male" : "female",
   );
   const [state, setState] = useState<"loading" | "done" | "fallback">("loading");
+  const [zoom, setZoom] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const profile = partnerProfile(result.animal?.name);
   const startedRef = useRef(false);
@@ -417,8 +419,10 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           <img
             src={image}
             alt="virtual soulmate face"
-            className="mt-3 aspect-square w-full rounded-xl object-cover"
+            onClick={() => setZoom(true)}
+            className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover"
           />
+          {zoom ? <Lightbox src={image} alt="virtual soulmate face" onClose={() => setZoom(false)} /> : null}
           <button
             type="button"
             onClick={() => void saveImageToPhone(image, "gwansanglab-soulmate")}

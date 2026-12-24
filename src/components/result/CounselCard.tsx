@@ -51,14 +51,22 @@ function splitTtsChunks(text: string): string[] {
   const sentences = text.split(/(?<=[.!?…。！？])\s+/).map((s) => s.trim()).filter(Boolean);
   const chunks: string[] = [];
   for (const sentence of sentences.length ? sentences : [text]) {
-    // 첫 조각은 첫 문장만(길면 90자까지) — 생성 지연을 최소화한다.
-    const cap = chunks.length === 0 ? 90 : 180;
+    // 첫 조각은 36자까지만 — 새 답변도 누르자마자 첫 소리가 나게.
+    const cap = chunks.length === 0 ? 36 : 180;
     if (sentence.length <= cap) {
       if (chunks.length > 0 && chunks[chunks.length - 1].length + sentence.length + 1 <= cap) {
         chunks[chunks.length - 1] += ` ${sentence}`;
       } else chunks.push(sentence);
     } else {
-      for (let i = 0; i < sentence.length; i += cap) chunks.push(sentence.slice(i, i + cap));
+      let rest = sentence;
+      while (rest.length > cap) {
+        const limit = chunks.length === 0 ? 36 : cap;
+        let cut = Math.max(rest.lastIndexOf(",", limit), rest.lastIndexOf(" ", limit));
+        if (cut < limit * 0.5) cut = limit;
+        chunks.push(rest.slice(0, cut + (rest[cut] === "," ? 1 : 0)).trim());
+        rest = rest.slice(cut + 1).trim();
+      }
+      if (rest) chunks.push(rest);
     }
   }
   return chunks.filter(Boolean);
@@ -233,18 +241,15 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
 
   // 답변이 도착하면 음성듣기를 누르기 전에 TTS를 미리 생성해 캐시한다.
   // 첫 조각을 먼저, 나머지는 순서대로 — 누르는 순간 첫 소리가 바로 나게.
+  function prefetchTts(text: string) {
+    // 순차 생성이면 첫 조각 뒤가 밀린다 — 전부 병렬로 미리 만든다.
+    for (const chunk of splitTtsChunks(text.replace(/\s+/g, " ").trim().slice(0, 1500))) {
+      void fetchTtsChunk(chunk).catch(() => {});
+    }
+  }
   useEffect(() => {
     const last = [...messages].reverse().find((m) => m.role === "assistant");
-    if (!last) return;
-    const chunks = splitTtsChunks(last.text.replace(/\s+/g, " ").trim().slice(0, 1500));
-    let cancelled = false;
-    void (async () => {
-      for (const chunk of chunks) {
-        if (cancelled) return;
-        try { await fetchTtsChunk(chunk); } catch { return; }
-      }
-    })();
-    return () => { cancelled = true; };
+    if (last) prefetchTts(last.text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
   // 결제 후 복귀: 상담받기를 눌러둔 고민이 있고 상담권이 생겼으면 자동으로 제출한다.
@@ -285,7 +290,10 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
 
   function toggleListening() {
     if (listening || recognitionRef.current || voiceWantRef.current) {
+      const text = worry.trim().slice(0, 500);
       stopListening();
+      // 토글을 끄면 보내기 버튼 없이 바로 전송한다.
+      if (text.length >= 2) void submit(text);
       return;
     }
     const Ctor = speechRecognitionCtor();
@@ -476,8 +484,8 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     })();
   }
 
-  async function submit() {
-    const text = worry.trim();
+  async function submit(textOverride?: string) {
+    const text = (textOverride ?? worry).trim();
     if (busy) return;
     if (text.length < 2) {
       setError(t("errWorry"));
@@ -546,6 +554,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       }
       setReply(data.reply);
       const aText = `${data.reply.empathy} ${data.reply.basis} ${data.reply.caution} ${data.reply.hope}`;
+      prefetchTts(aText);
       setMessages(prev=>[...prev,{id:`a${Date.now()}`,role:"assistant",text:aText,reply:data.reply}]);
       setTurns(prev=>Math.min(COUNSEL_MAX_TURNS, prev+1));
       if (!sessionActive) setCredits(consumeCounselCredit());
@@ -606,7 +615,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           className="mt-2 w-full resize-none rounded-2xl border border-white/12 bg-white/[0.05] px-3.5 py-3 text-[13px] leading-relaxed text-white placeholder:text-white/35 focus:border-gold/60 focus:outline-none" />
         <div className="mt-2 flex gap-2">
           <button type="button" onClick={toggleListening} aria-pressed={listening} className={`flex-1 rounded-2xl border px-3 py-3 text-[12.5px] font-extrabold transition active:scale-[0.98] ${listening?"border-rose-400/60 bg-rose-500/15 text-rose-100":"border-white/12 bg-white/5 text-white/75"}`}>{listening?t("listening"):t("speakVoice")}</button>
-          {(credits>0||turns>0) ? <button type="button" onClick={submit} disabled={busy} className="btn-primary flex-[1.4]">{busy?t("reading"):(turns>0?(locale==="en"?"Send":locale==="ja"?"送信":locale==="zh"?"发送":"보내기"):t("getCounsel"))}</button>
+          {(credits>0||turns>0) ? <button type="button" onClick={()=>void submit()} disabled={busy} className="btn-primary flex-[1.4]">{busy?t("reading"):(turns>0?(locale==="en"?"Send":locale==="ja"?"送信":locale==="zh"?"发送":"보내기"):t("getCounsel"))}</button>
           : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({worry,reply,messages,turns,pendingSubmit:true});}setPayOpen(true);}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
         </div>
         </>)}

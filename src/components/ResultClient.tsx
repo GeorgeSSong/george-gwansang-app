@@ -33,6 +33,7 @@ import {
 } from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
 import { saveImageToPhone } from "@/lib/save-image";
+import { Lightbox } from "@/components/Lightbox";
 import {
   loadLastBeautyMode,
   loadLastPhoto,
@@ -289,6 +290,7 @@ function ReportView({
   const [photo, setPhoto] = useState<string | null>(null);
   const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
   const [selfieSaveBusy, setSelfieSaveBusy] = useState(false);
+  const [zoomSrc, setZoomSrc] = useState<string | null>(null);
   const [sajuOpen, setSajuOpen] = useState(false);
 
   useEffect(() => {
@@ -519,8 +521,11 @@ function ReportView({
           {photo ? (
             <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.05] p-2.5">
               <div className="flex items-center gap-3">
-                <div
-                  className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-gold/45 ${
+                <button
+                  type="button"
+                  aria-label="사진 크게 보기"
+                  onClick={() => { if (!photo) return; setZoomSrc(photo); if (beautyMode !== "original") void renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 }).then(setZoomSrc).catch(() => {}); }}
+                  className={`relative h-14 w-14 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl border border-gold/45 ${
                     beautyMode === "original"
                       ? ""
                       : `beauty-frame beauty-frame-${beautyMode} ${
@@ -529,7 +534,8 @@ function ReportView({
                   }`}
                 >
                   <BeautyThumb photo={photo} mode={beautyMode} />
-                </div>
+                </button>
+                {zoomSrc ? <Lightbox src={zoomSrc} alt="selfie" onClose={() => setZoomSrc(null)} /> : null}
                 <div className="min-w-0">
                   <p className="text-[11.5px] font-extrabold text-gold-soft">
                     {beautyLabel(beautyMode, locale).chip} {beautyLabel(beautyMode, locale).name} {t("filterApplied")}
