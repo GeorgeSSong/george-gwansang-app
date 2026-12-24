@@ -32,6 +32,7 @@ import {
   type SharePayload,
 } from "@/lib/share";
 import { saveOrShareCard } from "@/lib/share-card";
+import { saveImageToPhone } from "@/lib/save-image";
 import {
   loadLastBeautyMode,
   loadLastPhoto,
@@ -287,6 +288,7 @@ function ReportView({
   // 결과 화면 미리보기·공유 카드·사주 보완 재분석에 쓸 사진 (현재 탭에만 보관된 압축본)
   const [photo, setPhoto] = useState<string | null>(null);
   const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
+  const [selfieSaveBusy, setSelfieSaveBusy] = useState(false);
   const [sajuOpen, setSajuOpen] = useState(false);
 
   useEffect(() => {
@@ -302,6 +304,24 @@ function ReportView({
   function handleBeautyModeChange(mode: BeautyMode) {
     setBeautyMode(mode);
     saveLastBeautyMode(mode);
+  }
+
+  // 결과 화면에서도 현재 선택한 프리셋 보정본을 폰에 저장 (iOS 공유 시트 우선)
+  async function handleSaveSelfie() {
+    if (!photo || selfieSaveBusy) return;
+    setSelfieSaveBusy(true);
+    try {
+      const out =
+        beautyMode === "original"
+          ? photo
+          : await renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 });
+      await saveImageToPhone(out, "gwansanglab-selfie");
+      gaEvent("selfie_save_click", { mode: beautyMode, from: "result" });
+    } catch {
+      showToast(t("savePhoto"));
+    } finally {
+      setSelfieSaveBusy(false);
+    }
   }
 
   const showToast = useCallback((message: string) => {
@@ -543,6 +563,14 @@ function ReportView({
                   );
                 })}
               </div>
+              <button
+                type="button"
+                disabled={selfieSaveBusy}
+                onClick={() => void handleSaveSelfie()}
+                className="btn-ghost mt-2.5 w-full text-[12.5px] disabled:opacity-50"
+              >
+                {t("savePhoto")}
+              </button>
             </div>
           ) : null}
 
