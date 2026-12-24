@@ -52,6 +52,34 @@ function yieldToMain(): Promise<void> {
  * 됩니다. 그래서 canvas는 처음부터 목표 크기로만 만들고, 풀해상도 디코딩본은
  * 축소 그리기가 끝나자마자 해제합니다.
  */
+/** 캔버스가 사실상 빈(흰/투명) 화면인지 표본 검사. iOS에서 큰 사진 drawImage가 조용히 실패하면 빈 캔버스가 됩니다. */
+function isBlankCanvas(canvas: HTMLCanvasElement): boolean {
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return true;
+    const sw = Math.min(32, canvas.width);
+    const sh = Math.min(32, canvas.height);
+    const { data } = ctx.getImageData(0, 0, sw, sh);
+    let sum = 0;
+    let sumSq = 0;
+    let opaque = 0;
+    const n = sw * sh;
+    for (let i = 0; i < n; i += 1) {
+      const a = data[i * 4 + 3];
+      if (a > 10) opaque += 1;
+      const v = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
+      sum += v;
+      sumSq += v * v;
+    }
+    if (opaque < n * 0.5) return true;
+    const mean = sum / n;
+    const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+    return mean > 248 && std < 3;
+  } catch {
+    return false;
+  }
+}
+
 async function decodeDownscaledCanvas(
   file: File,
   maxSide: number,
@@ -60,8 +88,9 @@ async function decodeDownscaledCanvas(
     source: CanvasImageSource,
     srcW: number,
     srcH: number,
+    side: number = maxSide,
   ): { canvas: HTMLCanvasElement; width: number; height: number } => {
-    const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+    const scale = Math.min(1, side / Math.max(srcW, srcH));
     const width = Math.max(1, Math.round(srcW * scale));
     const height = Math.max(1, Math.round(srcH * scale));
     const canvas = document.createElement("canvas");
@@ -69,9 +98,17 @@ async function decodeDownscaledCanvas(
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new ImagePrepError("이 브라우저에서는 사진을 처리할 수 없어요.");
+    // 흰 배경 금지: 그리기가 실패해도 하얀 화면이 되지 않게 어두운 배경
+    ctx.fillStyle = "#07040f";
+    ctx.fillRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(source, 0, 0, width, height);
+    if (isBlankCanvas(canvas)) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw new ImagePrepError("blank-canvas");
+    }
     return { canvas, width, height };
   };
 
@@ -89,7 +126,15 @@ async function decodeDownscaledCanvas(
           : await createImageBitmap(file);
         try {
           if (!bitmap.width || !bitmap.height) continue;
-          return drawScaled(bitmap, bitmap.width, bitmap.height);
+          // 빈 캔버스면 더 작은 크기로 재시도 (메모리 압박 완화)
+          for (const side of [maxSide, 512, 384]) {
+            try {
+              return drawScaled(bitmap, bitmap.width, bitmap.height, side);
+            } catch {
+              // 다음 크기
+            }
+          }
+          continue;
         } finally {
           bitmap.close();
         }
@@ -112,7 +157,14 @@ async function decodeDownscaledCanvas(
     if (!img.naturalWidth || !img.naturalHeight) {
       throw new ImagePrepError("이미지를 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요.");
     }
-    return drawScaled(img, img.naturalWidth, img.naturalHeight);
+    for (const side of [maxSide, 512, 384]) {
+      try {
+        return drawScaled(img, img.naturalWidth, img.naturalHeight, side);
+      } catch {
+        // 다음 크기
+      }
+    }
+    throw new ImagePrepError("사진을 처리하지 못했어요. 다른 사진으로 다시 시도해 주세요.");
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -192,12 +244,18 @@ export async function prepareFaceImage(file: File): Promise<PreparedImage> {
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new ImagePrepError("이 브라우저에서는 사진을 처리할 수 없어요.");
 
-      // 투명 PNG도 JPEG로 변환 시 배경이 검게 변하지 않도록 흰색 배경
-      ctx.fillStyle = "#ffffff";
+      // 투명 PNG 배경 + 그리기 실패 시 하얀 화면 방지용 어두운 배경
+      ctx.fillStyle = "#07040f";
       ctx.fillRect(0, 0, width, height);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(loaded.source, 0, 0, width, height);
+      if (isBlankCanvas(canvas)) {
+        canvas.width = 0;
+        canvas.height = 0;
+        scale *= 0.66;
+        continue;
+      }
 
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;

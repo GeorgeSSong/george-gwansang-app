@@ -142,11 +142,39 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     setRawPreviewUrl(null);
   }
 
-  // 압축본으로 교체된 뒤에는 원본 object URL을 정리합니다.
+  // 표시 이미지는 실제로 디코딩된 뒤에만 교체합니다. 그 전까지 원본을 그대로 유지해
+  // 교체 과정에서 빈/하얀 화면이 번쩍이지 않게 합니다.
+  const [displaySrc, setDisplaySrc] = useState<string | null>(null);
+  const targetSrc = photo ? (beautyPreview ?? photo.dataUrl) : rawPreviewUrl;
   useEffect(() => {
-    if (photo && rawPreviewUrlRef.current) clearRawPreview();
+    if (!targetSrc) {
+      setDisplaySrc(null);
+      return;
+    }
+    if (targetSrc === displaySrc) return;
+    let cancelled = false;
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      if (!cancelled) setDisplaySrc(targetSrc);
+    };
+    img.onerror = () => {
+      // 교체 실패 시 현재 표시(원본)를 그대로 둡니다.
+    };
+    img.src = targetSrc;
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo]);
+  }, [targetSrc]);
+
+  // 압축본 표시가 확정된 뒤에만 원본 object URL을 정리합니다.
+  useEffect(() => {
+    if (photo && displaySrc && displaySrc !== rawPreviewUrlRef.current && rawPreviewUrlRef.current) {
+      clearRawPreview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo, displaySrc]);
 
   // 선택한 프리셋(또는 성별 자동 프리셋)으로 미리보기 이미지를 만듭니다.
   // AI 분석에는 이 미리보기가 아니라 원본 사진(photo.dataUrl)이 전송됩니다.
@@ -226,6 +254,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     const rawUrl = URL.createObjectURL(file);
     rawPreviewUrlRef.current = rawUrl;
     setRawPreviewUrl(rawUrl);
+    setDisplaySrc(rawUrl);
     setPhotoBusy(true);
 
     // 2) 압축·얼굴 검사·뷰티 필터는 화면이 안정된 뒤 백그라운드에서 순차 처리.
@@ -295,6 +324,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     prepGenRef.current += 1;
     prepJobRef.current = null;
     setPhotoBusy(false);
+    setDisplaySrc(null);
     setPhoto(null);
     setBeautyPreview(null);
     setBeautyBusy(false);
@@ -574,10 +604,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                      src={photo ? (beautyPreview ?? photo.dataUrl) : (rawPreviewUrl ?? undefined)}
+                      src={displaySrc ?? rawPreviewUrl ?? undefined}
                       alt="face photo"
                       decoding="async"
-                      className="mx-auto max-h-[320px] min-h-[240px] w-full object-contain"
+                      onError={() => {
+                        if (rawPreviewUrlRef.current) setDisplaySrc(rawPreviewUrlRef.current);
+                      }}
+                      className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f] object-contain"
                     />
                 </div>
                 <span
