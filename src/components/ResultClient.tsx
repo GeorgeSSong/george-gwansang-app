@@ -468,7 +468,7 @@ function ReportView({
             href="/reading"
             className="shrink-0 whitespace-nowrap rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[12px] font-bold text-white/75"
           >
-            {t("again")}
+            {t("retake")}
           </Link>
         }
       />
@@ -510,6 +510,8 @@ function ReportView({
           <strong className="font-extrabold">{t("demoMode")}</strong> · {result.meta.notice ?? SITE_CONFIG.demo.notice}
         </div>
       ) : null}
+
+      <Link href="/reading" className="btn-ghost mt-4 w-full">{t("retake")}</Link>
 
       {/* HERO */}
       <section className="glass-strong relative mt-4 overflow-hidden p-5 fade-up">

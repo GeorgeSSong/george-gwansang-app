@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { loadLastResult } from "@/lib/storage";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { useLocale } from "@/lib/i18n";
@@ -13,6 +16,14 @@ import { SITE_CONFIG } from "@/config/site";
  */
 export default function HomePage() {
   const { t } = useLocale();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    const last = loadLastResult();
+    if (last && last.meta?.mode !== "demo") { router.replace("/result"); return; }
+    setChecking(false);
+  }, [router]);
+  if (checking) return <div className="app-shell" />;
   return (
     <div className="app-shell">
       <SiteHeader />
