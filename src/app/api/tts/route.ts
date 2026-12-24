@@ -60,15 +60,16 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           model,
-          // nova: 젊고 밝은 여성 목소리. coral/shimmer는 낮고 이상하다는 피드백.
-          voice: "nova",
+          // marin: 가장 젊고 상큼한 여성 목소리. nova/coral은 중후하다는
+          // 피드백이 반복돼 교체. tts-1은 marin 미지원이라 shimmer(가장 밝음).
+          voice: model.includes("gpt-4o") ? "marin" : "shimmer",
           input: text,
           response_format: "mp3",
-          speed: 1.15,
+          speed: 1.12,
           ...(model.includes("gpt-4o")
             ? {
                 instructions:
-                  "Voice: a pretty young Korean woman in her mid-20s, like a bright TV announcer. High, clear, sweet pitch with a smiling tone. Cheerful, lively, and encouraging, with bouncy intonation and a brisk, energetic pace. Sound youthful and fresh — never low, husky, slow, flat, mature, or somber.",
+                  "Voice: a fresh, bubbly Korean woman in her early 20s — like a cheerful young idol or a bright cafe barista greeting a friend. Speak Korean with native pronunciation. Pitch: noticeably high, light, and sweet, with a constant smile in the voice. Tone: 상큼하고 발랄하게 — sparkling, playful, full of energy, with lively rising intonation at the ends of phrases, like an excited young woman sharing good news. Pace: brisk and bouncy, never dragging. Absolutely avoid: low pitch, husky or throaty resonance, mature/ajumma-like tone, slow or solemn delivery, flat announcer reading. She must sound young, pretty, and refreshing — the opposite of 중후한 목소리.",
               }
             : {}),
         }),

@@ -223,21 +223,24 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen]);
 
   function fetchTtsChunk(chunk: string): Promise<Blob> {
-    const cached = ttsCacheRef.current.get(chunk);
+    // 목소리 버전 포함 — 목소리를 바꿔도 이전 음성이 캐시에서 재생되지 않게.
+    const key = `v3-marin:${chunk}`;
+    const cached = ttsCacheRef.current.get(key);
     if (cached) return cached;
     const promise = (async () => {
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: chunk }),
+        cache: "no-store",
       });
       if (!res.ok) throw new Error(`tts ${res.status}`);
       const blob = await res.blob();
       if (blob.size === 0) throw new Error("tts empty");
       return blob;
     })();
-    ttsCacheRef.current.set(chunk, promise);
-    promise.catch(() => ttsCacheRef.current.delete(chunk));
+    ttsCacheRef.current.set(key, promise);
+    promise.catch(() => ttsCacheRef.current.delete(key));
     return promise;
   }
 
