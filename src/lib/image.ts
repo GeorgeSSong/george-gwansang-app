@@ -272,7 +272,7 @@ export async function prepareFaceImage(
       await yieldToMain();
       let smallest = "";
       let smallestBytes = Number.POSITIVE_INFINITY;
-      for (const quality of [0.86, 0.8, 0.74, 0.68, 0.6]) {
+      for (const quality of [0.82, 0.74, 0.66, 0.58]) {
         const { dataUrl, bytes } = await encodeJpegDataUrl(canvas, quality);
         if (bytes < smallestBytes) {
           smallest = dataUrl;

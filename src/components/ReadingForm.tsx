@@ -124,6 +124,14 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     return () => clearInterval(timer);
   }, [submitting]);
 
+  // 사진 처리 중에는 배경 애니메이션·backdrop-blur를 꺼서
+  // iOS가 화면 타일을 버리고 하얗게 다시 그리는 부담을 줄입니다.
+  useEffect(() => {
+    const busy = photoBusy || beautyBusy;
+    document.body.classList.toggle("photo-processing", busy);
+    return () => document.body.classList.remove("photo-processing");
+  }, [photoBusy, beautyBusy]);
+
   useEffect(() => {
     const saved = loadLastBeautyMode();
     if (saved) setBeautyMode(saved);
@@ -204,11 +212,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     void (async () => {
       try {
         // 원본/압축본이 화면에 안정적으로 뜬 뒤에만 필터를 백그라운드에서 계산
-        await new Promise<void>((resolve) => {
-          const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
-          if (idle) idle(() => resolve(), { timeout: 3000 });
-          else window.setTimeout(resolve, 1500);
-        });
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
         if (cancelled) return;
         const out = await ensureBeautified(cache, beautyMode);
         if (!cancelled) {
@@ -260,13 +264,13 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
     //    실패해도 원본 화면은 그대로 유지합니다.
     const job = (async (): Promise<{ photo: PreparedImage | null; rejected: boolean }> => {
       try {
+        // 원본이 한 번 그려진 뒤(2프레임) 바로 시작합니다.
+        // 예전의 2초+idle(최대 3초) 대기는 처리 구간을 5~10초로 늘려
+        // 그 사이 화면이 하얗게 비어 보이는 시간을 길게 만들었습니다.
         await new Promise<void>((resolve) => {
-          const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
-          // 최소 2초는 원본 표시를 건드리지 않고, 브라우저가 한가할 때 시작
-          window.setTimeout(() => {
-            if (idle) idle(() => resolve(), { timeout: 3000 });
-            else resolve();
-          }, 2000);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => window.setTimeout(resolve, 250)),
+          );
         });
         if (gen !== prepGenRef.current) return { photo: null, rejected: false };
 
@@ -603,6 +607,7 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                   <div className="relative">
                     {/* 아래층: 찍은 원본 그대로. 어떤 백그라운드 처리 결과로도 교체·폐기하지 않습니다. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {!overlaySrc || !rawPreviewUrl ? (
                     <img
                       ref={rawImgRef}
                       src={rawPreviewUrl ?? overlaySrc ?? undefined}
@@ -610,6 +615,11 @@ export function ReadingForm({ demoMode }: { demoMode: boolean }) {
                       decoding="async"
                       className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f] object-contain"
                     />
+                    ) : (
+                      // 오버레이(압축본/보정본)가 디코딩돼 뜬 뒤에는 풀해상도 원본
+                      // 비트맵을 DOM에서 내려 메모리 압박(하얀 repaint)을 줄입니다.
+                      <div className="mx-auto max-h-[320px] min-h-[240px] w-full bg-[#07040f]" style={photo ? { aspectRatio: `${photo.width} / ${photo.height}` } : undefined} aria-hidden="true" />
+                    )}
                     {/* 위층: 디코딩이 끝난 압축본/보정본만 겹칩니다. 실패하면 걷어내고 원본이 보입니다. */}
                     {overlaySrc && rawPreviewUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
