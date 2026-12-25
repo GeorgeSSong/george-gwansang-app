@@ -35,6 +35,7 @@ import { saveOrShareCard } from "@/lib/share-card";
 import { saveImageToPhone } from "@/lib/save-image";
 import { Lightbox } from "@/components/Lightbox";
 import {
+  resultIdentity,
   loadLastBeautyMode,
   loadLastPhoto,
   loadLastResult,
@@ -60,7 +61,7 @@ const FORTUNE_META: Record<FortuneKey, { label: string; emoji: string }> = {
 function focusKey(focus: string): "wealth"|"loveF"|"careerF"|"overallF" { return focus==="wealth"?"wealth":focus==="love"?"loveF":focus==="career"?"careerF":"overallF"; }
 const FORTUNE_ORDER: FortuneKey[] = ["wealth", "love", "career", "yearly", "overall"];
 
-export function ResultClient({ shareParam }: { shareParam: string | null }) {
+export function ResultClient({ shareParam, resultParam = null }: { shareParam: string | null; resultParam?: string | null }) {
   const { t, locale } = useLocale();
   const [state, setState] = useState<ViewState>({ kind: "loading" });
 
@@ -91,14 +92,32 @@ export function ResultClient({ shareParam }: { shareParam: string | null }) {
       setState(payload ? { kind: "shared", payload } : { kind: "empty" });
       return;
     }
-    const stored = loadLastResult();
-    setState(stored ? { kind: "ready", result: stored } : { kind: "empty" });
-  }, [shareParam]);
+    // 새 촬영 직후에는 주소의 결과 식별자와 저장된 결과가 일치할 때만 보여줍니다.
+    // (라우터 캐시·저장 실패로 이전 사람 결과가 다시 뜨는 것을 막습니다.)
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      const stored = loadLastResult();
+      if (stored && (!resultParam || resultIdentity(stored) === resultParam)) {
+        setState({ kind: "ready", result: stored });
+        return;
+      }
+      if (resultParam && tries < 6) {
+        tries += 1;
+        timer = setTimeout(load, 300);
+        return;
+      }
+      setState(stored && !resultParam ? { kind: "ready", result: stored } : { kind: "empty" });
+    };
+    load();
+    return () => { if (timer) clearTimeout(timer); };
+  }, [shareParam, resultParam]);
 
   if (state.kind === "loading") return <LoadingView />;
   if (state.kind === "shared") return <SharedView payload={state.payload} />;
   if (state.kind === "empty") return <EmptyView />;
-  return <>{translating ? <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold text-white/85 backdrop-blur">{t("translating")}</div> : null}<ReportView result={translated ?? state.result} onResultUpdate={handleResultUpdate} /></>;
+  const shown = translated && resultIdentity(translated) === resultIdentity(state.result) ? translated : state.result;
+  return <>{translating ? <div className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-semibold text-white/85 backdrop-blur">{t("translating")}</div> : null}<ReportView result={shown} onResultUpdate={handleResultUpdate} /></>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -317,7 +336,7 @@ function ReportView({
 
   useEffect(() => {
     setPhoto(loadLastPhoto());
-  }, []);
+  }, [result.meta.generatedAt]);
 
   // 입력 폼에서 고른 프리셋(없으면 성별 기본값)을 그대로 이어받음
   useEffect(() => {
@@ -822,7 +841,7 @@ function ReportView({
       </div>
 
       {/* 고민 털어놓기 상담 — 1년 1회·3년 3회 포함, 추가 건당 3,900원 */}
-      <CounselCard result={result} />
+      <CounselCard key={resultIdentity(result)} result={result} />
 
       {/* 공유 */}
       <section className="mt-8">

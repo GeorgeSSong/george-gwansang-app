@@ -32,8 +32,11 @@ import {
 } from "@/lib/face-rejection";
 import { gaEvent } from "@/lib/ga";
 import { saveImageToPhone } from "@/lib/save-image";
+import { clearCounselDraft } from "@/lib/counsel";
 import {
   clearLastPhoto,
+  clearLastResult,
+  resultIdentity,
   loadLastBeautyMode,
   saveLastBeautyMode,
   saveLastPhoto,
@@ -528,7 +531,10 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         throw new Error(data?.error || t("errAnalyze"));
       }
 
-      // 결과 화면 미리보기·공유 카드·사주 정보 보완 재분석을 위해 압축본을 현재 탭에만 보관
+      // 새 촬영은 항상 새 결과 — 이전 결과·상담 대화를 지우고 새 결과만 저장합니다.
+      // (같은 사람인지 판단과 무관하게, 촬영이 새로 이뤄지면 결과도 새로 생성됩니다.)
+      clearCounselDraft();
+      clearLastResult();
       saveLastBeautyMode(beautyMode);
       if (currentPhoto) saveLastPhoto(currentPhoto.dataUrl);
       else clearLastPhoto();
@@ -538,7 +544,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         focus: "overall",
         demo: demoMode,
       });
-      router.push("/result");
+      router.push(`/result?r=${encodeURIComponent(resultIdentity(data.result))}`);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         setSubmitError(t("errSlow"));

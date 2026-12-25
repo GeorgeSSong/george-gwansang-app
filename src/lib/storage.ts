@@ -26,24 +26,55 @@ function readRaw(key: string): string | null {
   if (legacy) { try { localStorage.setItem(key, wrap(unwrap(legacy))); } catch {} }
   return legacy;
 }
+/** local/session 중 더 최근에 저장된 값을 고릅니다 (폴백 저장이 옛 값에 가려지지 않게) */
+function newestRaw(key: string): string | null {
+  const candidates = [localStorage.getItem(key), sessionStorage.getItem(key)].filter(
+    (v): v is string => Boolean(v),
+  );
+  if (!candidates.length) return null;
+  const savedAt = (raw: string): number => {
+    try {
+      const p = JSON.parse(raw) as { savedAt?: unknown };
+      return typeof p?.savedAt === "number" ? p.savedAt : 0;
+    } catch { return 0; }
+  };
+  return candidates.sort((a, b) => savedAt(b) - savedAt(a))[0];
+}
 function clearAll(): void { [KEY, PHOTO_KEY, BEAUTY_KEY].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k);}); }
 const KEY = "gwansang:last-result:v1";
 const PHOTO_KEY = "gwansang:last-photo:v1";
 const BEAUTY_KEY = "gwansang:last-beauty:v1";
 
-export function saveLastResult(result: AnalysisResult): void {
+/** 결과 1건을 구분하는 식별자 — 새 촬영 결과와 이전 결과를 섞지 않기 위함 */
+export function resultIdentity(result: AnalysisResult): string {
+  return `${result.meta?.generatedAt ?? ""}|${result.score}`;
+}
+
+export function saveLastResult(result: AnalysisResult): boolean {
+  if (typeof window === "undefined") return false;
+  const raw = wrap(result);
+  // 옛 결과를 먼저 지워 저장 공간을 확보하고, 저장 후 읽어 검증합니다.
+  // (저장이 조용히 실패하면 이전 사람 결과가 그대로 뜨는 버그가 됩니다.)
+  try { localStorage.removeItem(KEY); } catch {}
+  try { sessionStorage.removeItem(KEY); } catch {}
   try {
-    if (typeof window === "undefined") return;
-    localStorage.setItem(KEY, wrap(result));
+    localStorage.setItem(KEY, raw);
+    const back = loadLastResult();
+    if (back && resultIdentity(back) === resultIdentity(result)) return true;
+  } catch {}
+  try {
+    sessionStorage.setItem(KEY, raw);
+    const back = loadLastResult();
+    return Boolean(back && resultIdentity(back) === resultIdentity(result));
   } catch {
-    // 저장 공간이 부족하거나 시크릿 모드에서 막힌 경우는 조용히 무시
+    return false;
   }
 }
 
 export function loadLastResult(): AnalysisResult | null {
   try {
     if (typeof window === "undefined") return null;
-    const raw = readRaw(KEY);
+    const raw = newestRaw(KEY);
     if (!raw) return null;
     const parsed = unwrap<Partial<AnalysisResult>>(raw); if (!parsed) { clearAll(); return null; }
     if (
@@ -80,7 +111,11 @@ export function saveLastPhoto(dataUrl: string | null): void {
       localStorage.removeItem(PHOTO_KEY); localStorage.removeItem(PHOTO_KEY); sessionStorage.removeItem(PHOTO_KEY);
       return;
     }
-    localStorage.setItem(PHOTO_KEY, wrap(dataUrl));
+    const raw = wrap(dataUrl);
+    try { localStorage.removeItem(PHOTO_KEY); } catch {}
+    try { sessionStorage.removeItem(PHOTO_KEY); } catch {}
+    try { localStorage.setItem(PHOTO_KEY, raw); }
+    catch { try { sessionStorage.setItem(PHOTO_KEY, raw); } catch {} }
   } catch {
     // 저장 공간 부족 등은 조용히 무시
   }
@@ -89,7 +124,7 @@ export function saveLastPhoto(dataUrl: string | null): void {
 export function loadLastPhoto(): string | null {
   try {
     if (typeof window === "undefined") return null;
-    const raw = readRaw(PHOTO_KEY);
+    const raw = newestRaw(PHOTO_KEY);
     if (!raw) return null;
     const value = raw.startsWith("data:image/") ? raw : unwrap<string>(raw);
     if (!value || !value.startsWith("data:image/")) { clearAll(); return null; }

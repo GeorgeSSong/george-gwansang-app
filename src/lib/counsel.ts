@@ -99,6 +99,28 @@ export function grantExtraCounselCredit(paymentId: string, credits = 1): boolean
   return true;
 }
 
+export const COUNSEL_DRAFT_KEY = "gwansang:counsel-draft:v2";
+
+/** 새 촬영(다른 사람 포함) 시 이전 상담 대화를 지웁니다. 상담권 잔여 횟수는 유지됩니다. */
+export function clearCounselDraft(): void {
+  try {
+    window.localStorage.removeItem(COUNSEL_DRAFT_KEY);
+    window.sessionStorage.removeItem(COUNSEL_DRAFT_KEY);
+  } catch {}
+}
+
+/** 같은 사진에 사주만 보태 재분석한 경우 상담 대화를 새 결과로 이어 붙입니다. */
+export function migrateCounselDraft(fromKey: string, toKey: string): void {
+  try {
+    const raw = window.localStorage.getItem(COUNSEL_DRAFT_KEY) ?? window.sessionStorage.getItem(COUNSEL_DRAFT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed.resultKey !== fromKey) return;
+    parsed.resultKey = toKey;
+    window.localStorage.setItem(COUNSEL_DRAFT_KEY, JSON.stringify(parsed));
+  } catch {}
+}
+
 export interface CounselReply {
   empathy: string;
   basis: string;

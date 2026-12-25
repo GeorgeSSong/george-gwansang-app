@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SITE_CONFIG } from "@/config/site";
 import {
+  COUNSEL_DRAFT_KEY,
   COUNSEL_EVENT,
   COUNSEL_PACKS,
   counselPackById,
@@ -27,6 +28,7 @@ import {
 import { storedLocale, useLocale } from "@/lib/i18n";
 import { renderCounselCardImages } from "@/lib/counsel-card-image";
 import { saveImageBlobsToPhone } from "@/lib/save-image";
+import { resultIdentity } from "@/lib/storage";
 import type { AnalysisResult } from "@/lib/types";
 
 interface SpeechRecognitionLike {
@@ -83,11 +85,12 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return typeof ctor === "function" ? (ctor as new () => SpeechRecognitionLike) : null;
 }
 
-const COUNSEL_DRAFT_KEY = "gwansang:counsel-draft:v2";
 export const COUNSEL_MAX_TURNS = 10;
 interface ChatMsg { id: string; role: "user"|"assistant"; text: string; reply?: CounselReply }
 
 interface CounselDraft {
+  /** 이 상담이 속한 결과 식별자 — 다른 사람 결과에서는 복원하지 않음 */
+  resultKey: string;
   worry: string;
   reply: CounselReply | null;
   messages: ChatMsg[];
@@ -108,14 +111,20 @@ function saveCounselDraft(draft: Omit<CounselDraft, "savedAt">) {
   }
 }
 
-function loadCounselDraft(): CounselDraft | null {
+function loadCounselDraft(resultKey: string): CounselDraft | null {
   try {
     const raw = window.localStorage.getItem(COUNSEL_DRAFT_KEY) ?? window.sessionStorage.getItem(COUNSEL_DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CounselDraft>;
     // 같은 브라우저에서 나중에 다시 와도 대화·남은 턴이 이어지게 90일 보관한다.
     if (!parsed.savedAt || Date.now() - parsed.savedAt > 90 * 24 * 60 * 60 * 1000) return null;
+    // 다른 결과(다른 사람 촬영 등)의 상담이면 복원하지 않고 지웁니다.
+    if (parsed.resultKey !== resultKey) {
+      try { window.localStorage.removeItem(COUNSEL_DRAFT_KEY); window.sessionStorage.removeItem(COUNSEL_DRAFT_KEY); } catch {}
+      return null;
+    }
     return {
+      resultKey,
       worry: typeof parsed.worry === "string" ? parsed.worry.slice(0, 500) : "",
       reply:
         parsed.reply &&
@@ -182,7 +191,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     const sync = () => setCredits(counselCreditsLeft());
     sync();
     // 결제 리다이렉트로 페이지를 떠났다 돌아와도 고민 입력/상담 결과가 남게 복원한다.
-    const draft = loadCounselDraft();
+    const draft = loadCounselDraft(resultIdentity(result));
     if (draft) {
       if (draft.worry) setWorry(draft.worry);
       if (draft.reply) setReply(draft.reply);
@@ -224,7 +233,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   // 입력/결과가 바뀔 때마다 저장 — 결제창으로 넘어가도 그대로 돌아온다.
   useEffect(() => {
     if (!restored) return;
-    saveCounselDraft({ worry, reply, messages, turns, pendingSubmit: pendingSubmitRef.current });
+    saveCounselDraft({ resultKey: resultIdentity(result), worry, reply, messages, turns, pendingSubmit: pendingSubmitRef.current });
   }, [worry, reply, messages, turns, restored]);
 
   useEffect(()=>{ const el=scrollRef.current; if(el) el.scrollTop=el.scrollHeight; },[messages,busy,chatOpen,chatFull]);
@@ -275,7 +284,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     if (!restored || busy) return;
     if (pendingSubmitRef.current && (credits > 0 || (turns>0&&turns<COUNSEL_MAX_TURNS)) && worry.trim().length >= 2) {
       pendingSubmitRef.current = false;
-      saveCounselDraft({ worry, reply, messages, turns, pendingSubmit: false });
+      saveCounselDraft({ resultKey: resultIdentity(result), worry, reply, messages, turns, pendingSubmit: false });
       void submit();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -520,7 +529,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
     if (turns >= COUNSEL_MAX_TURNS) { setError(locale==="en"?"This session used all 10 turns. Start a new session.":locale==="ja"?"10ターンを使い切りました。新しい相談を始めてください。":locale==="zh"?"已用完10轮，请开始新的咨询。":"이번 상담 10턴을 다 썼어요. 새 상담을 시작해 주세요."); return; }
     if (!sessionActive && credits <= 0) {
       pendingSubmitRef.current = true;
-      saveCounselDraft({ worry: text, reply, messages, turns, pendingSubmit: true });
+      saveCounselDraft({ resultKey: resultIdentity(result), worry: text, reply, messages, turns, pendingSubmit: true });
       setPayOpen(true);
       return;
     }
@@ -636,7 +645,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         <div className="mt-2 flex gap-2">
           <button type="button" onClick={toggleListening} aria-pressed={listening} className={`flex-1 rounded-2xl border px-3 py-3 text-[12.5px] font-extrabold transition active:scale-[0.98] ${listening?"border-rose-400/60 bg-rose-500/15 text-rose-100":"border-white/12 bg-white/5 text-white/75"}`}>{listening?t("listening"):t("speakVoice")}</button>
           {(credits>0||turns>0) ? <button type="button" onClick={()=>void submit()} disabled={busy} className="btn-primary flex-[1.4]">{busy?t("reading"):(turns>0?(locale==="en"?"Send":locale==="ja"?"送信":locale==="zh"?"发送":"보내기"):t("getCounsel"))}</button>
-          : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({worry,reply,messages,turns,pendingSubmit:true});}setPayOpen(true);}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
+          : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({resultKey:resultIdentity(result),worry,reply,messages,turns,pendingSubmit:true});}setPayOpen(true);}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
         </div>
         </>)}
         {!voiceSupported ? <p className="mt-1.5 text-[10.5px] text-white/40">{t("voiceUnsupported")}</p> : null}
