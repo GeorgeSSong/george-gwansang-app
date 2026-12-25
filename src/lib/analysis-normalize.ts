@@ -92,13 +92,22 @@ export function normalizeAiAnalysis(
     ),
   };
 
-  // fortunes
+  // fortunes — 모델이 점수를 빠뜨리면 전부 같은 기본값으로 뭉치지 않게
+  // 삼정 점수에서 항목별로 다르게 끌어온다 (재물=중정 코, 연애=하정 입·턱, 직장=상정 이마).
+  const zoneAvg = Math.round((threeZones.upper + threeZones.middle + threeZones.lower) / 3);
+  const fortuneFallback: Record<FortuneKey, number> = {
+    wealth: threeZones.middle,
+    love: threeZones.lower,
+    career: threeZones.upper,
+    yearly: zoneAvg,
+    overall: asScore(obj.score, zoneAvg),
+  };
   const rawFortunes = isRecord(obj.fortunes) ? obj.fortunes : {};
   const fortunes = FORTUNE_KEYS.reduce(
     (acc, key) => {
       const rf = isRecord(rawFortunes[key]) ? rawFortunes[key] : {};
       acc[key] = {
-        score: asScore(rf.score, 80),
+        score: asScore(rf.score, fortuneFallback[key]),
         headline: asString(rf.headline, `${FORTUNE_LABELS[key]}의 흐름`, 60),
         advice: asString(
           rf.advice,

@@ -464,13 +464,32 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
   const achieveScore = clampScore(result.fortunes?.career?.score, result.score ?? 70);
   const lottoScore = clampScore(Math.round(((result.fortunes?.wealth?.score ?? 70) + (result.fortunes?.overall?.score ?? result.score ?? 70)) / 2), result.score ?? 70);
 
+  // 카드 문구 개인화: 결론은 구간 템플릿(결론 먼저 원칙 유지), 좋은 점·제목은
+  // AI가 이 사람 얼굴 특징을 근거로 쓴 조언으로 교체해 사람마다 다르게 보이게 한다.
+  const FALLBACK_ADVICE = "서두르지 않고 자신의 리듬을 지킬 때 좋은 흐름이 이어집니다.";
+  const personalize = (
+    copy: CardCopy,
+    fortune: { headline?: string; advice?: string } | undefined,
+  ): CardCopy => {
+    const advice = fortune?.advice?.trim();
+    const headline = fortune?.headline?.trim();
+    return {
+      ...copy,
+      good: advice && advice !== FALLBACK_ADVICE ? advice : copy.good,
+      headline:
+        headline && !/의 흐름$/.test(headline) && headline.length >= 6
+          ? headline
+          : copy.headline,
+    };
+  };
+
   const cards = [
     {
       key: "money" as const,
       emoji: "💰",
       label: t("money"),
       score: wealthScore,
-      copy: localizedCopy("money", wealthScore, locale),
+      copy: personalize(localizedCopy("money", wealthScore, locale), result.fortunes?.wealth),
       timing: localizedTiming("money", locale, result.timeline),
       accent: "border-gold/55 bg-linear-to-br from-gold/18 via-amber-500/10 to-transparent",
       scoreClass: "text-gold-soft",
@@ -480,7 +499,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       emoji: "💘",
       label: t("love"),
       score: loveScore,
-      copy: localizedCopy("love", loveScore, locale, result.animal?.displayName ?? result.animal?.name),
+      copy: personalize(localizedCopy("love", loveScore, locale, result.animal?.displayName ?? result.animal?.name), result.fortunes?.love),
       timing: localizedTiming("love", locale, result.timeline),
       accent: "border-pink-400/45 bg-linear-to-br from-pink-500/16 via-violet-500/10 to-transparent",
       scoreClass: "text-pink-200",
@@ -490,7 +509,7 @@ export function PowerSummary({ result }: { result: AnalysisResult }) {
       emoji: "🏆",
       label: t("achieve"),
       score: achieveScore,
-      copy: localizedCopy("achieve", achieveScore, locale),
+      copy: personalize(localizedCopy("achieve", achieveScore, locale), result.fortunes?.career),
       timing: localizedTiming("achieve", locale, result.timeline),
       accent: "border-emerald-400/45 bg-linear-to-br from-emerald-500/16 via-teal-500/10 to-transparent",
       scoreClass: "text-emerald-200",
