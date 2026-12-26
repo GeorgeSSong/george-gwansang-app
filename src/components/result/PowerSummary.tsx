@@ -404,7 +404,6 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
       const previous = loadPaidSoulmateImage(resultKey);
       const previousImage = previous?.image ?? null;
-      const previousFreeRegenUsed = previous?.freeRegenUsed ?? false;
       setRegenFailed(false);
       setState("loading");
       try {
@@ -435,9 +434,11 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           setImage(data.image);
           setState("done");
           // 1회 무료 재생성은 권리를 차감하지 않는다. 그 외 생성은 결제 권리 1개를 쓴다.
+          // 유료로 그릴 때마다 무료 재생성 1회가 새로 지급된다
+          // (결제 1회 = 그리기 1회 + 무료 재생성 1회, 반복).
           if (!freeRegen) setCredits(consumeSoulmateCredit());
-          const regenUsed = freeRegen ? true : previousFreeRegenUsed;
-          if (freeRegen) setFreeRegenUsed(true);
+          const regenUsed = freeRegen;
+          setFreeRegenUsed(regenUsed);
           // 나갔다 재접속해도 유지되도록 결과에 묶어 저장한다.
           const stored = await shrinkForStorage(data.image);
           const usedDecade = opts?.ageDecade ?? decadeForAge(result.saju?.age ?? result.profile?.estimatedAge ?? null);

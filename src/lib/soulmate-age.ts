@@ -69,7 +69,12 @@ export function ageLookEn(age: number, partner: "female" | "male"): string {
   if (age < 40) {
     return `${base}, attractive mature-yet-youthful face, well-groomed and confident, healthy glowing skin with subtle realistic skin texture and very faint natural expression lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair`;
   }
-  return `${base}, elegant attractive well-kept face, graceful mature charm with a youthful glow, healthy luminous skin with subtle realistic skin texture and soft natural fine lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties or early thirties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair, not elderly`;
+  if (age < 50) {
+    return `${base}, elegant attractive well-kept face, graceful mature charm with a youthful glow, healthy luminous skin with subtle realistic skin texture and soft natural fine lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties or early thirties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair, not elderly`;
+  }
+  // 50대: 60·70대로 늙게 그려지는 피드백 반영 — 50세 전후, 젊어 보이는
+  // 초반 50대로 강하게 고정한다.
+  return `a youthful-looking Korean ${noun} around age 50, in ${partner === "female" ? "her" : "his"} very early fifties, clearly looking about 50 years old and no older, vibrant and energetic, elegant attractive well-kept face with a youthful glow, firm healthy luminous skin with subtle realistic skin texture and only very faint fine lines, bright clear eyes, rich dark glossy hair with no gray, upright posture, looks like a well-kept 50-year-old who could pass for late forties, absolutely not in ${partner === "female" ? "her" : "his"} sixties or seventies, not elderly, no deep wrinkles, no sagging skin, no age spots, no gray or thinning hair`;
 }
 
 /** 사용자가 고를 수 있는 인연 나이대 */
@@ -95,8 +100,9 @@ export function sanitizeAgeDecade(value: unknown): AgeDecade | null {
 /**
  * 선택한 나이대 → 인연 목표 나이.
  * 나이대 안에서 매력적으로 보이되 그 나이대로 읽히는 지점:
- * 20대 27세, 30대 36세, 40대 43세, 50대 53세.
+ * 20대 27세, 30대 36세, 40대 43세, 50대 50세.
+ * 50대는 53세로 잡으면 60·70대로 늙게 그려져 50세로 낮췄다.
  */
 export function partnerAgeForDecade(decade: AgeDecade): number {
-  return { 20: 27, 30: 36, 40: 43, 50: 53 }[decade];
+  return { 20: 27, 30: 36, 40: 43, 50: 50 }[decade];
 }

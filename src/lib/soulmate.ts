@@ -41,7 +41,7 @@ export interface PaidSoulmateImage {
   partner: "female" | "male";
   image: string;
   savedAt: number;
-  /** 1회 무료 재생성을 이미 썼는지 — 이후 재생성은 추가 유료 결제 필요 */
+  /** 이번 유료 그리기에서 지급된 무료 재생성 1회를 이미 썼는지 — 유료로 다시 그리면 새로 지급 */
   freeRegenUsed?: boolean;
   /** 마지막으로 그린 인연 나이대 (20/30/40/50) — 재접속 시 선택 복원 */
   ageDecade?: number;
