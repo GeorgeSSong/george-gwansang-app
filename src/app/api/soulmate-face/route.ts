@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { ageLookEn, partnerAgeFor, sanitizeAge } from "@/lib/soulmate-age";
+import { ageLookEn, partnerAgeFor, partnerAgeForDecade, sanitizeAge, sanitizeAgeDecade } from "@/lib/soulmate-age";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +49,8 @@ export async function POST(request: Request) {
     loveScore?: number;
     /** 본인 나이 — 사주 만 나이 우선, 없으면 셀카 추정 나이 */
     myAge?: number | null;
+    /** 사용자가 고른 인연 나이대 (20/30/40/50) — 있으면 본인 나이 매칭보다 우선 */
+    ageDecade?: number | null;
   };
   const partner = body.partnerGender === "male" ? "male" : "female";
 
@@ -69,14 +71,15 @@ export async function POST(request: Request) {
   // 나이대 ±5세 안에서 살짝 젊어 보이게 그린다. 20대 고정(40대에게 너무 어림)도,
   // 35세·mature 표현(실제보다 늙게 그려짐)도 쓰지 않는다.
   const myAge = sanitizeAge(body.myAge);
-  const partnerAge = partnerAgeFor(myAge);
+  const ageDecade = sanitizeAgeDecade(body.ageDecade);
+  const partnerAge = ageDecade ? partnerAgeForDecade(ageDecade) : partnerAgeFor(myAge);
   const ageLook = ageLookEn(partnerAge, partner);
   const prompt =
     partner === "female"
       ? `ultra-detailed photorealistic portrait of ${ageLook}, face with ${trait}${personal ? `, ${personal}` : ""}, soft fresh natural makeup, glossy healthy hair with individual hair strands, close portrait at a resort infinity pool at golden hour, wearing an elegant fresh summer halter sundress with a sheer white cover-up, warm sunset rim light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only`
       : `ultra-detailed photorealistic portrait of ${ageLook}, face with ${trait}${personal ? `, ${personal}` : ""}, clean-shaven, neat trendy hairstyle with individual hair strands, close portrait on a Seoul rooftop terrace at dusk with city lights behind, wearing a trendy casual knit overshirt over a white tee, warm evening light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only`;
   console.log(
-    `[api/soulmate-face] 나이 매칭: 본인 ${myAge ?? "미상(기본값)"}세 → 인연 ${partnerAge}세`,
+    `[api/soulmate-face] 나이 매칭: 본인 ${myAge ?? "미상(기본값)"}세${ageDecade ? `, 선택 나이대 ${ageDecade}대` : ""} → 인연 ${partnerAge}세`,
   );
   const model = process.env.FAL_IMAGE_MODEL || "fal-ai/flux-2-pro";
 

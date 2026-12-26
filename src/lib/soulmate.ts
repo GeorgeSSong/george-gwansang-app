@@ -43,15 +43,18 @@ export interface PaidSoulmateImage {
   savedAt: number;
   /** 1회 무료 재생성을 이미 썼는지 — 이후 재생성은 추가 유료 결제 필요 */
   freeRegenUsed?: boolean;
+  /** 마지막으로 그린 인연 나이대 (20/30/40/50) — 재접속 시 선택 복원 */
+  ageDecade?: number;
 }
 export function savePaidSoulmateImage(
   resultKey: string,
   partner: "female" | "male",
   image: string,
   freeRegenUsed = false,
+  ageDecade?: number,
 ): boolean {
   try {
-    const record: PaidSoulmateImage = { resultKey, partner, image, savedAt: Date.now(), freeRegenUsed };
+    const record: PaidSoulmateImage = { resultKey, partner, image, savedAt: Date.now(), freeRegenUsed, ageDecade };
     window.localStorage.setItem(IMAGE_KEY, JSON.stringify(record));
     return loadPaidSoulmateImage(resultKey)?.image === image;
   } catch {
@@ -87,5 +90,5 @@ export function clearPaidSoulmateImage(): void {
 export function migratePaidSoulmateImage(fromKey: string, toKey: string): void {
   if (fromKey === toKey) return;
   const saved = loadPaidSoulmateImage(fromKey);
-  if (saved) savePaidSoulmateImage(toKey, saved.partner, saved.image, saved.freeRegenUsed ?? false);
+  if (saved) savePaidSoulmateImage(toKey, saved.partner, saved.image, saved.freeRegenUsed ?? false, saved.ageDecade);
 }

@@ -29,6 +29,7 @@ import {
 } from "@/lib/soulmate";
 import { resultIdentity } from "@/lib/storage";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
+import { AGE_DECADES, decadeForAge, sanitizeAgeDecade, type AgeDecade } from "@/lib/soulmate-age";
 
 /**
  * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
@@ -356,6 +357,9 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   const [credits, setCredits] = useState(0);
   const [payOpen, setPayOpen] = useState(false);
   const [freeRegenUsed, setFreeRegenUsed] = useState(false);
+  // 인연 나이대 선택 — 기본값은 본인 추정 나이대(사주 만 나이 우선, 없으면 셀카 추정)
+  const myAge = result.saju?.age ?? result.profile?.estimatedAge ?? null;
+  const [ageDecade, setAgeDecade] = useState<AgeDecade>(() => decadeForAge(myAge));
   const [regenFailed, setRegenFailed] = useState(false);
   const profile = partnerProfile(result.animal?.name);
   const partnerBase = profile.animal.replace(/상$/, "");
@@ -370,6 +374,8 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       setPartner(saved.partner);
       setImage(saved.image);
       setFreeRegenUsed(saved.freeRegenUsed ?? false);
+      const savedDecade = sanitizeAgeDecade(saved.ageDecade);
+      if (savedDecade) setAgeDecade(savedDecade);
       setState("done");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -387,7 +393,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   }, []);
 
   const generate = useCallback(
-    async (partnerGender: "female" | "male", opts?: { freeRegen?: boolean }) => {
+    async (partnerGender: "female" | "male", opts?: { freeRegen?: boolean; ageDecade?: AgeDecade }) => {
       const freeRegen = opts?.freeRegen ?? false;
       // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
       const previous = loadPaidSoulmateImage(resultKey);
@@ -410,6 +416,8 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
             // 나이 매칭: 사주 생년월일이 있으면 정확한 만 나이 우선,
             // 없으면 셀카 추정 나이. 서버가 ±5세 안에서 살짝 젊게 잡는다.
             myAge: result.saju?.age ?? result.profile?.estimatedAge ?? null,
+            // 사용자가 고른 나이대 — 서버가 그 나이대에 맞게 그린다
+            ageDecade: opts?.ageDecade ?? null,
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -426,9 +434,10 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           if (freeRegen) setFreeRegenUsed(true);
           // 나갔다 재접속해도 유지되도록 결과에 묶어 저장한다.
           const stored = await shrinkForStorage(data.image);
-          if (!savePaidSoulmateImage(resultKey, partnerGender, stored, regenUsed)) {
+          const usedDecade = opts?.ageDecade ?? decadeForAge(result.saju?.age ?? result.profile?.estimatedAge ?? null);
+          if (!savePaidSoulmateImage(resultKey, partnerGender, stored, regenUsed, usedDecade)) {
             // 용량 초과 등으로 축소본도 못 넣으면 원본으로 한 번 더 시도한다.
-            savePaidSoulmateImage(resultKey, partnerGender, data.image, regenUsed);
+            savePaidSoulmateImage(resultKey, partnerGender, data.image, regenUsed, usedDecade);
           }
           return;
         }
@@ -501,6 +510,11 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       : locale === "en" ? "Regeneration failed, so we kept your current image. Your redo chance was not used."
       : locale === "ja" ? "再生成に失敗したため、現在の画像を保持しました。再生成の機会は消費されていません。"
       : "重新生成失败，已保留当前图片。重新生成机会未被消耗。",
+    ageDecadeLabel: locale === "ko" ? "인연 나이대 선택 후 재생성하면 그 나이대로 다시 그려드려요"
+      : locale === "en" ? "Pick an age range, then regenerate to redraw in that range"
+      : locale === "ja" ? "年代を選んで再生成すると、その年代で描き直します"
+      : "选择年龄段后重新生成，就会按该年龄段重绘",
+    decade: (d: number) => locale === "ko" ? `${d}대` : locale === "en" ? `${d}s` : locale === "ja" ? `${d}代` : `${d}多岁`,
     bundle: locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기 묶음"
       : locale === "en" ? "Bundle: match face + 1 worry, 10 exchanges"
       : locale === "ja" ? "セット：運命の顔＋悩み1つ、10回やり取り"
@@ -561,16 +575,28 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
             className="mt-2.5 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50">
             {t("saveSoulmate")}
           </button>
+          <p className="mt-3 text-[12px] font-extrabold text-pink-100">{L.ageDecadeLabel}</p>
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={L.ageDecadeLabel}>
+            {AGE_DECADES.map((d) => (
+              <button key={d} type="button" role="radio" aria-checked={ageDecade === d}
+                onClick={() => setAgeDecade(d)}
+                className={ageDecade === d
+                  ? "rounded-xl border-2 border-pink-300 bg-pink-500/45 px-2 py-2.5 text-[13px] font-extrabold text-white"
+                  : "rounded-xl border border-white/20 bg-black/20 px-2 py-2.5 text-[13px] font-bold text-white/70"}>
+                {L.decade(d)}
+              </button>
+            ))}
+          </div>
           {regenFailed ? (
             <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-pink-100/85">{L.regenFailNote}</p>
           ) : null}
           {!freeRegenUsed ? (
-            <button type="button" onClick={() => void generate(partner, { freeRegen: true })}
+            <button type="button" onClick={() => void generate(partner, { freeRegen: true, ageDecade })}
               className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
               ↻ {L.freeRegen}
             </button>
           ) : credits > 0 ? (
-            <button type="button" onClick={() => void generate(partner)}
+            <button type="button" onClick={() => void generate(partner, { ageDecade })}
               className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
               ↻ {L.paidRegen} · {L.drawPaid}
             </button>
@@ -621,7 +647,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       {payOpen ? (
         <SoulmatePayModal
           onClose={() => setPayOpen(false)}
-          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); void generate(partner); }}
+          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); void generate(partner, state === "done" ? { ageDecade } : undefined); }}
         />
       ) : null}
     </div>

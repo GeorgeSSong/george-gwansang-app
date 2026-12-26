@@ -71,3 +71,32 @@ export function ageLookEn(age: number, partner: "female" | "male"): string {
   }
   return `${base}, elegant attractive well-kept face, graceful mature charm with a youthful glow, healthy luminous skin with subtle realistic skin texture and soft natural fine lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties or early thirties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair, not elderly`;
 }
+
+/** 사용자가 고를 수 있는 인연 나이대 */
+export type AgeDecade = 20 | 30 | 40 | 50;
+export const AGE_DECADES: AgeDecade[] = [20, 30, 40, 50];
+
+/** 본인 나이 → 기본 선택 나이대. 미상이면 30대. 60대 이상은 50대로 잡는다. */
+export function decadeForAge(myAge: unknown): AgeDecade {
+  const mine = sanitizeAge(myAge);
+  if (mine === null) return 30;
+  if (mine < 30) return 20;
+  if (mine < 40) return 30;
+  if (mine < 50) return 40;
+  return 50;
+}
+
+/** 나이대 선택값 검증 — 20/30/40/50만 허용 */
+export function sanitizeAgeDecade(value: unknown): AgeDecade | null {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return (AGE_DECADES as number[]).includes(n) ? (n as AgeDecade) : null;
+}
+
+/**
+ * 선택한 나이대 → 인연 목표 나이.
+ * 나이대 안에서 매력적으로 보이되 그 나이대로 읽히는 지점:
+ * 20대 27세, 30대 36세, 40대 43세, 50대 53세.
+ */
+export function partnerAgeForDecade(decade: AgeDecade): number {
+  return { 20: 27, 30: 36, 40: 43, 50: 53 }[decade];
+}
