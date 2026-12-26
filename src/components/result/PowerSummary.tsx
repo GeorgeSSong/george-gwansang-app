@@ -358,31 +358,14 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         });
         const data = (await res.json().catch(() => ({}))) as {
           image?: string | null;
-          clientPrompt?: string;
         };
-        const done = (src: string) => {
-          setImage(src);
+        // 유료 생성은 서버의 fal.ai 유료 모델로만 그린다. 무료 모델 폴백 없음.
+        // 실패하면 상담권을 차감하지 않고 다시 시도할 수 있게 한다.
+        if (data.image) {
+          setImage(data.image);
           setState("done");
           setCredits(consumeSoulmateCredit());
-        };
-        if (data.image) { done(data.image); return; }
-        if (data.clientPrompt) {
-          // 유료 생성은 흐릿한 turbo 제외, flux 고해상도만. 작은 파일은 버리고 재시도.
-          for (let attempt = 0; attempt < 10; attempt += 1) {
-            const seed = Math.floor(Math.random() * 10_000_000);
-            const url =
-              `https://image.pollinations.ai/prompt/${encodeURIComponent(data.clientPrompt)}` +
-              `?width=1024&height=1280&model=flux&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
-            try {
-              const imgRes = await fetch(url);
-              const type = imgRes.headers.get("content-type") || "";
-              if (imgRes.ok && type.startsWith("image/")) {
-                const blob = await imgRes.blob();
-                if (blob.size > 60_000) { done(URL.createObjectURL(blob)); return; }
-              }
-            } catch { /* 다음 시도 */ }
-            await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
-          }
+          return;
         }
         setState("fallback");
       } catch {
