@@ -55,25 +55,67 @@ export function ZoomLightbox({ label, onClose, children }: { label: string; onCl
   }>({ mode: "none", startX: 0, startY: 0, startView: { scale: 1, x: 0, y: 0 }, startDist: 0, midX: 0, midY: 0, moved: false, startTime: 0 });
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const poppedRef = useRef(false);
+
+  // 닫힌 직후 합성 클릭이 아래 결과 화면 버튼으로 새어 페이지가 이탈하는 것 방지
+  function requestClose() {
+    const shield = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+    document.addEventListener("click", shield, true);
+    window.setTimeout(() => document.removeEventListener("click", shield, true), 600);
+    onCloseRef.current();
+  }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") requestClose(); };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    const prevOverscroll = document.body.style.overscrollBehavior;
-    document.body.style.overflow = "hidden";
-    document.body.style.overscrollBehavior = "none";
-    // iOS 인앱 브라우저에서 아래로 당기면 시트/페이지가 빠져나가는 것을 막는다.
-    const el = overlayRef.current;
+    // 뒤로가기/스와이프백이 페이지 이탈 대신 라이트박스만 닫게 히스토리 가드
+    try { window.history.pushState({ gwLightbox: true }, ""); } catch { /* noop */ }
+    const onPop = () => { poppedRef.current = true; onCloseRef.current(); };
+    window.addEventListener("popstate", onPop);
+    // iOS 인앱 시트: overflow hidden만으로는 아래로 당길 때 시트째 닫힌다.
+    // body를 fixed로 고정하고 문서 전체 touchmove를 막아야 전파가 끊긴다.
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const html = document.documentElement;
+    const prev = {
+      bodyOverflow: body.style.overflow,
+      bodyOverscroll: body.style.overscrollBehavior,
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyWidth: body.style.width,
+      htmlOverflow: html.style.overflow,
+      htmlOverscroll: html.style.overscrollBehavior,
+    };
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.width = "100%";
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
     const block = (e: TouchEvent) => { e.preventDefault(); };
-    el?.addEventListener("touchmove", block, { passive: false });
+    document.addEventListener("touchmove", block, { passive: false });
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-      document.body.style.overscrollBehavior = prevOverscroll;
-      el?.removeEventListener("touchmove", block);
+      window.removeEventListener("popstate", onPop);
+      document.removeEventListener("touchmove", block);
+      body.style.overflow = prev.bodyOverflow;
+      body.style.overscrollBehavior = prev.bodyOverscroll;
+      body.style.position = prev.bodyPosition;
+      body.style.top = prev.bodyTop;
+      body.style.width = prev.bodyWidth;
+      html.style.overflow = prev.htmlOverflow;
+      html.style.overscrollBehavior = prev.htmlOverscroll;
+      window.scrollTo(0, scrollY);
+      // 우리가 쌓은 히스토리 항목 정리 (뒤로가기로 닫힌 경우엔 이미 빠짐)
+      if (!poppedRef.current && (window.history.state as { gwLightbox?: boolean } | null)?.gwLightbox) {
+        window.history.back();
+      }
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function zoomAt(clientX: number, clientY: number, nextScale: number) {
     const cur = viewRef.current;
@@ -102,7 +144,7 @@ export function ZoomLightbox({ label, onClose, children }: { label: string; onCl
       aria-label={label}
       onClick={() => {
         if (suppressClick.current) { suppressClick.current = false; return; }
-        if (viewRef.current.scale <= 1.01) onClose();
+        if (viewRef.current.scale <= 1.01) requestClose();
       }}
       onTouchStart={(e) => {
         setGesturing(true);
@@ -164,7 +206,7 @@ export function ZoomLightbox({ label, onClose, children }: { label: string; onCl
           return;
         }
         if (g.mode === "swipe") {
-          if (dragY > 80) { onClose(); return; }
+          if (dragY > 80) { requestClose(); return; }
           setDragY(0);
         }
         if (g.moved) suppressClick.current = true;
@@ -202,7 +244,7 @@ export function ZoomLightbox({ label, onClose, children }: { label: string; onCl
       >
         {children}
       </div>
-      <button type="button" onClick={onClose} aria-label="닫기" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[16px] font-bold text-white">✕</button>
+      <button type="button" onClick={requestClose} aria-label="닫기" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[16px] font-bold text-white">✕</button>
     </div>,
     document.body,
   );

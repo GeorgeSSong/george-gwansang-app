@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
@@ -367,20 +367,18 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         };
         if (data.image) { done(data.image); return; }
         if (data.clientPrompt) {
-          const models = ["flux", "turbo", "flux", "default", "turbo", "flux", "turbo", "flux"];
-          for (let attempt = 0; attempt < models.length; attempt += 1) {
-            const model = models[attempt];
+          // 유료 생성은 흐릿한 turbo 제외, flux 고해상도만. 작은 파일은 버리고 재시도.
+          for (let attempt = 0; attempt < 10; attempt += 1) {
             const seed = Math.floor(Math.random() * 10_000_000);
-            const modelParam = model === "default" ? "" : `&model=${model}`;
             const url =
               `https://image.pollinations.ai/prompt/${encodeURIComponent(data.clientPrompt)}` +
-              `?width=768&height=960${modelParam}&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
+              `?width=1024&height=1280&model=flux&nologo=true&private=true&seed=${seed}&referrer=gwansang-lab`;
             try {
               const imgRes = await fetch(url);
               const type = imgRes.headers.get("content-type") || "";
               if (imgRes.ok && type.startsWith("image/")) {
                 const blob = await imgRes.blob();
-                if (blob.size > 10_000) { done(URL.createObjectURL(blob)); return; }
+                if (blob.size > 60_000) { done(URL.createObjectURL(blob)); return; }
               }
             } catch { /* 다음 시도 */ }
             await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
@@ -394,6 +392,23 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [result, loveScore],
   );
+
+  // 결제 리다이렉트 복귀(?autoSoulmate=1) 시 버튼 다시 누르지 않고 바로 자동 생성
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current) return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("autoSoulmate") !== "1") return;
+      url.searchParams.delete("autoSoulmate");
+      window.history.replaceState(null, "", url.toString());
+      if (soulmateCreditsLeft() > 0) {
+        autoStarted.current = true;
+        void generate(partner);
+      }
+    } catch { /* noop */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const L = {
     sampleTop: locale === "ko" ? "관상분석에 따른 동물상에 매칭되는 인연상이에요"
@@ -513,7 +528,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       {payOpen ? (
         <SoulmatePayModal
           onClose={() => setPayOpen(false)}
-          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); }}
+          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); void generate(partner); }}
         />
       ) : null}
     </div>

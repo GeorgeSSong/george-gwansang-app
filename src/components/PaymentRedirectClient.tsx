@@ -28,6 +28,7 @@ type RedirectState =
       paymentId: string;
       /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 3년 → ["1년", "3개월"]) */
       includedLabels: string[];
+      autoSoulmate?: boolean;
     }
   | { kind: "error"; message: string };
 
@@ -101,6 +102,7 @@ export function PaymentRedirectClient() {
         methodLabel: PAYMENT_METHOD_LABELS[method],
         paymentId,
         includedLabels: [],
+        autoSoulmate: true,
       });
       return;
     }
@@ -116,6 +118,16 @@ export function PaymentRedirectClient() {
       includedLabels: includedPeriodLabels(tierParam),
     });
   }, [searchParams]);
+
+  // 인연 얼굴 결제 복귀: 버튼 누르지 않고 결과로 돌아가 바로 자동 생성
+  useEffect(() => {
+    if (state.kind === "success" && state.autoSoulmate) {
+      const timer = window.setTimeout(() => {
+        window.location.replace("/result?autoSoulmate=1");
+      }, 700);
+      return () => window.clearTimeout(timer);
+    }
+  }, [state]);
 
   return (
     <div className="app-shell">
@@ -166,8 +178,8 @@ export function PaymentRedirectClient() {
             <p className="mt-1 break-all text-[10.5px] text-white/35">
               결제번호: {state.paymentId}
             </p>
-            <Link href="/result" className="btn-primary mt-5">
-              ✦ 결과 화면으로 돌아가기
+            <Link href={state.autoSoulmate ? "/result?autoSoulmate=1" : "/result"} className="btn-primary mt-5">
+              {state.autoSoulmate ? "✦ 인연 얼굴 그리는 중…" : "✦ 결과 화면으로 돌아가기"}
             </Link>
           </>
         ) : null}
