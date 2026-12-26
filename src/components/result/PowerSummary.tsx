@@ -21,10 +21,13 @@ import {
 } from "@/lib/payment";
 import {
   SOULMATE_EVENT,
+  clearPendingSoulmateDraw,
   consumeSoulmateCredit,
   grantSoulmateCredit,
   loadPaidSoulmateImage,
+  loadPendingSoulmateDraw,
   savePaidSoulmateImage,
+  savePendingSoulmateDraw,
   soulmateCreditsLeft,
 } from "@/lib/soulmate";
 import { resultIdentity } from "@/lib/storage";
@@ -356,6 +359,9 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   const [image, setImage] = useState<string | null>(null);
   const [credits, setCredits] = useState(0);
   const [payOpen, setPayOpen] = useState(false);
+  // 결제 모달 기본 선택 — 재생성·이미지 그리기는 2,900원(single), 묶음 버튼을 눌렀을 때만 7,900원(bundle)
+  const [payDefaultPack, setPayDefaultPack] = useState<SoulmatePackId>("single");
+  const openPay = (pack: SoulmatePackId) => { setPayDefaultPack(pack); setPayOpen(true); };
   const [freeRegenUsed, setFreeRegenUsed] = useState(false);
   // 인연 나이대 선택 — 기본값은 본인 추정 나이대(사주 만 나이 우선, 없으면 셀카 추정)
   const myAge = result.saju?.age ?? result.profile?.estimatedAge ?? null;
@@ -472,8 +478,23 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       if (url.searchParams.get("autoSoulmate") !== "1") return;
       url.searchParams.delete("autoSoulmate");
       window.history.replaceState(null, "", url.toString());
-      // 이미 그린 유료 이미지가 저장돼 있으면 다시 그려 권리를 또 쓰지 않는다.
-      if (soulmateCreditsLeft() > 0 && !loadPaidSoulmateImage(resultKey)) {
+      if (soulmateCreditsLeft() <= 0) return;
+      // 결제 전에 고른 나이대·성별이 저장돼 있으면 그 선택 그대로 다시 그린다.
+      // 재생성 결제의 경우 기존 유료 이미지가 이미 있어도 건너뛰면 안 된다
+      // (건너뛰면 이전 나이대 이미지가 그대로 보여 결제한 의미가 없어진다).
+      const pending = loadPendingSoulmateDraw(resultKey);
+      if (pending) {
+        clearPendingSoulmateDraw();
+        autoStarted.current = true;
+        const decade = sanitizeAgeDecade(pending.ageDecade);
+        if (decade) setAgeDecade(decade);
+        setPartner(pending.partner);
+        void generate(pending.partner, decade ? { ageDecade: decade } : undefined);
+        return;
+      }
+      // 대기 의도가 없는 복귀(예전 결제 등): 이미 그린 이미지가 있으면
+      // 다시 그려 권리를 또 쓰지 않는다.
+      if (!loadPaidSoulmateImage(resultKey)) {
         autoStarted.current = true;
         void generate(partner);
       }
@@ -601,7 +622,7 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
               ↻ {L.paidRegen} · {L.drawPaid}
             </button>
           ) : (
-            <button type="button" onClick={() => setPayOpen(true)}
+            <button type="button" onClick={() => openPay("single")}
               className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
               ↻ {L.paidRegen} · 2,900{locale === "ko" ? "원" : " KRW"}
             </button>
@@ -630,10 +651,10 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
             </button>
           ) : (
             <div className="mt-2.5 space-y-2">
-              <button type="button" onClick={() => setPayOpen(true)} className="btn-primary w-full">
+              <button type="button" onClick={() => openPay("single")} className="btn-primary w-full">
                 ✦ {L.paidTitle} · 2,900{locale === "ko" ? "원" : " KRW"}
               </button>
-              <button type="button" onClick={() => setPayOpen(true)}
+              <button type="button" onClick={() => openPay("bundle")}
                 className="w-full rounded-2xl border border-gold/50 bg-white/5 px-3 py-3 text-[12.5px] font-extrabold text-gold-soft">
                 {L.bundle} · 7,900{locale === "ko" ? "원" : " KRW"}
               </button>
@@ -646,27 +667,36 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
 
       {payOpen ? (
         <SoulmatePayModal
+          defaultPack={payDefaultPack}
+          pendingDraw={{ resultKey, partner, ageDecade: state === "done" ? ageDecade : undefined }}
           onClose={() => setPayOpen(false)}
-          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); void generate(partner, state === "done" ? { ageDecade } : undefined); }}
+          onPaid={() => { clearPendingSoulmateDraw(); setPayOpen(false); setCredits(soulmateCreditsLeft()); void generate(partner, state === "done" ? { ageDecade } : undefined); }}
         />
       ) : null}
     </div>
   );
 }
 
-function SoulmatePayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
+function SoulmatePayModal({ defaultPack, pendingDraw, onClose, onPaid }: {
+  defaultPack: SoulmatePackId;
+  pendingDraw: { resultKey: string; partner: "female" | "male"; ageDecade?: AgeDecade };
+  onClose: () => void;
+  onPaid: () => void;
+}) {
   const { t, locale } = useLocale();
   const config = useMemo(() => getPortOneClientConfig(), []);
   const methods = useMemo(() => availablePaymentMethods(config), [config]);
   const [busyMethod, setBusyMethod] = useState<PaymentMethodId | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [packId, setPackId] = useState<SoulmatePackId>("bundle");
+  const [packId, setPackId] = useState<SoulmatePackId>(defaultPack);
   const pack = soulmatePackById(packId);
 
   async function handlePay(method: PaymentMethodId) {
     if (busyMethod) return;
     setBusyMethod(method);
     setError(null);
+    // 리다이렉트로 나갔다 돌아와도 고른 나이대 그대로 그리도록 결제 전에 저장한다.
+    savePendingSoulmateDraw(pendingDraw);
     gaEvent("soulmate_payment_request", { method, pack: pack.id, amount: pack.price });
     const result = await requestGenericPayment({
       productKey: `soulmate-${pack.id}`,
@@ -676,6 +706,7 @@ function SoulmatePayModal({ onClose, onPaid }: { onClose: () => void; onPaid: ()
       redirectUrl: buildSoulmateRedirectUrl(window.location.origin, method, pack.id),
     });
     if (!result.success) {
+      clearPendingSoulmateDraw();
       setError(result.message ?? t("payCancelled"));
       setBusyMethod(null);
       return;

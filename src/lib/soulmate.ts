@@ -86,6 +86,52 @@ export function loadPaidSoulmateImage(resultKey: string): PaidSoulmateImage | nu
 export function clearPaidSoulmateImage(): void {
   try { window.localStorage.removeItem(IMAGE_KEY); } catch {}
 }
+/**
+ * 결제 대기 중인 인연 그리기 의도 — 결제 전에 선택한 나이대·상대 성별을 저장해
+ * 모바일 간편결제 리다이렉트로 나갔다 돌아와도 선택이 유지되게 한다.
+ * (저장하지 않으면 복귀 시 기존 저장 이미지의 나이대로 돌아가거나,
+ *  이미 그려진 이미지가 있다는 이유로 자동 생성이 건너뛰어진다.)
+ */
+const PENDING_KEY = "gwansang:soulmate-pending:v1";
+const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+export interface PendingSoulmateDraw {
+  resultKey: string;
+  partner: "female" | "male";
+  /** 결제 전에 고른 인연 나이대 (20/30/40/50). 첫 그리기면 없을 수 있다. */
+  ageDecade?: number;
+  createdAt: number;
+}
+export function savePendingSoulmateDraw(
+  draw: Omit<PendingSoulmateDraw, "createdAt">,
+): void {
+  try {
+    const record: PendingSoulmateDraw = { ...draw, createdAt: Date.now() };
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(record));
+  } catch {}
+}
+export function loadPendingSoulmateDraw(resultKey: string): PendingSoulmateDraw | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<PendingSoulmateDraw>;
+    if (
+      (p.partner !== "female" && p.partner !== "male") ||
+      typeof p.createdAt !== "number" ||
+      Date.now() - p.createdAt > PENDING_TTL_MS ||
+      p.resultKey !== resultKey
+    ) {
+      clearPendingSoulmateDraw();
+      return null;
+    }
+    return p as PendingSoulmateDraw;
+  } catch {
+    return null;
+  }
+}
+export function clearPendingSoulmateDraw(): void {
+  try { window.localStorage.removeItem(PENDING_KEY); } catch {}
+}
+
 /** 같은 사진으로 사주만 보완 재분석해 결과 식별자가 바뀔 때 이미지를 이어준다. */
 export function migratePaidSoulmateImage(fromKey: string, toKey: string): void {
   if (fromKey === toKey) return;

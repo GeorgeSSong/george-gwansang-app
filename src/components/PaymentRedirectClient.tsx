@@ -16,7 +16,7 @@ import {
 } from "@/lib/payment";
 import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
 import { soulmatePackById } from "@/lib/counsel-packs";
-import { grantSoulmateCredit } from "@/lib/soulmate";
+import { clearPendingSoulmateDraw, grantSoulmateCredit } from "@/lib/soulmate";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
@@ -68,6 +68,7 @@ export function PaymentRedirectClient() {
     }
     if (code) {
       clearPendingPayment();
+      if (isSoulmate) clearPendingSoulmateDraw();
       setState({ kind: "error", message: message || "결제가 취소되었습니다." });
       return;
     }
