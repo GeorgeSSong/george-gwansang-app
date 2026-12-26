@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { loadLastResult } from "@/lib/storage";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { PrivacyAssurance } from "@/components/PrivacyAssurance";
 import { useLocale } from "@/lib/i18n";
 import { SITE_CONFIG } from "@/config/site";
 
@@ -81,6 +82,8 @@ export default function HomePage() {
             {t("homeDemo")}
           </Link>
         </div>
+
+        <PrivacyAssurance className="mx-auto mt-6 max-w-[360px]" />
       </section>
 
       <SiteFooter />

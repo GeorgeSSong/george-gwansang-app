@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SiteFooter } from "@/components/SiteFooter";
+import { PrivacyAssurance } from "@/components/PrivacyAssurance";
 import { storedLocale, useLocale } from "@/lib/i18n";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
@@ -586,6 +587,8 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         </p>
         <p className="mt-1 text-[11px] text-white/40">{t("addLater")}</p>
       </div>
+
+      <PrivacyAssurance className="mt-4" />
 
       {demoMode ? (
         <div className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-[12px] leading-relaxed text-gold-soft">
