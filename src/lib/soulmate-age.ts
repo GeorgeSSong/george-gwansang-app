@@ -1,0 +1,73 @@
+/**
+ * 유료 인연 얼굴 나이 매칭.
+ *
+ * 본인 나이 기준 우선순위:
+ * 1) 사주 생년월일로 계산한 정확한 만 나이 (result.saju.age)
+ * 2) 셀카 분석 시 추정한 대략 나이 (result.profile.estimatedAge)
+ * 3) 둘 다 없으면 30대 초반 기본값
+ *
+ * 인연 얼굴은 본인과 비슷한 나이대(±5세 안에서 살짝 젊어 보이게)로 그린다.
+ * 20대 고정으로 그리면 40대 사용자에게 너무 어리게, 35세·mature 표현은
+ * 실제보다 늙게 그려졌던 피드백을 반영한 규칙이다.
+ * 예: 본인 44세 → 인연 40세, 본인 42세 → 38세, 본인 28세 → 27세.
+ */
+
+export const DEFAULT_MY_AGE = 32;
+
+/** 셀카 추정·사주 나이를 안전한 범위로 정리한다. 유효하지 않으면 null. */
+export function sanitizeAge(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(n)) return null;
+  const age = Math.round(n);
+  if (age < 15 || age > 85) return null;
+  return age;
+}
+
+/**
+ * 본인 나이 → 인연 얼굴 목표 나이.
+ * ±5세 안에서 매력적으로 젊어 보이도록 나이가 많을수록 조금 더 젊게 잡되,
+ * 성인 하한 24세, 상한 58세를 지킨다.
+ */
+export function partnerAgeFor(myAge: unknown): number {
+  const mine = sanitizeAge(myAge) ?? DEFAULT_MY_AGE;
+  const youngerBy =
+    mine < 30 ? 1 : mine < 40 ? 2 : mine < 50 ? 4 : 5;
+  return Math.max(24, Math.min(58, mine - youngerBy));
+}
+
+/** 영어 나이대 표현 (이미지 프롬프트용). 예: 38 → "late thirties" */
+export function ageBracketEn(age: number): string {
+  const decade = Math.floor(age / 10) * 10;
+  const within = age - decade;
+  const part = within <= 2 ? "early" : within <= 6 ? "mid" : "late";
+  const names: Record<number, string> = {
+    20: "twenties",
+    30: "thirties",
+    40: "forties",
+    50: "fifties",
+    60: "sixties",
+  };
+  return `${part} ${names[decade] ?? "thirties"}`;
+}
+
+/**
+ * 나이대별 외모 지시문. 젊어 보이되 실제 나이대로 읽히게 한다.
+ * 20대: 싱그러움, 30대: 성숙+젊음, 40대+: 우아하고 관리 잘 된 매력.
+ */
+export function ageLookEn(age: number, partner: "female" | "male"): string {
+  const bracket = ageBracketEn(age);
+  const noun = partner === "female" ? "woman" : "man";
+  const base = `a Korean ${noun} in ${partner === "female" ? "her" : "his"} ${bracket}, age ${age}, clearly looking about ${age} years old`;
+  if (age < 30) {
+    return `${base}, fresh youthful adult face, smooth healthy glowing skin with subtle realistic skin texture, bright clear eyes, youthful and vibrant, not a teenager, not older-looking, no wrinkles, no sagging skin`;
+  }
+  if (age < 40) {
+    return `${base}, attractive mature-yet-youthful face, well-groomed and confident, healthy glowing skin with subtle realistic skin texture and very faint natural expression lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair`;
+  }
+  return `${base}, elegant attractive well-kept face, graceful mature charm with a youthful glow, healthy luminous skin with subtle realistic skin texture and soft natural fine lines, bright clear eyes, looks a few years younger than ${age} but unmistakably an adult in ${partner === "female" ? "her" : "his"} ${bracket}, not in ${partner === "female" ? "her" : "his"} twenties or early thirties, not older than ${age + 3}, no deep wrinkles, no sagging skin, no gray hair, not elderly`;
+}

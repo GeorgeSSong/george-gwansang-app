@@ -1,4 +1,5 @@
 import { animalDisplayName, findAnimal } from "./animal";
+import { sanitizeAge } from "./soulmate-age";
 import { normalizeTimeline } from "./timeline";
 import type {
   AnalysisResult,
@@ -160,10 +161,12 @@ export function normalizeAiAnalysis(
   const rawGender = typeof obj.detectedGender === "string" ? obj.detectedGender.trim().toLowerCase() : "";
   const detectedGender =
     rawGender === "female" || rawGender === "male" ? rawGender : "unspecified";
+  // 셀카 추정 나이 — 인연 얼굴 나이 매칭용(비표시). 전용 판별 호출 값이 있으면 그쪽이 우선.
+  const estimatedAge = sanitizeAge(obj.estimatedAge);
 
   return {
     ...base,
-    profile: { ...base.profile, detectedGender },
+    profile: { ...base.profile, detectedGender, estimatedAge },
     title: asString(obj.title, "빛나는 기운이 흐르는 인상", 40),
     summary: asString(obj.summary, "관상과 사주에서 읽히는 기운을 정리해 드렸어요.", 500),
     score: asScore(obj.score, 82),

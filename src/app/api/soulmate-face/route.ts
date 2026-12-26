@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { ageLookEn, partnerAgeFor, sanitizeAge } from "@/lib/soulmate-age";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,6 +47,8 @@ export async function POST(request: Request) {
     energy?: string;
     keywords?: string[];
     loveScore?: number;
+    /** 본인 나이 — 사주 만 나이 우선, 없으면 셀카 추정 나이 */
+    myAge?: number | null;
   };
   const partner = body.partnerGender === "male" ? "male" : "female";
 
@@ -62,14 +65,19 @@ export async function POST(request: Request) {
       ? `matching keywords: ${body.keywords.slice(0, 4).join(", ").slice(0, 80)}`
       : "",
   ].filter(Boolean).join(", ");
-  // 연령 고정: 35세·mature·ordinary 표현은 실제보다 늙게 그려져(사용자·와이프 테스트)
-  // 20대 후반~30대 초반의 젊고 싱그러운 성인으로 명시하고 노화 단서를 뺀다.
-  // 실사감은 과한 모공·주름이 아니라 은은한 피부 질감·잔머리로 유지한다.
+  // 나이 매칭: 본인 나이(사주 만 나이 우선, 없으면 셀카 추정)와 비슷한
+  // 나이대 ±5세 안에서 살짝 젊어 보이게 그린다. 20대 고정(40대에게 너무 어림)도,
+  // 35세·mature 표현(실제보다 늙게 그려짐)도 쓰지 않는다.
+  const myAge = sanitizeAge(body.myAge);
+  const partnerAge = partnerAgeFor(myAge);
+  const ageLook = ageLookEn(partnerAge, partner);
   const prompt =
     partner === "female"
-      ? `ultra-detailed photorealistic portrait of a youthful Korean woman in her late twenties, age 28, fresh young adult face with ${trait}${personal ? `, ${personal}` : ""}, smooth healthy glowing skin with subtle realistic skin texture, bright clear eyes, soft fresh natural makeup, glossy healthy hair with individual hair strands, youthful and vibrant, close portrait at a resort infinity pool at golden hour, wearing a fresh colorful summer halter sundress with a sheer white cover-up, warm sunset rim light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only, no wrinkles, no sagging skin, not middle-aged, not older-looking`
-      : `ultra-detailed photorealistic portrait of a youthful Korean man in his late twenties to early thirties, age 29, fresh young adult face with ${trait}${personal ? `, ${personal}` : ""}, smooth healthy skin with subtle realistic skin texture, bright clear eyes, clean-shaven, neat trendy hairstyle with individual hair strands, youthful and vibrant, close portrait on a Seoul rooftop terrace at dusk with city lights behind, wearing a trendy casual knit overshirt over a white tee, warm evening light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only, no wrinkles, no gray hair, no heavy stubble, not middle-aged, not older-looking`;
-
+      ? `ultra-detailed photorealistic portrait of ${ageLook}, face with ${trait}${personal ? `, ${personal}` : ""}, soft fresh natural makeup, glossy healthy hair with individual hair strands, close portrait at a resort infinity pool at golden hour, wearing an elegant fresh summer halter sundress with a sheer white cover-up, warm sunset rim light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only`
+      : `ultra-detailed photorealistic portrait of ${ageLook}, face with ${trait}${personal ? `, ${personal}` : ""}, clean-shaven, neat trendy hairstyle with individual hair strands, close portrait on a Seoul rooftop terrace at dusk with city lights behind, wearing a trendy casual knit overshirt over a white tee, warm evening light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only`;
+  console.log(
+    `[api/soulmate-face] 나이 매칭: 본인 ${myAge ?? "미상(기본값)"}세 → 인연 ${partnerAge}세`,
+  );
   const model = process.env.FAL_IMAGE_MODEL || "fal-ai/flux-2-pro";
 
   for (let attempt = 0; attempt < 2; attempt += 1) {

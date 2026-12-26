@@ -132,6 +132,12 @@ export interface AnalysisResult {
     gender: Gender;
     /** 셀카에서 자동 구분한 성별 추정 (입력 성별이 없을 때 인연 얼굴 기본값) */
     detectedGender?: Gender;
+    /**
+     * 셀카에서 추정한 대략 만 나이 (화면에 표시하지 않음).
+     * 유료 인연 얼굴 나이 매칭용이며, 사주 생년월일이 있으면
+     * 정확한 만 나이(saju.age)가 이 값보다 우선한다.
+     */
+    estimatedAge?: number | null;
     focus: FocusId;
     /** 생년월일을 입력하지 않았으면 null */
     birthDate: string | null;

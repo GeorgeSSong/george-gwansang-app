@@ -407,6 +407,9 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
             energy: result.energy,
             keywords: result.keywords?.slice(0, 4),
             loveScore,
+            // 나이 매칭: 사주 생년월일이 있으면 정확한 만 나이 우선,
+            // 없으면 셀카 추정 나이. 서버가 ±5세 안에서 살짝 젊게 잡는다.
+            myAge: result.saju?.age ?? result.profile?.estimatedAge ?? null,
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -478,8 +481,8 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       : locale === "en" ? "Your own match face, drawn from a detailed face reading"
       : locale === "ja" ? "顔相精密分析で描く、あなただけの運命の顔"
       : "用面相精密分析绘制的专属缘分脸",
-    paidDesc: locale === "ko" ? "위 샘플과 달리, 내 관상·사주에 맞춰 새로 그려드려요."
-      : locale === "en" ? "Unlike the sample above, drawn fresh to fit your face reading and saju."
+    paidDesc: locale === "ko" ? "위 샘플과 달리, 내 관상·사주와 나이대에 맞춰 새로 그려드려요."
+      : locale === "en" ? "Unlike the sample above, drawn fresh to fit your face reading, saju and age range."
       : locale === "ja" ? "上のサンプルとは違い、あなたの顔相・四柱に合わせて新しく描きます。"
       : "与上方样本不同，会根据你的面相与四柱重新绘制。",
     drawPaid: locale === "ko" ? "결제한 인연 얼굴 그리기"
