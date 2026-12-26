@@ -2,17 +2,9 @@ import { PREOPEN_FREE_3M } from "@/config/site";
 import type { TimelineItem, TimelineKey, TimelineTier } from "./types";
 
 /**
- * 앞으로의 운세 타임라인 공통 규격 — 6개 구간 / 3단 유료 리포트.
- * 유료 상품은 모두 "결제 즉시 1회 제공되는 디지털 운세 리포트"다.
- * (기간형 이용권·장기 선결제 상품이 아니므로 "이용 기간"이나 "구독"으로 표기하지 않는다.)
- * - 1개월: 무료 맛보기 (점수·흐름·행동 팁 전체 공개)
- * - 3개월: 3개월 운세 리포트 (1,900원) — 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 전체 공개
- * - 1년: 1년 운세 리포트 (7,900원, 고민 상담 1회 포함) — 결제 즉시 1회 제공
- * - 3년: 3년 운세 리포트 (19,900원, 고민 상담 3회 포함) — 결제 즉시 1회 제공 · 디지털 콘텐츠
- *
- * 상위 유료 리포트를 결제하면 그 하위 기간의 유료 리포트도 모두 함께 잠금 해제됩니다.
- * (3년 → 1년 + 3개월 / 1년 → 3개월 / 3개월 → 3개월)
- * 판정·해제 규칙은 아래 tiersUnlockedByPurchase·unlockingTierFor 를 사용하세요.
+ * 앞으로의 운세 타임라인 — 1개월·3개월·1년·3년 모두 무료 공개.
+ * (2026-12-26: 타임라인 유료 제거, 유료 핵심은 고민상담·인연 얼굴)
+ * 아래 티어 정의는 기존 결제 기록 호환용으로만 남긴다.
  */
 export interface TimelineSpec {
   key: TimelineKey;
@@ -156,10 +148,10 @@ export const TIMELINE_SPEC: TimelineSpec[] = [
  * 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안에는 preopenFree 구간(3개월)이
  * 무료로 풀립니다. 결제 정식 오픈 시 플래그 한 줄만 false로 바꾸면 다시 잠깁니다.
  */
-export function isTimelineLocked(spec: TimelineSpec): boolean {
-  if (!spec.locked) return false;
-  if (spec.preopenFree && PREOPEN_FREE_3M) return false;
-  return true;
+export function isTimelineLocked(_spec: TimelineSpec): boolean {
+  // 2026-12-26 결정: 타임라인 유료 제거 — 1개월·3개월·1년·3년 모두 무료 공개.
+  // 유료 핵심은 고민상담과 인연 얼굴 그리기다.
+  return false;
 }
 
 export interface TimelineTierInfo {

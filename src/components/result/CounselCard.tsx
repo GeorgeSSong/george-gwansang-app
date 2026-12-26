@@ -145,8 +145,8 @@ function loadCounselDraft(resultKey: string): CounselDraft | null {
 }
 
 /**
- * 고민 털어놓기 상담 — 결과 화면 Paywall 아래.
- * 1년 결제 1회 / 3년 결제 3회 포함, 추가는 1회 3,900원 / 3회권 9,900원.
+ * 고민상담 — 유료 핵심. 고민 1개, 10번 주고받기 5,900원 / 고민 3개 14,900원.
+ * 10턴을 다 쓰면 같은 고민 이어서 10번 더 주고받기(연장 결제) 가능.
  * 입력은 텍스트·음성(마이크), 답변은 텍스트 기본 + 음성으로 듣기(TTS).
  */
 export function CounselCard({ result }: { result: AnalysisResult }) {
@@ -166,7 +166,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [payOpen, setPayOpen] = useState(false);
+  const [payMode, setPayMode] = useState<"new" | "extend" | null>(null);
   const [savingImage, setSavingImage] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceTimersRef = useRef<number[]>([]);
@@ -526,11 +526,11 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
       return;
     }
     const sessionActive = turns > 0 && turns < COUNSEL_MAX_TURNS;
-    if (turns >= COUNSEL_MAX_TURNS) { setError(locale==="en"?"This session used all 10 turns. Start a new session.":locale==="ja"?"10ターンを使い切りました。新しい相談を始めてください。":locale==="zh"?"已用完10轮，请开始新的咨询。":"이번 상담 10턴을 다 썼어요. 새 상담을 시작해 주세요."); return; }
+    if (turns >= COUNSEL_MAX_TURNS) { setError(locale==="en"?"You used all 10 exchanges. Continue this worry or start a new one.":locale==="ja"?"10回を使い切りました。続けるか、新しい悩みを始めてください。":locale==="zh"?"已用完10次。可以继续这个烦恼，或开始新的。":"10번 주고받기를 다 썼어요. 이어서 하거나 새 고민을 시작해 주세요."); return; }
     if (!sessionActive && credits <= 0) {
       pendingSubmitRef.current = true;
       saveCounselDraft({ resultKey: resultIdentity(result), worry: text, reply, messages, turns, pendingSubmit: true });
-      setPayOpen(true);
+      setPayMode(turns >= COUNSEL_MAX_TURNS ? "extend" : "new");
       return;
     }
     stopListening();
@@ -614,7 +614,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           style={{touchAction:"pan-y"}}
           className={full ? "min-h-0 flex-1 space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5" : "h-[420px] max-h-[65vh] space-y-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/25 p-3.5"}>
           <div style={{zoom:chatZoom} as React.CSSProperties} className="space-y-2.5">
-          {messages.length===0 ? <p className="pt-16 text-center text-[12px] leading-relaxed text-white/45">{locale==="en"?"One session = one topic, up to 10 turns.\nShare your worry to start.":locale==="ja"?"相談1回＝1つのテーマで10ターンまで。\n悩みを話して始めてください。":locale==="zh"?"一次咨询＝一个主题，最多10轮。\n说说你的烦恼开始吧。":"상담 1회 = 한 가지 주제로 10턴까지 대화해요.\n고민을 털어놓으면 시작돼요."}</p> : null}
+          {messages.length===0 ? <p className="pt-16 text-center text-[12px] leading-relaxed text-white/45">{locale==="en"?"One worry, 10 exchanges.\nShare your worry to start.":locale==="ja"?"悩み1つ、10回やり取り。\n悩みを話して始めてください。":locale==="zh"?"一个烦恼，交流10次。\n说说你的烦恼开始吧。":"고민 1개, 10번 주고받기예요.\n고민을 털어놓으면 시작돼요."}</p> : null}
           {messages.map(m=> m.role==="user" ? (
             <div key={m.id} className="flex justify-end"><div className="max-w-[85%] rounded-2xl rounded-br-md bg-gold/85 px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-[#1a1025]">{m.text}</div></div>
           ) : (
@@ -631,11 +631,16 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
             {savingImage?(locale==="en"?"Creating image…":locale==="ja"?"画像を作成中…":locale==="zh"?"正在生成图片…":"이미지 만드는 중…"):(locale==="en"?"📥 Save chat as image":locale==="ja"?"📥 相談を画像で保存":locale==="zh"?"📥 将咨询保存为图片":"📥 상담 내용 이미지로 저장")}
           </button>
         ) : null}
-        <p className="mt-2 text-center text-[11px] text-white/50">{turns>0?`${turns}/${COUNSEL_MAX_TURNS}턴 · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}턴 남음`:(locale==="en"?"First message uses 1 session (10 turns)":locale==="ja"?"最初のメッセージで相談1回（10ターン）を使います":locale==="zh"?"第一条消息使用1次咨询（10轮）":"첫 질문에서 상담권 1회가 차감되고 10턴 대화해요")}</p>
+        <p className="mt-2 text-center text-[11px] text-white/50">{turns>0?`${turns}/${COUNSEL_MAX_TURNS}턴 · ${Math.max(0,COUNSEL_MAX_TURNS-turns)}턴 남음`:(locale==="en"?"First message starts your 10 exchanges":locale==="ja"?"最初のメッセージで10回のやり取りが始まります":locale==="zh"?"第一条消息开始10次交流":"첫 질문부터 10번 주고받기가 시작돼요")}</p>
         {turns>=COUNSEL_MAX_TURNS ? (
-          <button type="button" className="btn-primary mt-2 w-full" onClick={()=>{ if(credits>0){setMessages([]);setTurns(0);setReply(null);} else setPayOpen(true); }}>
-            {credits>0?(locale==="en"?"Start a new session":locale==="ja"?"新しい相談を始める":locale==="zh"?"开始新的咨询":"새 상담 시작하기"):(locale==="en"?"Get a new session":locale==="ja"?"新しい相談券を購入":locale==="zh"?"购买新的咨询":"새 상담권 받기")}
-          </button>
+          <div className="mt-2 space-y-2">
+            <button type="button" className="btn-primary w-full" onClick={()=>{ if(credits>0){setTurns(0);} else setPayMode("extend"); }}>
+              {locale==="en"?"Continue this worry — 10 more exchanges":locale==="ja"?"この悩みを続けて、もう10回やり取り":locale==="zh"?"继续这个烦恼，再交流10次":"이 고민 이어서 10번 더 주고받기"}{credits>0?"":` · 5,900${locale==="ko"?"원":" KRW"}`}
+            </button>
+            <button type="button" className="btn-ghost w-full" onClick={()=>{ if(credits>0){setMessages([]);setTurns(0);setReply(null);} else setPayMode("new"); }}>
+              {locale==="en"?"Start a new worry":locale==="ja"?"新しい悩みを始める":locale==="zh"?"开始新的烦恼":"새 고민 시작하기"}
+            </button>
+          </div>
         ) : (<>
         <label htmlFor="counsel-worry" className="sr-only">고민 입력</label>
         <textarea id="counsel-worry" value={worry} onChange={(e)=>setWorry(e.target.value.slice(0,500))} rows={2}
@@ -645,7 +650,7 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
         <div className="mt-2 flex gap-2">
           <button type="button" onClick={toggleListening} aria-pressed={listening} className={`flex-1 rounded-2xl border px-3 py-3 text-[12.5px] font-extrabold transition active:scale-[0.98] ${listening?"border-rose-400/60 bg-rose-500/15 text-rose-100":"border-white/12 bg-white/5 text-white/75"}`}>{listening?t("listening"):t("speakVoice")}</button>
           {(credits>0||turns>0) ? <button type="button" onClick={()=>void submit()} disabled={busy} className="btn-primary flex-[1.4]">{busy?t("reading"):(turns>0?(locale==="en"?"Send":locale==="ja"?"送信":locale==="zh"?"发送":"보내기"):t("getCounsel"))}</button>
-          : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({resultKey:resultIdentity(result),worry,reply,messages,turns,pendingSubmit:true});}setPayOpen(true);}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
+          : <button type="button" onClick={()=>{if(worry.trim().length>=2){pendingSubmitRef.current=true;saveCounselDraft({resultKey:resultIdentity(result),worry,reply,messages,turns,pendingSubmit:true});}setPayMode(turns >= COUNSEL_MAX_TURNS ? "extend" : "new");}} className="btn-primary flex-[1.4]">{t("addCounsel")}</button>}
         </div>
         </>)}
         {!voiceSupported ? <p className="mt-1.5 text-[10.5px] text-white/40">{t("voiceUnsupported")}</p> : null}
@@ -681,12 +686,16 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
           {chatPanel(true)}
         </div>, document.body) : null}
 
-      {payOpen ? (
+      {payMode ? (
         <CounselPayModal
-          onClose={() => setPayOpen(false)}
+          mode={payMode}
+          onClose={() => setPayMode(null)}
           onPaid={() => {
-            setPayOpen(false);
+            const wasExtend = payMode === "extend";
+            setPayMode(null);
             setCredits(counselCreditsLeft());
+            // 연장 결제 후에는 같은 고민 대화를 유지한 채 턴만 다시 연다.
+            if (wasExtend) setTurns(0);
           }}
         />
       ) : null}
@@ -694,13 +703,13 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
   );
 }
 
-function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
+function CounselPayModal({ mode, onClose, onPaid }: { mode: "new" | "extend"; onClose: () => void; onPaid: () => void }) {
   const { t, locale } = useLocale();
   const config = useMemo(() => getPortOneClientConfig(), []);
   const methods = useMemo(() => availablePaymentMethods(config), [config]);
   const [busyMethod, setBusyMethod] = useState<PaymentMethodId | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [packId, setPackId] = useState<CounselPackId>("triple");
+  const [packId, setPackId] = useState<CounselPackId>(mode === "extend" ? "extend" : "triple");
   const pack = counselPackById(packId);
 
   async function handlePay(method: PaymentMethodId) {
@@ -754,8 +763,8 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
             ✕
           </button>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="counsel pack">
-          {COUNSEL_PACKS.map((option) => {
+        <div className={`mt-4 grid gap-2 ${mode === "extend" ? "grid-cols-1" : "grid-cols-2"}`} role="group" aria-label="counsel pack">
+          {COUNSEL_PACKS.filter((o) => mode === "extend" ? o.id === "extend" : o.id !== "extend").map((option) => {
             const active = packId === option.id;
             return (
               <button
@@ -768,7 +777,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
                 }`}
               >
                 <p className="text-[12px] font-extrabold text-white">
-                  {option.id === "single" ? (locale==="en"?"1 session":locale==="ja"?"相談1回":locale==="zh"?"咨询1次":"상담 1회") : (locale==="en"?"3-session pass":locale==="ja"?"相談3回券":locale==="zh"?"咨询3次券":"상담 3회권")}
+                  {option.id === "single" ? (locale==="en"?"1 worry, 10 exchanges":locale==="ja"?"悩み1つ、10回やり取り":locale==="zh"?"1个烦恼，交流10次":"고민 1개, 10번 주고받기") : option.id === "extend" ? (locale==="en"?"Continue — 10 more exchanges":locale==="ja"?"続けて、もう10回やり取り":locale==="zh"?"继续，再交流10次":"이 고민 이어서 10번 더 주고받기") : (locale==="en"?"3 worries, 10 exchanges each":locale==="ja"?"悩み3つ、各10回やり取り":locale==="zh"?"3个烦恼，各交流10次":"고민 3개, 각 10번 주고받기")}
                   {option.id === "triple" ? (
                     <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">
                       {t("recommended")}
@@ -776,7 +785,7 @@ function CounselPayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () 
                   ) : null}
                 </p>
                 <p className="mt-1 text-[16px] font-extrabold text-gold-soft">{option.priceLabel}</p>
-                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.id === "single" ? (locale==="en"?"A deep read of one worry":locale==="ja"?"悩み一つを深く読みます":locale==="zh"?"深入解读一个烦恼":"고민 하나를 깊게 읽어드려요") : (locale==="en"?"About 3,300 KRW each · whenever worries come":locale==="ja"?"1回約3,300ウォン・悩みのたびに":locale==="zh"?"每次约3,300韩元·有烦恼时随时用":"1회당 약 3,300원 · 고민이 생길 때마다")}</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">{option.id === "single" ? (locale==="en"?"One worry, read deeply over 10 exchanges":locale==="ja"?"悩み一つを10回のやり取りで深く読みます":locale==="zh"?"用10次交流深入解读一个烦恼":"고민 하나를 10번 주고받으며 깊게 읽어드려요") : option.id === "extend" ? (locale==="en"?"Keep the same conversation going, 10 more exchanges":locale==="ja"?"同じ会話のまま、もう10回やり取り":locale==="zh"?"保持同一对话，再交流10次":"지금 대화를 그대로 이어서 10번 더 주고받아요") : (locale==="en"?"About 4,967 KRW per worry · whenever worries come":locale==="ja"?"悩み1つ約4,967ウォン・悩みのたびに":locale==="zh"?"每个烦恼约4,967韩元·有烦恼时随时用":"고민 1개당 약 4,967원 · 고민이 생길 때마다")}</p>
               </button>
             );
           })}

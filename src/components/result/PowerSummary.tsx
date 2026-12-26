@@ -1,11 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, type Locale } from "@/lib/i18n";
 import { findAnimal, localizedAnimalBase } from "@/lib/animal";
 import type { AnalysisResult, Gender, TimelineItem } from "@/lib/types";
 import { saveImageToPhone } from "@/lib/save-image";
 import { Lightbox, ZoomLightbox } from "@/components/Lightbox";
+import { SITE_CONFIG } from "@/config/site";
+import { SOULMATE_PACKS, soulmatePackById, type SoulmatePackId } from "@/lib/counsel-packs";
+import { grantExtraCounselCredit } from "@/lib/counsel";
+import { gaEvent } from "@/lib/ga";
+import {
+  PAYMENT_METHOD_LABELS,
+  availablePaymentMethods,
+  buildSoulmateRedirectUrl,
+  getPortOneClientConfig,
+  requestGenericPayment,
+  type PaymentMethodId,
+} from "@/lib/payment";
+import {
+  SOULMATE_EVENT,
+  consumeSoulmateCredit,
+  grantSoulmateCredit,
+  soulmateCreditsLeft,
+} from "@/lib/soulmate";
+import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 
 /**
  * 결과 화면 상단 서머리 — 금전운 / 이성·인연운 2카드 + 인연 얼굴 이미지.
@@ -286,7 +306,10 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
   };
 }
 
-/** 나와 어울리는 인연의 얼굴 — 성별 자동 구분 후 결과 화면에서 바로 생성 */
+/**
+ * 인연 얼굴 — 무료는 동물상 매칭 샘플 이미지(생성 API 호출 없음),
+ * 유료는 관상 정밀분석으로 새로 그리는 나만의 인연 얼굴.
+ */
 function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
   const { t, locale } = useLocale();
   const myGender: Gender =
@@ -296,11 +319,25 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   const [partner, setPartner] = useState<"female" | "male">(
     myGender === "female" ? "male" : "female",
   );
-  const [state, setState] = useState<"loading" | "done" | "fallback">("loading");
+  const [state, setState] = useState<"sample" | "loading" | "done" | "fallback">("sample");
   const [zoom, setZoom] = useState(false);
   const [image, setImage] = useState<string | null>(null);
+  const [credits, setCredits] = useState(0);
+  const [payOpen, setPayOpen] = useState(false);
   const profile = partnerProfile(result.animal?.name);
-  const startedRef = useRef(false);
+  const partnerBase = profile.animal.replace(/상$/, "");
+  const sampleSrc = soulmateSampleSrc(partnerBase, partner);
+
+  useEffect(() => {
+    const sync = () => setCredits(soulmateCreditsLeft());
+    sync();
+    window.addEventListener(SOULMATE_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(SOULMATE_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const generate = useCallback(
     async (partnerGender: "female" | "male") => {
@@ -323,11 +360,12 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
           image?: string | null;
           clientPrompt?: string;
         };
-        if (data.image) {
-          setImage(data.image);
+        const done = (src: string) => {
+          setImage(src);
           setState("done");
-          return;
-        }
+          setCredits(consumeSoulmateCredit());
+        };
+        if (data.image) { done(data.image); return; }
         if (data.clientPrompt) {
           const models = ["flux", "turbo", "flux", "default", "turbo", "flux", "turbo", "flux"];
           for (let attempt = 0; attempt < models.length; attempt += 1) {
@@ -342,15 +380,9 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
               const type = imgRes.headers.get("content-type") || "";
               if (imgRes.ok && type.startsWith("image/")) {
                 const blob = await imgRes.blob();
-                if (blob.size > 10_000) {
-                  setImage(URL.createObjectURL(blob));
-                  setState("done");
-                  return;
-                }
+                if (blob.size > 10_000) { done(URL.createObjectURL(blob)); return; }
               }
-            } catch {
-              // 다음 시도로
-            }
+            } catch { /* 다음 시도 */ }
             await new Promise((r) => setTimeout(r, 1200 + attempt * 400));
           }
         }
@@ -363,25 +395,34 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
     [result, loveScore],
   );
 
-  // 결과 화면이 나오면 버튼 없이 자동으로 인연 얼굴을 생성한다.
-  useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-    void generate(partner);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function togglePartner() {
-    const next = partner === "female" ? "male" : "female";
-    setPartner(next);
-    setImage(null);
-    void generate(next);
-  }
+  const L = {
+    sampleTop: locale === "ko" ? "관상분석에 따른 동물상에 매칭되는 인연상이에요"
+      : locale === "en" ? "This sample matches the animal look from your face reading"
+      : locale === "ja" ? "顔相分析の動物顔にマッチする運命の顔サンプルです"
+      : "这是与面相分析动物相匹配的缘分脸样本",
+    paidTitle: locale === "ko" ? "관상 정밀분석으로 그린 나만의 인연 얼굴"
+      : locale === "en" ? "Your own match face, drawn from a detailed face reading"
+      : locale === "ja" ? "顔相精密分析で描く、あなただけの運命の顔"
+      : "用面相精密分析绘制的专属缘分脸",
+    paidDesc: locale === "ko" ? "위 샘플과 달리, 내 관상·사주에 맞춰 새로 그려드려요."
+      : locale === "en" ? "Unlike the sample above, drawn fresh to fit your face reading and saju."
+      : locale === "ja" ? "上のサンプルとは違い、あなたの顔相・四柱に合わせて新しく描きます。"
+      : "与上方样本不同，会根据你的面相与四柱重新绘制。",
+    drawPaid: locale === "ko" ? "결제한 인연 얼굴 그리기"
+      : locale === "en" ? "Draw my paid match face"
+      : locale === "ja" ? "購入した運命の顔を描く"
+      : "绘制已购买的缘分脸",
+    bundle: locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기 묶음"
+      : locale === "en" ? "Bundle: match face + 1 worry, 10 exchanges"
+      : locale === "ja" ? "セット：運命の顔＋悩み1つ、10回やり取り"
+      : "套装：缘分脸＋1个烦恼，交流10次",
+  };
 
   return (
     <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
       <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
-      <p className="mt-1.5 text-[11.5px] font-bold text-white/70">
+      <p className="mt-1.5 text-[12px] font-extrabold leading-relaxed text-pink-100">{L.sampleTop}</p>
+      <p className="mt-1 text-[11.5px] font-bold text-white/70">
         {locale === "ko"
           ? `사진 속 인물은 ${myGender === "female" ? "여자" : myGender === "male" ? "남자" : "자동 인식 어려움"}로 인식했어요. 틀렸으면 아래 버튼으로 바꿔주세요.`
           : locale === "en"
@@ -390,21 +431,29 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
               ? `写真の人物は${myGender === "female" ? "女性" : myGender === "male" ? "男性" : "判定困難"}と認識しました。違えば下のボタンで切り替えてください。`
               : `照片人物识别为${myGender === "female" ? "女生" : myGender === "male" ? "男生" : "难以判断"}。如果不对，请用下方按钮切换。`}
       </p>
-      <button
-        type="button"
-        onClick={togglePartner}
-        disabled={state === "loading"}
-        className="mt-2 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50 disabled:opacity-50"
-      >
-        {partner === "female" ? t("toMale") : t("toFemale")}
-      </button>
-      <p className="mt-1 text-[11.5px] leading-relaxed text-white/65">
-        {locale === "ko" ? `내 얼굴 분위기와 잘 맞는 ${partner === "female" ? "여자" : "남자"} 인연의 얼굴이에요.` : locale === "en" ? `A ${partner === "female" ? "woman" : "man"} whose vibe matches yours.` : locale === "ja" ? `あなたの雰囲気に合う${partner === "female" ? "女性" : "男性"}の顔です。` : `与你的气质相配的${partner === "female" ? "女生" : "男生"}的脸。`}
-      </p>
+      {state !== "done" ? (
+        <button
+          type="button"
+          onClick={() => setPartner(partner === "female" ? "male" : "female")}
+          disabled={state === "loading"}
+          className="mt-2 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50 disabled:opacity-50"
+        >
+          {partner === "female" ? t("toMale") : t("toFemale")}
+        </button>
+      ) : null}
       <p className="mt-2 rounded-xl border border-pink-300/25 bg-black/20 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-pink-100/90">
-        {t("partnerIs")} {localizedAnimalBase(profile.animal.replace(/상$/, ""), locale)} · {locale === "ko" ? profile.traitsKo : profile.traitsEn}
+        {t("partnerIs")} {localizedAnimalBase(partnerBase, locale)} · {locale === "ko" ? profile.traitsKo : profile.traitsEn}
         {locale === "ko" ? <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span> : null}
       </p>
+
+      {state === "sample" && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={sampleSrc} alt="soulmate sample" onClick={() => setZoom(true)}
+            className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
+          {zoom ? <Lightbox src={sampleSrc} alt="soulmate sample" onClose={() => setZoom(false)} /> : null}
+        </>
+      )}
 
       {state === "loading" && (
         <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-xl bg-black/25">
@@ -416,18 +465,11 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       {state === "done" && image && (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={image}
-            alt="virtual soulmate face"
-            onClick={() => setZoom(true)}
-            className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover"
-          />
+          <img src={image} alt="virtual soulmate face" onClick={() => setZoom(true)}
+            className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
           {zoom ? <Lightbox src={image} alt="virtual soulmate face" onClose={() => setZoom(false)} /> : null}
-          <button
-            type="button"
-            onClick={() => void saveImageToPhone(image, "gwansanglab-soulmate")}
-            className="mt-2.5 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50"
-          >
+          <button type="button" onClick={() => void saveImageToPhone(image, "gwansanglab-soulmate")}
+            className="mt-2.5 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50">
             {t("saveSoulmate")}
           </button>
         </>
@@ -436,22 +478,151 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       {state === "fallback" && (
         <div className="mt-3 flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl bg-black/25 px-6 text-center">
           <span className="text-4xl" aria-hidden="true">🫥</span>
-          <p className="text-[12px] leading-relaxed text-white/65">
-            {t("drawFail")}
-          </p>
-          <button
-            type="button"
-            onClick={() => void generate(partner)}
-            className="mt-1 rounded-lg border border-white/20 px-3 py-1.5 text-[12px] font-bold text-white/85"
-          >
+          <p className="text-[12px] leading-relaxed text-white/65">{t("drawFail")}</p>
+          <button type="button" onClick={() => void generate(partner)}
+            className="mt-1 rounded-lg border border-white/20 px-3 py-1.5 text-[12px] font-bold text-white/85">
             {t("redraw")}
           </button>
         </div>
       )}
 
-      <p className="mt-2 text-center text-[10px] text-white/35">
-        {t("virtualFace")}
-      </p>
+      {state !== "done" && state !== "loading" ? (
+        <div className="mt-3 rounded-xl border border-gold/40 bg-gold/10 p-3">
+          <p className="text-[13px] font-extrabold leading-snug text-gold-soft">{L.paidTitle}</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-white/70">{L.paidDesc}</p>
+          {credits > 0 ? (
+            <button type="button" onClick={() => void generate(partner)} className="btn-primary mt-2.5 w-full">
+              ✦ {L.drawPaid}
+            </button>
+          ) : (
+            <div className="mt-2.5 space-y-2">
+              <button type="button" onClick={() => setPayOpen(true)} className="btn-primary w-full">
+                ✦ {L.paidTitle} · 2,900{locale === "ko" ? "원" : " KRW"}
+              </button>
+              <button type="button" onClick={() => setPayOpen(true)}
+                className="w-full rounded-2xl border border-gold/50 bg-white/5 px-3 py-3 text-[12.5px] font-extrabold text-gold-soft">
+                {L.bundle} · 7,900{locale === "ko" ? "원" : " KRW"}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      <p className="mt-2 text-center text-[10px] text-white/35">{t("virtualFace")}</p>
+
+      {payOpen ? (
+        <SoulmatePayModal
+          onClose={() => setPayOpen(false)}
+          onPaid={() => { setPayOpen(false); setCredits(soulmateCreditsLeft()); }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SoulmatePayModal({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
+  const { t, locale } = useLocale();
+  const config = useMemo(() => getPortOneClientConfig(), []);
+  const methods = useMemo(() => availablePaymentMethods(config), [config]);
+  const [busyMethod, setBusyMethod] = useState<PaymentMethodId | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [packId, setPackId] = useState<SoulmatePackId>("bundle");
+  const pack = soulmatePackById(packId);
+
+  async function handlePay(method: PaymentMethodId) {
+    if (busyMethod) return;
+    setBusyMethod(method);
+    setError(null);
+    gaEvent("soulmate_payment_request", { method, pack: pack.id, amount: pack.price });
+    const result = await requestGenericPayment({
+      productKey: `soulmate-${pack.id}`,
+      orderName: pack.orderName,
+      amount: pack.price,
+      method,
+      redirectUrl: buildSoulmateRedirectUrl(window.location.origin, method, pack.id),
+    });
+    if (!result.success) {
+      setError(result.message ?? t("payCancelled"));
+      setBusyMethod(null);
+      return;
+    }
+    if (result.redirected) return;
+    grantSoulmateCredit(result.paymentId ?? "", pack.soulmateCredits);
+    if (pack.counselCredits > 0) grantExtraCounselCredit(result.paymentId ?? "", pack.counselCredits);
+    gaEvent("soulmate_purchase", { method, pack: pack.id, amount: pack.price, currency: "KRW" });
+    onPaid();
+  }
+
+  const packLabel = (id: SoulmatePackId) =>
+    id === "single"
+      ? (locale === "ko" ? "관상 정밀분석으로 그린 나만의 인연 얼굴" : locale === "en" ? "Your own match face, drawn in detail" : locale === "ja" ? "顔相精密分析で描く運命の顔" : "面相精密分析绘制的缘分脸")
+      : (locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기" : locale === "en" ? "Match face + 1 worry, 10 exchanges" : locale === "ja" ? "運命の顔＋悩み1つ、10回やり取り" : "缘分脸＋1个烦恼，交流10次");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-4 pb-4 backdrop-blur-sm sm:items-center sm:pb-0"
+      role="dialog" aria-modal="true" aria-label={packLabel(pack.id)}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="glass-strong w-full max-w-md p-5 fade-up">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className="label-eyebrow">SOULMATE</span>
+            <h3 className="section-title mt-1.5 text-[19px]">{packLabel(pack.id)}</h3>
+            <p className="mt-1 text-[11px] font-bold text-gold-soft/90">{t("counselPayDesc")}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label={t("close")}
+            className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[12px] font-bold text-white/70">✕</button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="soulmate pack">
+          {SOULMATE_PACKS.map((option) => {
+            const active = packId === option.id;
+            return (
+              <button key={option.id} type="button" aria-pressed={active} onClick={() => setPackId(option.id)}
+                className={`rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${active ? "border-gold/70 bg-gold/15" : "border-white/12 bg-white/5"}`}>
+                <p className="text-[12px] font-extrabold leading-snug text-white">
+                  {packLabel(option.id)}
+                  {option.id === "bundle" ? (
+                    <span className="ml-1.5 rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-extrabold text-[#1a1025]">{t("recommended")}</span>
+                  ) : null}
+                </p>
+                <p className="mt-1 text-[16px] font-extrabold text-gold-soft">{option.priceLabel}</p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/50">
+                  {option.id === "single"
+                    ? (locale === "ko" ? "내 관상·사주에 맞춰 1장 새로 그려드려요" : locale === "en" ? "One face drawn to fit your reading" : locale === "ja" ? "あなたの顔相・四柱に合わせて1枚描きます" : "根据你的面相与四柱绘制1张")
+                    : (locale === "ko" ? "따로 사면 8,800원 · 묶으면 7,900원" : locale === "en" ? "8,800 KRW separately · 7,900 bundled" : locale === "ja" ? "別々で8,800ウォン・セット7,900ウォン" : "单买8,800韩元·套装7,900韩元")}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+        {error ? (
+          <p role="alert" className="mt-3 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-3.5 py-3 text-[11.5px] text-rose-100">{error}</p>
+        ) : null}
+        <div className="mt-4 space-y-2">
+          {methods.includes("kakaopay") ? (
+            <button type="button" onClick={() => handlePay("kakaopay")} disabled={busyMethod !== null}
+              className="flex w-full items-center justify-center rounded-2xl bg-[#FEE500] px-4 py-3.5 text-[13.5px] font-extrabold text-[#191600] transition active:scale-[0.98] disabled:opacity-60">
+              {busyMethod === "kakaopay" ? t("openingKakao") : `💛 ${PAYMENT_METHOD_LABELS.kakaopay} ${t("payWith")} · ${pack.priceLabel}`}
+            </button>
+          ) : null}
+          {methods.includes("tosspay") ? (
+            <button type="button" onClick={() => handlePay("tosspay")} disabled={busyMethod !== null}
+              className="flex w-full items-center justify-center rounded-2xl bg-[#3182F6] px-4 py-3.5 text-[13.5px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60">
+              {busyMethod === "tosspay" ? t("openingToss") : `💙 ${PAYMENT_METHOD_LABELS.tosspay} ${t("payWith")} · ${pack.priceLabel}`}
+            </button>
+          ) : null}
+          {methods.length === 0 ? (
+            <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-[12px] text-white/60">{t("errPayMethod")}</p>
+          ) : null}
+        </div>
+        <p className="mt-3 text-center text-[10.5px] leading-relaxed text-white/45">
+          {t("agreePrefix")}
+          <Link href={SITE_CONFIG.links.terms} className="underline decoration-white/30 underline-offset-2">{t("terms")}</Link>{" "}
+          {t("andWord")}
+          <Link href={SITE_CONFIG.links.refund} className="underline decoration-white/30 underline-offset-2">{t("refundFull")}</Link>
+          {t("agreeSuffix")}
+        </p>
+        <button type="button" onClick={onClose} className="btn-ghost mt-3 w-full">{t("close")}</button>
+      </div>
     </div>
   );
 }

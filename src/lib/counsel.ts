@@ -4,9 +4,9 @@ import { loadPurchases } from "@/lib/payment";
 import type { PaidTier } from "@/lib/timeline";
 
 /**
- * 고민 털어놓기 상담권.
- * - 1년 운세 리포트(gold) 결제 시 1회, 3년(premium) 결제 시 3회 포함
- * - 추가 상담은 1회 3,900원 / 3회권 9,900원 단건 결제
+ * 고민상담 권리 — 고민 1개, 10번 주고받기 단위.
+ * - 고민 1개 5,900원 / 고민 3개 14,900원 / 이어서 10번 더 5,900원
+ * - 기존 1년·3년 리포트 구매자의 포함 상담권은 호환을 위해 유지
  * - 잔여 횟수는 이 브라우저(localStorage)에 기록합니다.
  *   (심사 전 테스트 채널 단계 — 실결제 오픈 시 서버 검증으로 옮겨야 합니다.)
  */
@@ -81,7 +81,7 @@ export function counselCreditsLeft(): number {
   return Math.max(0, includedCounselCredits() + state.extra - state.used);
 }
 
-/** 상담 1회 차감 — 성공 응답을 받은 뒤에만 호출 */
+/** 고민 1개 차감 — 성공 응답을 받은 뒤에만 호출 */
 export function consumeCounselCredit(): number {
   const state = loadState();
   state.used += 1;
@@ -89,7 +89,7 @@ export function consumeCounselCredit(): number {
   return counselCreditsLeft();
 }
 
-/** 단건 결제 완료 시 상담권 적립 (1회권 1개 / 3회권 3개, 같은 결제번호 중복 적립 방지) */
+/** 단건 결제 완료 시 상담권 적립 (고민 1개/3개, 같은 결제번호 중복 적립 방지) */
 export function grantExtraCounselCredit(paymentId: string, credits = 1): boolean {
   const state = loadState();
   if (paymentId && state.extraPaymentIds.includes(paymentId)) return false;

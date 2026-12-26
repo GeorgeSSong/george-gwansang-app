@@ -443,7 +443,7 @@ export function buildShareCardCanvas(
   ctx.fillStyle = GOLD_SOFT;
   ctx.font = `800 31px ${SANS}`;
   ctx.fillText(
-    SITE_CONFIG.preopen.free3m ? "나도 3개월 무료 관상 보러 가기" : "나도 무료 관상 보러 가기",
+    "나도 무료 관상 보러 가기",
     footerTextX,
     footerTop + 56,
   );

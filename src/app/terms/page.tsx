@@ -4,19 +4,18 @@ import { AutoTranslate } from "@/components/AutoTranslate";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
-import { COUNSEL_PACKS } from "@/lib/counsel-packs";
-import { PAID_TIER_ORDER, TIMELINE_TIERS } from "@/lib/timeline";
+import { COUNSEL_PACKS, SOULMATE_PACKS } from "@/lib/counsel-packs";
 
 export const metadata: Metadata = {
   title: "이용약관",
   description:
-    "관상랩 서비스 이용약관 — 유료 디지털 리포트 결제, 환불·청약철회, 책임 사항을 안내합니다.",
+    "관상랩 서비스 이용약관 — 고민상담·인연 얼굴 유료 결제, 환불·청약철회, 책임 사항을 안내합니다.",
 };
 
 const EFFECTIVE_DATE = "2026년 12월 21일";
 
 export default function TermsPage() {
-  const { business, brand, preopen } = SITE_CONFIG;
+  const { business, brand } = SITE_CONFIG;
   const company = business.tradeName;
   const service = brand.name;
   const email = business.email;
@@ -178,57 +177,35 @@ export default function TermsPage() {
             제10조 (유료서비스 및 결제)
           </h2>
           <p className="mt-2">
-            회사가 제공하는 유료 서비스는 모두 결제 즉시 1회 제공되는 디지털 콘텐츠(유료 운세
-            리포트)이며, 이용 기간 동안 반복 제공되는 구독·이용권 상품이 아닙니다.
+            회사가 제공하는 유료 서비스는 모두 결제 즉시 제공되는 디지털 콘텐츠(고민상담·인연 얼굴 그리기)이며, 이용 기간 동안 반복 제공되는 구독 상품이 아닙니다.
           </p>
 
+          <p className="mt-2">
+            운세 타임라인(1개월·3개월·1년·3년)은 무료로 공개됩니다. 유료 상품은 고민상담과
+            인연 얼굴 그리기이며, 아래 가격(부가세 포함)으로 결제 즉시 제공되는 디지털 콘텐츠입니다.
+          </p>
           <div className="mt-2.5 overflow-hidden rounded-xl border border-white/12">
             <div className="grid grid-cols-[1fr_auto] gap-2 bg-white/[0.06] px-3 py-2 text-[11px] font-extrabold text-white/80">
-              <span>유료 디지털 리포트</span>
+              <span>유료 디지털 콘텐츠</span>
               <span>가격 (부가세 포함)</span>
             </div>
-            {PAID_TIER_ORDER.map((tier) => {
-              const info = TIMELINE_TIERS[tier];
-              const freeNow = preopen.free3m && tier === "lite";
-              return (
-                <div
-                  key={tier}
-                  className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px]"
-                >
-                  <span className="font-bold text-white/80">
-                    {info.name}
-                    <span className="mt-0.5 block text-[10px] font-normal text-white/45">
-                      결제 즉시 1회 제공 · 디지털 콘텐츠
-                      {info.includesNote ? ` · ${info.includesNote}` : ""}
-                    </span>
-                  </span>
-                  <span className="text-right font-extrabold text-gold-soft">
-                    {freeNow ? (
-                      <>
-                        <span className="block text-[10px] font-normal text-white/40 line-through">
-                          {info.priceLabel}
-                        </span>
-                        0원 (프리오픈 무료)
-                      </>
-                    ) : (
-                      info.priceLabel
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-2.5 overflow-hidden rounded-xl border border-white/12">
             {COUNSEL_PACKS.map((pack) => (
-              <div
-                key={pack.id}
-                className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px] first:border-t-0"
-              >
+              <div key={pack.id} className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px]">
                 <span className="font-bold text-white/80">
-                  고민 털어놓기 {pack.name}
+                  고민상담 {pack.name}
                   <span className="mt-0.5 block text-[10px] font-normal text-white/45">
-                    결제 즉시 상담권 {pack.credits}회 제공 · 디지털 콘텐츠 · 1년 리포트 결제 시
-                    1회, 3년 리포트 결제 시 3회 포함
+                    결제 즉시 제공 · 디지털 콘텐츠 · {pack.note}
+                  </span>
+                </span>
+                <span className="text-right font-extrabold text-gold-soft">{pack.priceLabel}</span>
+              </div>
+            ))}
+            {SOULMATE_PACKS.map((pack) => (
+              <div key={pack.id} className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px]">
+                <span className="font-bold text-white/80">
+                  {pack.name}
+                  <span className="mt-0.5 block text-[10px] font-normal text-white/45">
+                    결제 즉시 제공 · 디지털 콘텐츠 · {pack.note} · 실제 사람이 아닌 가상 이미지
                   </span>
                 </span>
                 <span className="text-right font-extrabold text-gold-soft">{pack.priceLabel}</span>
@@ -236,14 +213,9 @@ export default function TermsPage() {
             ))}
           </div>
           <p className="mt-2">
-            상위 유료 리포트를 결제하는 경우 그 하위 기간의 유료 리포트가 추가 비용 없이 함께
-            제공됩니다. (예: 3년 운세 리포트 결제 시 1년·3개월 운세 리포트 포함)
+            무료로 보여주는 인연 얼굴은 동물상에 매칭되는 샘플 이미지이며, 유료 결제 시
+            관상 정밀분석으로 나만의 인연 얼굴을 새로 그려드립니다.
           </p>
-          {preopen.free3m ? (
-            <p className="mt-2 text-[11px] leading-relaxed text-mint/90">
-              {preopen.badge} — 결제 오픈 전까지 3개월 운세 리포트(1,900원)는 전원 무료로 제공됩니다.
-            </p>
-          ) : null}
 
           <p className="mt-2">
             결제 방법은 포트원을 통한 카카오페이·토스페이 등 간편결제를 원칙으로 하며, 기타 회사가

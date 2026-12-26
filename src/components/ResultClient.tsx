@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FortuneTimeline } from "@/components/result/FortuneTimeline";
 import { CounselCard } from "@/components/result/CounselCard";
 import { PowerSummary } from "@/components/result/PowerSummary";
-import { PremiumLockCard } from "@/components/result/PremiumLockCard";
 import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -832,15 +831,10 @@ function ReportView({
         </article>
       </section>
 
-      {/* 앞으로의 운세 — 1·3개월 공개, 1년·3년 블러 잠금 */}
+      {/* 앞으로의 운세 — 타임라인 전부 무료 공개 */}
       <FortuneTimeline items={timeline} />
 
-      {/* Paywall — 잠금 지점 바로 아래 */}
-      <div className="mt-3">
-        <PremiumLockCard />
-      </div>
-
-      {/* 고민 털어놓기 상담 — 1년 1회·3년 3회 포함, 추가 건당 3,900원 */}
+      {/* 고민상담 — 유료 핵심 (고민 1개, 10번 주고받기) */}
       <CounselCard key={resultIdentity(result)} result={result} />
 
       {/* 공유 */}

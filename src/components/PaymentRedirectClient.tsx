@@ -15,6 +15,8 @@ import {
   type PaymentMethodId,
 } from "@/lib/payment";
 import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
+import { soulmatePackById } from "@/lib/counsel-packs";
+import { grantSoulmateCredit } from "@/lib/soulmate";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
@@ -58,7 +60,8 @@ export function PaymentRedirectClient() {
       "";
 
     const isCounsel = searchParams.get("product") === "counsel";
-    if (!isCounsel && !isPaidTier(tierParam)) {
+    const isSoulmate = searchParams.get("product") === "soulmate";
+    if (!isCounsel && !isSoulmate && !isPaidTier(tierParam)) {
       setState({ kind: "error", message: "결제 상품 정보를 확인할 수 없어요." });
       return;
     }
@@ -80,7 +83,21 @@ export function PaymentRedirectClient() {
       clearPendingPayment();
       setState({
         kind: "success",
-        tierName: `고민 털어놓기 ${pack.name}`,
+        tierName: `고민상담 ${pack.name}`,
+        methodLabel: PAYMENT_METHOD_LABELS[method],
+        paymentId,
+        includedLabels: [],
+      });
+      return;
+    }
+    if (isSoulmate) {
+      const pack = soulmatePackById(searchParams.get("pack"));
+      grantSoulmateCredit(paymentId, pack.soulmateCredits);
+      if (pack.counselCredits > 0) grantExtraCounselCredit(paymentId, pack.counselCredits);
+      clearPendingPayment();
+      setState({
+        kind: "success",
+        tierName: pack.name,
         methodLabel: PAYMENT_METHOD_LABELS[method],
         paymentId,
         includedLabels: [],
@@ -135,7 +152,7 @@ export function PaymentRedirectClient() {
             <h1 className="section-title mt-3 text-[22px]">결제가 완료되었어요</h1>
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
               {state.methodLabel} 결제 완료 · <strong className="text-gold-soft">{state.tierName}</strong>{" "}
-              본문이 지금 열렸어요.
+              지금 바로 사용할 수 있어요.
               {state.includedLabels.length > 0 ? (
                 <>
                   {" "}
@@ -150,7 +167,7 @@ export function PaymentRedirectClient() {
               결제번호: {state.paymentId}
             </p>
             <Link href="/result" className="btn-primary mt-5">
-              ✦ 결제한 리포트 보러 가기
+              ✦ 결과 화면으로 돌아가기
             </Link>
           </>
         ) : null}
