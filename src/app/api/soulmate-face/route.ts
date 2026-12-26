@@ -62,10 +62,13 @@ export async function POST(request: Request) {
       ? `matching keywords: ${body.keywords.slice(0, 4).join(", ").slice(0, 80)}`
       : "",
   ].filter(Boolean).join(", ");
+  // 연령 고정: 35세·mature·ordinary 표현은 실제보다 늙게 그려져(사용자·와이프 테스트)
+  // 20대 후반~30대 초반의 젊고 싱그러운 성인으로 명시하고 노화 단서를 뺀다.
+  // 실사감은 과한 모공·주름이 아니라 은은한 피부 질감·잔머리로 유지한다.
   const prompt =
     partner === "female"
-      ? `ultra-detailed photorealistic portrait, ordinary-looking Korean woman age 35, not a model, mature adult face with ${trait}${personal ? `, ${personal}` : ""}, natural makeup, visible skin texture and pores, individual hair strands, close portrait at a resort infinity pool at golden hour, wearing an elegant colorful summer halter sundress with a sheer white cover-up, warm sunset rim light, looking at camera with a soft confident smile, sharp focus on eyes, 85mm lens, shallow depth of field, unretouched real photo, one person only`
-      : `ultra-detailed photorealistic portrait, ordinary-looking Korean man age 35, not a model, mature adult face with ${trait}${personal ? `, ${personal}` : ""}, light stubble, visible skin texture and pores, individual hair strands, close portrait on a Seoul rooftop terrace at dusk with city lights behind, wearing a smart casual navy blazer over a white tee, warm evening light, looking at camera with a soft confident smile, sharp focus on eyes, 85mm lens, shallow depth of field, unretouched real photo, one person only`;
+      ? `ultra-detailed photorealistic portrait of a youthful Korean woman in her late twenties, age 28, fresh young adult face with ${trait}${personal ? `, ${personal}` : ""}, smooth healthy glowing skin with subtle realistic skin texture, bright clear eyes, soft fresh natural makeup, glossy healthy hair with individual hair strands, youthful and vibrant, close portrait at a resort infinity pool at golden hour, wearing a fresh colorful summer halter sundress with a sheer white cover-up, warm sunset rim light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only, no wrinkles, no sagging skin, not middle-aged, not older-looking`
+      : `ultra-detailed photorealistic portrait of a youthful Korean man in his late twenties to early thirties, age 29, fresh young adult face with ${trait}${personal ? `, ${personal}` : ""}, smooth healthy skin with subtle realistic skin texture, bright clear eyes, clean-shaven, neat trendy hairstyle with individual hair strands, youthful and vibrant, close portrait on a Seoul rooftop terrace at dusk with city lights behind, wearing a trendy casual knit overshirt over a white tee, warm evening light, looking at camera with a bright soft smile, sharp focus on eyes, 85mm lens, shallow depth of field, realistic real photo, one person only, no wrinkles, no gray hair, no heavy stubble, not middle-aged, not older-looking`;
 
   const model = process.env.FAL_IMAGE_MODEL || "fal-ai/flux-2-pro";
 
