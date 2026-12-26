@@ -23,8 +23,11 @@ import {
   SOULMATE_EVENT,
   consumeSoulmateCredit,
   grantSoulmateCredit,
+  loadPaidSoulmateImage,
+  savePaidSoulmateImage,
   soulmateCreditsLeft,
 } from "@/lib/soulmate";
+import { resultIdentity } from "@/lib/storage";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 
 /**
@@ -307,8 +310,36 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
 }
 
 /**
+ * 유료 이미지 보관용 축소본 — 원본 data URL(수백 KB)을 그대로 넣으면
+ * 결과·사진과 합쳐 localStorage 용량을 넘길 수 있어 최대 변 900px JPEG로 줄여 저장한다.
+ * 화면에는 방금 그린 원본을 그대로 보여주고, 재접속 시에는 이 보관본을 보여준다.
+ */
+async function shrinkForStorage(dataUrl: string): Promise<string> {
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.src = dataUrl;
+    });
+    const scale = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+    if (scale >= 1 && dataUrl.length < 500_000) return dataUrl;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } catch {
+    return dataUrl;
+  }
+}
+
+/**
  * 인연 얼굴 — 무료는 동물상 매칭 샘플 이미지(생성 API 호출 없음),
  * 유료는 관상 정밀분석으로 새로 그리는 나만의 인연 얼굴.
+ * 유료 이미지는 결과와 함께 저장해 재접속해도 유지된다.
  */
 function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore: number }) {
   const { t, locale } = useLocale();
@@ -324,9 +355,25 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   const [image, setImage] = useState<string | null>(null);
   const [credits, setCredits] = useState(0);
   const [payOpen, setPayOpen] = useState(false);
+  const [freeRegenUsed, setFreeRegenUsed] = useState(false);
+  const [regenFailed, setRegenFailed] = useState(false);
   const profile = partnerProfile(result.animal?.name);
   const partnerBase = profile.animal.replace(/상$/, "");
   const sampleSrc = soulmateSampleSrc(partnerBase, partner);
+
+  const resultKey = resultIdentity(result);
+
+  // 재접속 복원 — 이 결과로 이미 그린 유료 이미지가 있으면 샘플 대신 그걸 보여준다.
+  useEffect(() => {
+    const saved = loadPaidSoulmateImage(resultKey);
+    if (saved) {
+      setPartner(saved.partner);
+      setImage(saved.image);
+      setFreeRegenUsed(saved.freeRegenUsed ?? false);
+      setState("done");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultKey]);
 
   useEffect(() => {
     const sync = () => setCredits(soulmateCreditsLeft());
@@ -340,7 +387,13 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
   }, []);
 
   const generate = useCallback(
-    async (partnerGender: "female" | "male") => {
+    async (partnerGender: "female" | "male", opts?: { freeRegen?: boolean }) => {
+      const freeRegen = opts?.freeRegen ?? false;
+      // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
+      const previous = loadPaidSoulmateImage(resultKey);
+      const previousImage = previous?.image ?? null;
+      const previousFreeRegenUsed = previous?.freeRegenUsed ?? false;
+      setRegenFailed(false);
       setState("loading");
       try {
         const res = await fetch("/api/soulmate-face", {
@@ -364,12 +417,34 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
         if (data.image) {
           setImage(data.image);
           setState("done");
-          setCredits(consumeSoulmateCredit());
+          // 1회 무료 재생성은 권리를 차감하지 않는다. 그 외 생성은 결제 권리 1개를 쓴다.
+          if (!freeRegen) setCredits(consumeSoulmateCredit());
+          const regenUsed = freeRegen ? true : previousFreeRegenUsed;
+          if (freeRegen) setFreeRegenUsed(true);
+          // 나갔다 재접속해도 유지되도록 결과에 묶어 저장한다.
+          const stored = await shrinkForStorage(data.image);
+          if (!savePaidSoulmateImage(resultKey, partnerGender, stored, regenUsed)) {
+            // 용량 초과 등으로 축소본도 못 넣으면 원본으로 한 번 더 시도한다.
+            savePaidSoulmateImage(resultKey, partnerGender, data.image, regenUsed);
+          }
           return;
         }
-        setState("fallback");
+        // 재생성 실패: 무료 재생성 기회를 소모하지 않고 기존 이미지를 유지한다.
+        if (previousImage) {
+          setImage(previousImage);
+          setState("done");
+          setRegenFailed(true);
+        } else {
+          setState("fallback");
+        }
       } catch {
-        setState("fallback");
+        if (previousImage) {
+          setImage(previousImage);
+          setState("done");
+          setRegenFailed(true);
+        } else {
+          setState("fallback");
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -385,7 +460,8 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       if (url.searchParams.get("autoSoulmate") !== "1") return;
       url.searchParams.delete("autoSoulmate");
       window.history.replaceState(null, "", url.toString());
-      if (soulmateCreditsLeft() > 0) {
+      // 이미 그린 유료 이미지가 저장돼 있으면 다시 그려 권리를 또 쓰지 않는다.
+      if (soulmateCreditsLeft() > 0 && !loadPaidSoulmateImage(resultKey)) {
         autoStarted.current = true;
         void generate(partner);
       }
@@ -410,6 +486,18 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
       : locale === "en" ? "Draw my paid match face"
       : locale === "ja" ? "購入した運命の顔を描く"
       : "绘制已购买的缘分脸",
+    freeRegen: locale === "ko" ? "마음에 들지 않으면 재생성하세요 · 1회 무료"
+      : locale === "en" ? "Not your type? Regenerate · 1 free redo"
+      : locale === "ja" ? "気に入らなければ再生成 · 1回無料"
+      : "不满意可以重新生成 · 免费1次",
+    paidRegen: locale === "ko" ? "다시 그리기"
+      : locale === "en" ? "Draw again"
+      : locale === "ja" ? "もう一度描く"
+      : "重新绘制",
+    regenFailNote: locale === "ko" ? "재생성에 실패해 기존 이미지를 유지했어요. 재생성 기회는 소모되지 않았어요."
+      : locale === "en" ? "Regeneration failed, so we kept your current image. Your redo chance was not used."
+      : locale === "ja" ? "再生成に失敗したため、現在の画像を保持しました。再生成の機会は消費されていません。"
+      : "重新生成失败，已保留当前图片。重新生成机会未被消耗。",
     bundle: locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기 묶음"
       : locale === "en" ? "Bundle: match face + 1 worry, 10 exchanges"
       : locale === "ja" ? "セット：運命の顔＋悩み1つ、10回やり取り"
@@ -470,6 +558,25 @@ function SoulmateFace({ result, loveScore }: { result: AnalysisResult; loveScore
             className="mt-2.5 w-full rounded-xl border-2 border-pink-300/70 bg-pink-500/25 px-3 py-2.5 text-[13px] font-extrabold text-pink-50">
             {t("saveSoulmate")}
           </button>
+          {regenFailed ? (
+            <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-pink-100/85">{L.regenFailNote}</p>
+          ) : null}
+          {!freeRegenUsed ? (
+            <button type="button" onClick={() => void generate(partner, { freeRegen: true })}
+              className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
+              ↻ {L.freeRegen}
+            </button>
+          ) : credits > 0 ? (
+            <button type="button" onClick={() => void generate(partner)}
+              className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
+              ↻ {L.paidRegen} · {L.drawPaid}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setPayOpen(true)}
+              className="mt-2.5 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
+              ↻ {L.paidRegen} · 2,900{locale === "ko" ? "원" : " KRW"}
+            </button>
+          )}
         </>
       )}
 

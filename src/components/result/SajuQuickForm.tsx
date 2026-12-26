@@ -5,6 +5,7 @@ import { GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
 import { gaEvent } from "@/lib/ga";
 import { makeDemoPlaceholderImage } from "@/lib/image";
 import { migrateCounselDraft } from "@/lib/counsel";
+import { migratePaidSoulmateImage } from "@/lib/soulmate";
 import { resultIdentity, saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, Gender } from "@/lib/types";
 import { storedLocale, useLocale } from "@/lib/i18n";
@@ -101,6 +102,7 @@ export function SajuQuickForm({
       }
 
       migrateCounselDraft(resultIdentity(result), resultIdentity(data.result));
+      migratePaidSoulmateImage(resultIdentity(result), resultIdentity(data.result));
       saveLastResult(data.result);
       gaEvent("saju_quick_reanalyze", {
         calendar_type: calendarType,

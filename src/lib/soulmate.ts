@@ -27,3 +27,65 @@ export function grantSoulmateCredit(paymentId: string, credits = 1): boolean {
 export function consumeSoulmateCredit(): number {
   const s = load(); s.used += 1; save(s); return soulmateCreditsLeft();
 }
+
+/**
+ * 유료로 그린 인연 얼굴 보관 — 결과와 함께 이 브라우저에 30일 저장해
+ * 나갔다 재접속해도 무료 샘플로 돌아가지 않게 한다.
+ * 결과 식별자(resultKey)에 묶어 두므로 새 촬영 결과에는 이전 이미지가 뜨지 않고,
+ * 새 촬영 시 clearPaidSoulmateImage()로 명시적으로도 지운다.
+ */
+const IMAGE_KEY = "gwansang:soulmate-image:v1";
+const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export interface PaidSoulmateImage {
+  resultKey: string;
+  partner: "female" | "male";
+  image: string;
+  savedAt: number;
+  /** 1회 무료 재생성을 이미 썼는지 — 이후 재생성은 추가 유료 결제 필요 */
+  freeRegenUsed?: boolean;
+}
+export function savePaidSoulmateImage(
+  resultKey: string,
+  partner: "female" | "male",
+  image: string,
+  freeRegenUsed = false,
+): boolean {
+  try {
+    const record: PaidSoulmateImage = { resultKey, partner, image, savedAt: Date.now(), freeRegenUsed };
+    window.localStorage.setItem(IMAGE_KEY, JSON.stringify(record));
+    return loadPaidSoulmateImage(resultKey)?.image === image;
+  } catch {
+    return false;
+  }
+}
+export function loadPaidSoulmateImage(resultKey: string): PaidSoulmateImage | null {
+  try {
+    const raw = window.localStorage.getItem(IMAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<PaidSoulmateImage>;
+    if (
+      typeof p.image !== "string" ||
+      !p.image.startsWith("data:image/") ||
+      (p.partner !== "female" && p.partner !== "male") ||
+      typeof p.savedAt !== "number" ||
+      Date.now() - p.savedAt > IMAGE_TTL_MS
+    ) {
+      clearPaidSoulmateImage();
+      return null;
+    }
+    // 다른 결과(새 촬영 등)의 이미지는 보여주지 않는다.
+    if (p.resultKey !== resultKey) return null;
+    return p as PaidSoulmateImage;
+  } catch {
+    return null;
+  }
+}
+export function clearPaidSoulmateImage(): void {
+  try { window.localStorage.removeItem(IMAGE_KEY); } catch {}
+}
+/** 같은 사진으로 사주만 보완 재분석해 결과 식별자가 바뀔 때 이미지를 이어준다. */
+export function migratePaidSoulmateImage(fromKey: string, toKey: string): void {
+  if (fromKey === toKey) return;
+  const saved = loadPaidSoulmateImage(fromKey);
+  if (saved) savePaidSoulmateImage(toKey, saved.partner, saved.image, saved.freeRegenUsed ?? false);
+}

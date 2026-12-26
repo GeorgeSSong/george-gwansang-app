@@ -33,6 +33,7 @@ import {
 import { gaEvent } from "@/lib/ga";
 import { saveImageToPhone } from "@/lib/save-image";
 import { clearCounselDraft } from "@/lib/counsel";
+import { clearPaidSoulmateImage } from "@/lib/soulmate";
 import {
   clearLastPhoto,
   clearLastResult,
@@ -534,6 +535,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
       // 새 촬영은 항상 새 결과 — 이전 결과·상담 대화를 지우고 새 결과만 저장합니다.
       // (같은 사람인지 판단과 무관하게, 촬영이 새로 이뤄지면 결과도 새로 생성됩니다.)
       clearCounselDraft();
+      clearPaidSoulmateImage();
       clearLastResult();
       saveLastBeautyMode(beautyMode);
       if (currentPhoto) saveLastPhoto(currentPhoto.dataUrl);
