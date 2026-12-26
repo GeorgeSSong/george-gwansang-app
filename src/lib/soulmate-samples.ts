@@ -1,33 +1,22 @@
-import { findAnimal } from "@/lib/animal";
-
 /**
- * 동물상별 인연 얼굴 샘플(무료) — 미리 준비한 이미지 구조.
- * 실제 샘플 파일을 넣을 때는 public/soulmate-samples/{동물상기본이름}-{female|male}.jpg
- * 경로로 두고 아래 PREPARED_SAMPLES 에 키를 추가하면 그 파일이 우선 표시됩니다.
- * 파일이 없는 동물상은 생성 API를 호출하지 않는 샘플 플레이스홀더(SVG)로 표시해
- * 동시 접속이 많아도 무료 구간 비용이 들지 않습니다.
+ * 동물상별 인연 얼굴 샘플(무료) — 미리 생성해 둔 실제 사람 얼굴 이미지.
+ * public/soulmate-samples/{동물상}-{female|male}.jpg
+ * 궁합 상대 동물상 21종 x 남/녀 전부 준비됨. 없는 동물상은 가장 비슷한
+ * 준비된 샘플로 폴백해 동물 이모지 플레이스홀더는 쓰지 않습니다.
  */
-const PREPARED_SAMPLES = new Set<string>([]);
+const PREPARED_SAMPLES = new Set<string>(["강아지-female", "강아지-male", "거북-female", "거북-male", "고양이-female", "고양이-male", "곰-female", "곰-male", "기린-female", "기린-male", "낙타-female", "낙타-male", "늑대-female", "늑대-male", "독수리-female", "독수리-male", "말-female", "말-male", "미어캣-female", "미어캣-male", "백조-female", "백조-male", "부엉이-female", "부엉이-male", "사막여우-female", "사슴-female", "사슴-male", "수달-female", "수달-male", "시바견-female", "시바견-male", "양-female", "양-male", "여우-female", "여우-male", "올빼미-female", "올빼미-male", "참새-female", "참새-male", "치타-female", "치타-male", "카피바라-male", "토끼-female", "토끼-male", "펭귄-female", "펭귄-male", "햄스터-female", "햄스터-male", "호랑이-female"]);
 
-export function soulmateSamplePath(partnerBase: string, gender: "female" | "male"): string {
-  return `/soulmate-samples/${partnerBase}-${gender}.jpg`;
-}
+const FALLBACK: Record<string, string> = {
+  시바견: "강아지", 사막여우: "여우", 호랑이: "늑대", 올빼미: "부엉이",
+  카피바라: "수달", 다람쥐: "햄스터", 쿼카: "햄스터", 랫서판다: "수달",
+  판다: "곰", 코알라: "곰", 알파카: "낙타", 너구리: "수달", 사자: "곰",
+  표범: "치타", 염소: "양", 돼지: "곰", 원숭이: "미어캣", 고릴라: "곰",
+  까치: "참새", 두더지: "햄스터", 고슴도치: "수달", 오리: "토끼", 코끼리: "곰",
+};
 
 export function soulmateSampleSrc(partnerBase: string, gender: "female" | "male"): string {
   const key = `${partnerBase}-${gender}`;
-  if (PREPARED_SAMPLES.has(key)) return soulmateSamplePath(partnerBase, gender);
-  const info = findAnimal(partnerBase);
-  const emoji = info?.emoji ?? "💘";
-  const label = `${partnerBase}상 샘플`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="0 0 768 768">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-<stop offset="0" stop-color="#3b1454"/><stop offset=".55" stop-color="#7c2d5e"/><stop offset="1" stop-color="#1c1033"/>
-</linearGradient></defs>
-<rect width="768" height="768" fill="url(#g)"/>
-<circle cx="384" cy="330" r="190" fill="rgba(255,255,255,.10)"/>
-<text x="384" y="405" font-size="190" text-anchor="middle">${emoji}</text>
-<text x="384" y="590" font-size="44" font-weight="700" fill="#fff" text-anchor="middle" font-family="sans-serif">${label}</text>
-<text x="384" y="645" font-size="28" fill="rgba(255,255,255,.72)" text-anchor="middle" font-family="sans-serif">SAMPLE</text>
-</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  if (PREPARED_SAMPLES.has(key)) return `/soulmate-samples/${key}.jpg`;
+  const fb = FALLBACK[partnerBase] ?? "토끼";
+  return `/soulmate-samples/${fb}-${gender}.jpg`;
 }

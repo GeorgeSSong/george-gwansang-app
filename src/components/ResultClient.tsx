@@ -715,8 +715,11 @@ function ReportView({
         </div>
       </section>
 
-      {/* 강력 서머리 — 금전운 / 이성·인연운 */}
+      {/* 강력 서머리 — 금전운 / 이성·인연운 + 인연 이미지 */}
       <PowerSummary result={result} />
+
+      {/* 고민상담 — 인연 이미지 바로 밑, 유료 핵심 */}
+      <CounselCard key={resultIdentity(result)} result={result} />
 
       {/* 이목구비 3대 포인트 */}
       <section className="mt-8">
@@ -833,9 +836,6 @@ function ReportView({
 
       {/* 앞으로의 운세 — 타임라인 전부 무료 공개 */}
       <FortuneTimeline items={timeline} />
-
-      {/* 고민상담 — 유료 핵심 (고민 1개, 10번 주고받기) */}
-      <CounselCard key={resultIdentity(result)} result={result} />
 
       {/* 공유 */}
       <section className="mt-8">
