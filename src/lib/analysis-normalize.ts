@@ -1,3 +1,5 @@
+import { animalDisplayName, findAnimal } from "./animal";
+import { sanitizeAge } from "./soulmate-age";
 import { normalizeTimeline } from "./timeline";
 import type {
   AnalysisResult,
@@ -91,13 +93,22 @@ export function normalizeAiAnalysis(
     ),
   };
 
-  // fortunes
+  // fortunes — 모델이 점수를 빠뜨리면 전부 같은 기본값으로 뭉치지 않게
+  // 삼정 점수에서 항목별로 다르게 끌어온다 (재물=중정 코, 연애=하정 입·턱, 직장=상정 이마).
+  const zoneAvg = Math.round((threeZones.upper + threeZones.middle + threeZones.lower) / 3);
+  const fortuneFallback: Record<FortuneKey, number> = {
+    wealth: threeZones.middle,
+    love: threeZones.lower,
+    career: threeZones.upper,
+    yearly: zoneAvg,
+    overall: asScore(obj.score, zoneAvg),
+  };
   const rawFortunes = isRecord(obj.fortunes) ? obj.fortunes : {};
   const fortunes = FORTUNE_KEYS.reduce(
     (acc, key) => {
       const rf = isRecord(rawFortunes[key]) ? rawFortunes[key] : {};
       acc[key] = {
-        score: asScore(rf.score, 80),
+        score: asScore(rf.score, fortuneFallback[key]),
         headline: asString(rf.headline, `${FORTUNE_LABELS[key]}의 흐름`, 60),
         advice: asString(
           rf.advice,
@@ -116,9 +127,22 @@ export function normalizeAiAnalysis(
     : typeof obj.animal === "string"
       ? { name: obj.animal }
       : {};
+  const rawName = asString(rawAnimal.name, "고양이상", 24);
+  const known = findAnimal(rawName);
+  // 수식어가 name 안에 섞여 오면 기본 동물상으로 정리하고 수식어를 분리한다
+  const baseName = known ? `${known.base}상` : rawName;
+  const modifierFromName =
+    known && rawName.replace(/상$/, "").trim() !== known.base
+      ? rawName.replace(/상$/, "").replace(known.base, "").trim()
+      : "";
+  const modifier =
+    asString(rawAnimal.modifier, "", 20) || modifierFromName || undefined;
   const animal = {
-    name: asString(rawAnimal.name, "고양이상", 24),
-    emoji: asString(rawAnimal.emoji, "🐱", 8),
+    name: baseName,
+    modifier,
+    displayName: animalDisplayName({ name: baseName, modifier }),
+    expression: asString(rawAnimal.expression, "", 120) || undefined,
+    emoji: asString(rawAnimal.emoji, known?.emoji ?? "🐱", 8),
     reason: asString(
       rawAnimal.reason,
       "동글동글한 눈매와 부드러운 인상이 사람을 편안하게 만드는 포인트예요.",
@@ -134,8 +158,15 @@ export function normalizeAiAnalysis(
     energy,
   });
 
+  const rawGender = typeof obj.detectedGender === "string" ? obj.detectedGender.trim().toLowerCase() : "";
+  const detectedGender =
+    rawGender === "female" || rawGender === "male" ? rawGender : "unspecified";
+  // 셀카 추정 나이 — 인연 얼굴 나이 매칭용(비표시). 전용 판별 호출 값이 있으면 그쪽이 우선.
+  const estimatedAge = sanitizeAge(obj.estimatedAge);
+
   return {
     ...base,
+    profile: { ...base.profile, detectedGender, estimatedAge },
     title: asString(obj.title, "빛나는 기운이 흐르는 인상", 40),
     summary: asString(obj.summary, "관상과 사주에서 읽히는 기운을 정리해 드렸어요.", 500),
     score: asScore(obj.score, 82),

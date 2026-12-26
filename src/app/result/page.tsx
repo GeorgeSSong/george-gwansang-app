@@ -9,10 +9,11 @@ export const metadata: Metadata = {
 export default async function ResultPage({
   searchParams,
 }: {
-  searchParams: Promise<{ d?: string | string[] }>;
+  searchParams: Promise<{ d?: string | string[]; r?: string | string[] }>;
 }) {
   const params = await searchParams;
   const raw = params.d;
   const shareParam = typeof raw === "string" && raw.length <= 1200 ? raw : null;
-  return <ResultClient shareParam={shareParam} />;
+  const resultParam = typeof params.r === "string" && params.r.length <= 80 ? params.r : null;
+  return <ResultClient shareParam={shareParam} resultParam={resultParam} />;
 }

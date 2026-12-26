@@ -365,7 +365,7 @@ export function buildShareCardCanvas(
   ctx.fillText("동물상", rightX, cardTop + 56);
   ctx.fillStyle = "#ffffff";
   ctx.font = `700 34px ${SANS}`;
-  ctx.fillText(result.animal.name, rightX, cardTop + 100);
+  ctx.fillText(result.animal.displayName ?? result.animal.name, rightX, cardTop + 100);
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
   ctx.font = `600 23px ${SANS}`;
@@ -443,7 +443,7 @@ export function buildShareCardCanvas(
   ctx.fillStyle = GOLD_SOFT;
   ctx.font = `800 31px ${SANS}`;
   ctx.fillText(
-    SITE_CONFIG.preopen.free3m ? "나도 3개월 무료 관상 보러 가기" : "나도 무료 관상 보러 가기",
+    "나도 무료 관상 보러 가기",
     footerTextX,
     footerTop + 56,
   );

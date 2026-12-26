@@ -1,0 +1,108 @@
+/**
+ * 유료 인연 얼굴 나이 매칭.
+ *
+ * 본인 나이 기준 우선순위:
+ * 1) 사주 생년월일로 계산한 정확한 만 나이 (result.saju.age)
+ * 2) 셀카 분석 시 추정한 대략 나이 (result.profile.estimatedAge)
+ * 3) 둘 다 없으면 30대 초반 기본값
+ *
+ * 인연 얼굴은 본인과 비슷한 나이대(±5세 안에서 살짝 젊어 보이게)로 그린다.
+ * 20대 고정으로 그리면 40대 사용자에게 너무 어리게, 35세·mature 표현은
+ * 실제보다 늙게 그려졌던 피드백을 반영한 규칙이다.
+ * 예: 본인 44세 → 인연 40세, 본인 42세 → 38세, 본인 28세 → 27세.
+ */
+
+export const DEFAULT_MY_AGE = 32;
+
+/** 셀카 추정·사주 나이를 안전한 범위로 정리한다. 유효하지 않으면 null. */
+export function sanitizeAge(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(n)) return null;
+  const age = Math.round(n);
+  if (age < 15 || age > 85) return null;
+  return age;
+}
+
+/**
+ * 본인 나이 → 인연 얼굴 목표 나이.
+ * ±5세 안에서 매력적으로 젊어 보이도록 나이가 많을수록 조금 더 젊게 잡되,
+ * 성인 하한 24세, 상한 58세를 지킨다.
+ */
+export function partnerAgeFor(myAge: unknown): number {
+  const mine = sanitizeAge(myAge) ?? DEFAULT_MY_AGE;
+  const youngerBy =
+    mine < 30 ? 1 : mine < 40 ? 3 : mine < 50 ? 7 : 5;
+  return Math.max(24, Math.min(58, mine - youngerBy));
+}
+
+/** 영어 나이대 표현 (이미지 프롬프트용). 예: 38 → "late thirties" */
+export function ageBracketEn(age: number): string {
+  const decade = Math.floor(age / 10) * 10;
+  const within = age - decade;
+  const part = within <= 2 ? "early" : within <= 6 ? "mid" : "late";
+  const names: Record<number, string> = {
+    20: "twenties",
+    30: "thirties",
+    40: "forties",
+    50: "fifties",
+    60: "sixties",
+  };
+  return `${part} ${names[decade] ?? "thirties"}`;
+}
+
+/**
+ * 나이대별 외모 지시문. 젊어 보이되 실제 나이대로 읽히게 한다.
+ * 20대: 싱그러움, 30대: 성숙+젊음, 40대+: 우아하고 관리 잘 된 매력.
+ */
+export function ageLookEn(age: number, partner: "female" | "male"): string {
+  const bracket = ageBracketEn(age);
+  const noun = partner === "female" ? "woman" : "man";
+  const base = `a Korean ${noun} in ${partner === "female" ? "her" : "his"} ${bracket}, age ${age}, clearly looking about ${age} years old`;
+  if (age < 30) {
+    return `${base}, fresh youthful adult face, smooth healthy glowing skin with subtle realistic skin texture, bright clear eyes, youthful and vibrant, not a teenager, not older-looking, no wrinkles, no sagging skin`;
+  }
+  if (age < 35) {
+    // 30대: 중반으로 잡으면 40대처럼 늙게 그려져 초반+젊음 지시 강화.
+    return `${base}, youthful attractive face that looks about 30 to 32 years old, fresh and vibrant like a well-kept early-thirties adult, firm smooth healthy glowing skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair, absolutely not older than 34, not middle-aged, no wrinkles, no crow's feet, no deep smile lines, no sagging skin, no gray hair`;
+  }
+  if (age < 43) {
+    // 40대 선택(목표 38세): 30대 후반으로 보이게. mature/fine lines 표현 금지.
+    return `${base}, youthful attractive well-kept face that looks about 36 to 38 years old, in ${partner === "female" ? "her" : "his"} late thirties, fresh vibrant glow, firm smooth healthy luminous skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair, absolutely not older than 39, not middle-aged-looking, no deep wrinkles, no crow's feet, no deep smile lines, no sagging skin, no age spots, no gray hair, not elderly`;
+  }
+  // 50대 선택(목표 45세): 40대 중후반으로 보이게 강하게 고정한다.
+  return `a youthful-looking Korean ${noun} around age ${age}, clearly looking about ${age - 1} to ${age + 1} years old and no older, in ${partner === "female" ? "her" : "his"} mid-to-late forties, vibrant and energetic, attractive well-kept face with a fresh youthful glow, firm smooth healthy luminous skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair with no gray, upright posture, looks like a well-kept person in ${partner === "female" ? "her" : "his"} mid-to-late forties, absolutely not older than 47 when age is 45, not in ${partner === "female" ? "her" : "his"} sixties or seventies, not elderly, no deep wrinkles, no crow's feet, no sagging skin, no age spots, no gray or thinning hair`;
+}
+
+/** 사용자가 고를 수 있는 인연 나이대 */
+export type AgeDecade = 20 | 30 | 40 | 50;
+export const AGE_DECADES: AgeDecade[] = [20, 30, 40, 50];
+
+/** 본인 나이 → 기본 선택 나이대. 미상이면 30대. 60대 이상은 50대로 잡는다. */
+export function decadeForAge(myAge: unknown): AgeDecade {
+  const mine = sanitizeAge(myAge);
+  if (mine === null) return 30;
+  if (mine < 30) return 20;
+  if (mine < 40) return 30;
+  if (mine < 50) return 40;
+  return 50;
+}
+
+/** 나이대 선택값 검증 — 20/30/40/50만 허용 */
+export function sanitizeAgeDecade(value: unknown): AgeDecade | null {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return (AGE_DECADES as number[]).includes(n) ? (n as AgeDecade) : null;
+}
+
+/**
+ * 선택한 나이대 → 인연 목표 나이.
+ * 20대 27세·30대 32세 유지, 40대는 30대 후반(38세), 50대는 40대 중후반(45세)으로 보이게 잡는다.
+ * 중반(36/43/53세)으로 잡으면 그 나이대보다 늙게 그려진다는 피드백 반영.
+ */
+export function partnerAgeForDecade(decade: AgeDecade): number {
+  return { 20: 27, 30: 32, 40: 38, 50: 45 }[decade];
+}

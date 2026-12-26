@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AutoTranslate } from "@/components/AutoTranslate";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
 import {
   PAYMENT_METHOD_LABELS,
+  clearPendingPayment,
   completePurchase,
+  loadPendingPayment,
   type PaymentMethodId,
 } from "@/lib/payment";
+import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
+import { soulmatePackById } from "@/lib/counsel-packs";
+import { clearPendingSoulmateDraw, grantSoulmateCredit } from "@/lib/soulmate";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
 type RedirectState =
@@ -20,8 +26,9 @@ type RedirectState =
       tierName: string;
       methodLabel: string;
       paymentId: string;
-      /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 1년 → ["6개월", "3개월"]) */
+      /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 3년 → ["1년", "3개월"]) */
       includedLabels: string[];
+      autoSoulmate?: boolean;
     }
   | { kind: "error"; message: string };
 
@@ -36,10 +43,13 @@ export function PaymentRedirectClient() {
   useEffect(() => {
     const tierParam = (searchParams.get("tier") ?? "").trim();
     const methodParam = (searchParams.get("method") ?? "kakaopay").trim() as PaymentMethodId;
+    const pending = loadPendingPayment();
     const paymentId =
       searchParams.get("paymentId")?.trim() ||
       searchParams.get("payment_id")?.trim() ||
       searchParams.get("merchant_uid")?.trim() ||
+      // 복귀 파라미터에 결제번호가 빠져도, 결제 전에 남긴 대기 기록으로 완료 처리합니다.
+      pending?.paymentId ||
       "";
     const code =
       searchParams.get("code")?.trim() ||
@@ -50,11 +60,15 @@ export function PaymentRedirectClient() {
       searchParams.get("error_msg")?.trim() ||
       "";
 
-    if (!isPaidTier(tierParam)) {
+    const isCounsel = searchParams.get("product") === "counsel";
+    const isSoulmate = searchParams.get("product") === "soulmate";
+    if (!isCounsel && !isSoulmate && !isPaidTier(tierParam)) {
       setState({ kind: "error", message: "결제 상품 정보를 확인할 수 없어요." });
       return;
     }
     if (code) {
+      clearPendingPayment();
+      if (isSoulmate) clearPendingSoulmateDraw();
       setState({ kind: "error", message: message || "결제가 취소되었습니다." });
       return;
     }
@@ -65,7 +79,37 @@ export function PaymentRedirectClient() {
 
     const method: PaymentMethodId =
       methodParam === "tosspay" ? "tosspay" : "kakaopay";
+    if (isCounsel) {
+      const pack = counselPackById(searchParams.get("pack"));
+      grantExtraCounselCredit(paymentId, pack.credits);
+      clearPendingPayment();
+      setState({
+        kind: "success",
+        tierName: `고민상담 ${pack.name}`,
+        methodLabel: PAYMENT_METHOD_LABELS[method],
+        paymentId,
+        includedLabels: [],
+      });
+      return;
+    }
+    if (isSoulmate) {
+      const pack = soulmatePackById(searchParams.get("pack"));
+      grantSoulmateCredit(paymentId, pack.soulmateCredits);
+      if (pack.counselCredits > 0) grantExtraCounselCredit(paymentId, pack.counselCredits);
+      clearPendingPayment();
+      setState({
+        kind: "success",
+        tierName: pack.name,
+        methodLabel: PAYMENT_METHOD_LABELS[method],
+        paymentId,
+        includedLabels: [],
+        autoSoulmate: true,
+      });
+      return;
+    }
+    if (!isPaidTier(tierParam)) return;
     completePurchase({ tier: tierParam, paymentId, method });
+    clearPendingPayment();
 
     setState({
       kind: "success",
@@ -76,8 +120,19 @@ export function PaymentRedirectClient() {
     });
   }, [searchParams]);
 
+  // 인연 얼굴 결제 복귀: 버튼 누르지 않고 결과로 돌아가 바로 자동 생성
+  useEffect(() => {
+    if (state.kind === "success" && state.autoSoulmate) {
+      const timer = window.setTimeout(() => {
+        window.location.replace("/result?autoSoulmate=1");
+      }, 700);
+      return () => window.clearTimeout(timer);
+    }
+  }, [state]);
+
   return (
     <div className="app-shell">
+      <AutoTranslate>
       <SiteHeader
         right={
           <Link
@@ -110,7 +165,7 @@ export function PaymentRedirectClient() {
             <h1 className="section-title mt-3 text-[22px]">결제가 완료되었어요</h1>
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/65">
               {state.methodLabel} 결제 완료 · <strong className="text-gold-soft">{state.tierName}</strong>{" "}
-              본문이 지금 열렸어요.
+              지금 바로 사용할 수 있어요.
               {state.includedLabels.length > 0 ? (
                 <>
                   {" "}
@@ -124,8 +179,8 @@ export function PaymentRedirectClient() {
             <p className="mt-1 break-all text-[10.5px] text-white/35">
               결제번호: {state.paymentId}
             </p>
-            <Link href="/result" className="btn-primary mt-5">
-              ✦ 결제한 리포트 보러 가기
+            <Link href={state.autoSoulmate ? "/result?autoSoulmate=1" : "/result"} className="btn-primary mt-5">
+              {state.autoSoulmate ? "✦ 인연 얼굴 그리는 중…" : "✦ 결과 화면으로 돌아가기"}
             </Link>
           </>
         ) : null}
@@ -151,6 +206,7 @@ export function PaymentRedirectClient() {
       </div>
 
       <SiteFooter />
+      </AutoTranslate>
     </div>
   );
 }

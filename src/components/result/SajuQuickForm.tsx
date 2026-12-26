@@ -4,8 +4,12 @@ import { useMemo, useState } from "react";
 import { GENDER_OPTIONS, SITE_CONFIG } from "@/config/site";
 import { gaEvent } from "@/lib/ga";
 import { makeDemoPlaceholderImage } from "@/lib/image";
-import { saveLastResult } from "@/lib/storage";
+import { migrateCounselDraft } from "@/lib/counsel";
+import { migratePaidSoulmateImage } from "@/lib/soulmate";
+import { resultIdentity, saveLastResult } from "@/lib/storage";
 import type { AnalysisResult, CalendarType, Gender } from "@/lib/types";
+import { storedLocale, useLocale } from "@/lib/i18n";
+import { BIRTH_COUNTRIES, birthCountryLabel, defaultBirthTimezone } from "@/lib/birth-country";
 
 /**
  * 결과 화면에서 바로 펼쳐지는 "사주 정보 바로 입력" 폼.
@@ -22,16 +26,24 @@ export function SajuQuickForm({
   photoDataUrl: string | null;
   onUpdated: (result: AnalysisResult) => void;
 }) {
+  const { t, locale } = useLocale();
   const demo = result.meta.mode === "demo";
   const [name, setName] = useState(
     result.profile.name === SITE_CONFIG.defaultName ? "" : result.profile.name,
   );
-  const [gender, setGender] = useState<Gender>(result.profile.gender);
+  const [gender, setGender] = useState<Gender>(
+    result.profile.gender !== "unspecified"
+      ? result.profile.gender
+      : (result.profile.detectedGender ?? "unspecified"),
+  );
   const [birthDate, setBirthDate] = useState("");
+  const [dateTextMode, setDateTextMode] = useState(false);
+  const [dateText, setDateText] = useState("");
   const [calendarType, setCalendarType] = useState<CalendarType>("solar");
   const [isLeapMonth, setIsLeapMonth] = useState(false);
   const [timeUnknown, setTimeUnknown] = useState(false);
   const [birthTime, setBirthTime] = useState("");
+  const [birthTimezone, setBirthTimezone] = useState(() => defaultBirthTimezone(storedLocale()));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,13 +58,13 @@ export function SajuQuickForm({
     setError(null);
 
     if (!birthDate) {
-      setError("사주 결합 풀이를 위해 생년월일을 입력해 주세요.");
+      setError(t("errBirth"));
       return;
     }
 
     const imageData = photoDataUrl ?? (demo ? makeDemoPlaceholderImage() : "");
     if (!imageData) {
-      setError("사진 정보가 사라졌어요. 사진을 다시 올려 주세요.");
+      setError(t("errPhotoGone"));
       return;
     }
 
@@ -72,7 +84,9 @@ export function SajuQuickForm({
           calendarType,
           isLeapMonth: calendarType === "lunar" ? isLeapMonth : false,
           birthTime: timeUnknown || !birthTime ? null : birthTime,
+          birthTimezone,
           focus: result.profile.focus,
+          locale: storedLocale(),
           demo,
         }),
         signal: controller.signal,
@@ -84,9 +98,11 @@ export function SajuQuickForm({
         | null;
 
       if (!response.ok || !data?.result) {
-        throw new Error(data?.error || "분석에 실패했어요. 잠시 후 다시 시도해 주세요.");
+        throw new Error(data?.error || t("errAnalyze"));
       }
 
+      migrateCounselDraft(resultIdentity(result), resultIdentity(data.result));
+      migratePaidSoulmateImage(resultIdentity(result), resultIdentity(data.result));
       saveLastResult(data.result);
       gaEvent("saju_quick_reanalyze", {
         calendar_type: calendarType,
@@ -96,12 +112,12 @@ export function SajuQuickForm({
       onUpdated(data.result);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        setError("시간이 조금 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요.");
+        setError(t("errSlow"));
       } else {
         setError(
           err instanceof Error && err.message
             ? err.message
-            : "분석 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+            : t("errAnalyze2"),
         );
       }
     } finally {
@@ -113,21 +129,19 @@ export function SajuQuickForm({
   return (
     <form onSubmit={handleSubmit} className="mt-3 space-y-3.5" noValidate>
       <p className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[10.5px] leading-relaxed text-white/60">
-        방금 분석에 사용한 사진을 <strong className="text-white/85">그대로 다시 사용</strong>해요.
-        사진을 다시 올릴 필요 없이 이름·생년월일 등만 넣으면 바로 사주 결합 풀이로 업데이트돼요.
-        {demo ? " (데모 체험 모드에서는 샘플 리포트로 업데이트돼요)" : ""}
+        {t("sajuReuse")}{demo ? t("sajuDemoNote") : ""}
       </p>
 
       {/* 이름 */}
       <div>
         <label htmlFor="quick-name" className="field-label">
-          이름 <span className="font-medium text-white/40">(닉네임 · 선택)</span>
+          {t("nameLabel")} <span className="font-medium text-white/40">{t("nicknameOpt")}</span>
         </label>
         <input
           id="quick-name"
           type="text"
           className="field-input mt-1.5"
-          placeholder="비워두면 '회원님'으로 불러드려요"
+          placeholder={t("namePlaceholder")}
           maxLength={16}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -138,19 +152,63 @@ export function SajuQuickForm({
       {/* 생년월일 + 양력/음력 */}
       <div>
         <label htmlFor="quick-birthDate" className="field-label">
-          생년월일 <span className="font-medium text-gold-soft/80">(필수)</span>
+          {t("birthLabel")} <span className="font-medium text-gold-soft/80">{t("required")}</span>
         </label>
         <div className="mt-1.5 flex gap-2">
-          <input
-            id="quick-birthDate"
-            type="date"
-            className="field-input flex-1"
-            min="1920-01-01"
-            max={todayIso}
-            value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
-            autoFocus
-          />
+          {dateTextMode ? (
+            <input
+              id="quick-birthDate"
+              type="text"
+              inputMode="numeric"
+              className="field-input flex-1"
+              placeholder="YYYYMMDD"
+              maxLength={8}
+              value={dateText}
+              autoFocus
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
+                setDateText(digits);
+                if (digits.length === 8) {
+                  const iso = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+                  const d = new Date(`${iso}T00:00:00`);
+                  if (!Number.isNaN(d.getTime()) && iso >= "1920-01-01" && iso <= todayIso) {
+                    setBirthDate(iso);
+                  } else {
+                    setBirthDate("");
+                  }
+                } else {
+                  setBirthDate("");
+                }
+              }}
+            />
+          ) : (
+            <input
+              id="quick-birthDate"
+              type="date"
+              className="field-input flex-1"
+              min="1920-01-01"
+              max={todayIso}
+              value={birthDate}
+              onChange={(e) => setBirthDate(e.target.value)}
+              onClick={(e) => {
+                if (document.activeElement === e.currentTarget && birthDate) {
+                  setDateText(birthDate.replace(/-/g, ""));
+                  setDateTextMode(true);
+                }
+              }}
+            />
+          )}
+          <button
+            type="button"
+            aria-pressed={dateTextMode}
+            onClick={() => {
+              setDateText(birthDate.replace(/-/g, ""));
+              setDateTextMode((v) => !v);
+            }}
+            className="shrink-0 rounded-2xl border border-white/12 bg-white/5 px-3 text-[12px] font-extrabold text-white/65"
+          >
+            {dateTextMode ? "달력" : "숫자 입력"}
+          </button>
           <div className="flex shrink-0 overflow-hidden rounded-2xl border border-white/12 bg-white/5 p-1">
             {(["solar", "lunar"] as const).map((type) => {
               const active = calendarType === type;
@@ -164,7 +222,7 @@ export function SajuQuickForm({
                     active ? "bg-lilac text-[#140b26]" : "text-white/60"
                   }`}
                 >
-                  {type === "solar" ? "양력" : "음력"}
+                  {type === "solar" ? t("solar") : t("lunar")}
                 </button>
               );
             })}
@@ -178,7 +236,7 @@ export function SajuQuickForm({
               checked={isLeapMonth}
               onChange={(e) => setIsLeapMonth(e.target.checked)}
             />
-            윤달(閏月)에 태어났어요
+            {t("leapMonth")}
           </label>
         ) : null}
       </div>
@@ -186,7 +244,7 @@ export function SajuQuickForm({
       {/* 태어난 시간 */}
       <div>
         <label htmlFor="quick-birthTime" className="field-label">
-          태어난 시간 <span className="font-medium text-white/40">(선택)</span>
+          {t("birthTime")} <span className="font-medium text-white/40">{t("optional")}</span>
         </label>
         <div className="mt-1.5 flex gap-2">
           <input
@@ -207,17 +265,36 @@ export function SajuQuickForm({
                 : "border-white/12 bg-white/5 text-white/65"
             }`}
           >
-            {timeUnknown ? "모름 ✓" : "모름"}
+            {timeUnknown ? `${t("unknown")} ✓` : t("unknown")}
           </button>
         </div>
+      </div>
+
+      {/* 태어난 나라 */}
+      <div>
+        <label htmlFor="quick-birthCountry" className="field-label">
+          {t("birthTimezone")} <span className="font-medium text-white/40">{t("optional")}</span>
+        </label>
+        <select
+          id="quick-birthCountry"
+          className="field-input mt-1.5"
+          value={birthTimezone}
+          onChange={(e) => setBirthTimezone(e.target.value)}
+        >
+          {BIRTH_COUNTRIES.map((country) => (
+            <option key={country.timezone} value={country.timezone}>
+              {birthCountryLabel(country, locale)}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* 성별 */}
       <div>
         <span className="field-label">
-          성별 <span className="font-medium text-white/40">(선택)</span>
+          {t("genderLabel")} <span className="font-medium text-white/40">{t("optional")}</span>
         </span>
-        <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="성별 선택">
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label={t("genderLabel")}>
           {GENDER_OPTIONS.map((option) => {
             const active = gender === option.id;
             return (
@@ -232,7 +309,7 @@ export function SajuQuickForm({
                     : "border-white/12 bg-white/5 text-white/65"
                 }`}
               >
-                {option.label}
+                {t(option.id === "female" ? "female" : option.id === "male" ? "male" : "unspecified")}
               </button>
             );
           })}
@@ -249,7 +326,7 @@ export function SajuQuickForm({
       ) : null}
 
       <button type="submit" className="btn-primary" disabled={submitting}>
-        {submitting ? "사주 결합 풀이를 만드는 중…" : "✦ 사주 정보 넣고 바로 다시 풀기"}
+        {submitting ? t("makingSaju") : t("redoSaju")}
       </button>
     </form>
   );

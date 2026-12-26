@@ -71,11 +71,11 @@ export interface PurchaseRecord {
 const PURCHASES_KEY = "gwansang:purchases:v1";
 export const PURCHASE_EVENT = "gwansang:purchases-updated";
 
-export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
+const PURCHASES_COOKIE = "gwansang_purchases";
+
+function parsePurchases(raw: string | null): Partial<Record<PaidTier, PurchaseRecord>> {
+  if (!raw) return {};
   try {
-    if (typeof window === "undefined") return {};
-    const raw = window.localStorage.getItem(PURCHASES_KEY);
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return parsed as Partial<Record<PaidTier, PurchaseRecord>>;
@@ -84,15 +84,79 @@ export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
   }
 }
 
-export function savePurchase(record: PurchaseRecord): void {
+function readCookie(name: string): string | null {
   try {
-    if (typeof window === "undefined") return;
-    const all = loadPurchases();
-    all[record.tier] = record;
-    window.localStorage.setItem(PURCHASES_KEY, JSON.stringify(all));
-    window.dispatchEvent(new Event(PURCHASE_EVENT));
+    const hit = document.cookie.split("; ").find((c) => c.startsWith(`${name}=`));
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
   } catch {
-    // 저장 공간이 부족하거나 시크릿 모드에서 막힌 경우는 조용히 무시
+    return null;
+  }
+}
+
+export function loadPurchases(): Partial<Record<PaidTier, PurchaseRecord>> {
+  if (typeof window === "undefined") return {};
+  let local: Partial<Record<PaidTier, PurchaseRecord>> = {};
+  try {
+    local = parsePurchases(window.localStorage.getItem(PURCHASES_KEY));
+  } catch {
+    local = {};
+  }
+  // 인앱 브라우저 등에서 localStorage가 비워져도 쿠키 백업으로 결제 상태를 복원합니다.
+  const cookie = parsePurchases(readCookie(PURCHASES_COOKIE));
+  return { ...cookie, ...local };
+}
+
+export function savePurchase(record: PurchaseRecord): void {
+  if (typeof window === "undefined") return;
+  const all = loadPurchases();
+  all[record.tier] = record;
+  const raw = JSON.stringify(all);
+  try {
+    window.localStorage.setItem(PURCHASES_KEY, raw);
+  } catch {
+    // 쿠키 백업이 아래에서 이어받습니다.
+  }
+  try {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${PURCHASES_COOKIE}=${encodeURIComponent(raw)}; Max-Age=${60 * 60 * 24 * 180}; Path=/; SameSite=Lax${secure}`;
+  } catch {
+    // 무시
+  }
+  window.dispatchEvent(new Event(PURCHASE_EVENT));
+}
+
+/* 모바일 리다이렉트 결제 전 대기 기록 — 복귀 파라미터가 누락돼도 완료 처리할 수 있게 */
+const PENDING_KEY = "gwansang:pending-payment:v1";
+export interface PendingPayment {
+  productKey: string;
+  paymentId: string;
+  method: PaymentMethodId;
+  amount: number;
+  createdAt: number;
+}
+export function savePendingPayment(pending: PendingPayment): void {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    // 무시
+  }
+}
+export function loadPendingPayment(): PendingPayment | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingPayment;
+    if (!parsed.paymentId || Date.now() - parsed.createdAt > 60 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+export function clearPendingPayment(): void {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // 무시
   }
 }
 
@@ -106,7 +170,7 @@ export function isTierDirectlyPurchased(
 
 /**
  * `tier` 잠금을 해제해 주는 결제 기록을 찾습니다 (직접 결제 포함).
- * 상위 상품(예: 1년·3·5년 팩)을 결제했으면 그 결제 기록이 하위 기간 리포트도 해제합니다.
+ * 상위 상품(예: 1년·3년)을 결제했으면 그 결제 기록이 하위 기간 리포트도 해제합니다.
  */
 export function getUnlockingPurchase(
   tier: PaidTier,
@@ -119,7 +183,7 @@ export function getUnlockingPurchase(
 
 /**
  * `tier` 가 잠금 해제 상태인지 — 직접 결제했거나 상위 상품을 결제했으면 true.
- * (3·5년 팩 → 1년·6개월·3개월 / 1년 → 6개월·3개월 / 6개월 → 3개월)
+ * (3년 → 1년·3개월 / 1년 → 3개월)
  */
 export function isTierPurchased(
   tier: PaidTier,
@@ -165,13 +229,25 @@ export function buildPurchaseRedirectUrl(
   return url.toString();
 }
 
-function createPaymentId(tier: PaidTier): string {
+function createPaymentId(tier: string): string {
   const random = Math.random().toString(36).slice(2, 8);
   return `gwansang-${tier}-${Date.now()}-${random}`;
 }
 
+export interface GenericPaymentParams {
+  /** paymentId 접두사 (예: gold, counsel) */
+  productKey: string;
+  orderName: string;
+  amount: number;
+  method: PaymentMethodId;
+  customerName?: string;
+  redirectUrl: string;
+}
+
 /** 포트원 V2 브라우저 SDK 로 간편결제(테스트 채널) 결제창을 띄웁니다. */
-export async function requestTierPayment(params: TierPaymentParams): Promise<TierPaymentResult> {
+export async function requestGenericPayment(
+  params: GenericPaymentParams,
+): Promise<TierPaymentResult> {
   const config = getPortOneClientConfig();
   if (!config) {
     return { success: false, message: "결제 설정이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요." };
@@ -180,20 +256,26 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
   if (!channelKey) {
     return { success: false, message: "선택한 결제 수단을 사용할 수 없습니다." };
   }
-  const info = TIMELINE_TIERS[params.tier];
-  if (!info || info.price <= 0) {
+  if (params.amount <= 0) {
     return { success: false, message: "결제할 수 없는 상품입니다." };
   }
 
   try {
     const PortOne = await import("@portone/browser-sdk/v2");
-    const paymentId = createPaymentId(params.tier);
+    const paymentId = createPaymentId(params.productKey);
+    savePendingPayment({
+      productKey: params.productKey,
+      paymentId,
+      method: params.method,
+      amount: params.amount,
+      createdAt: Date.now(),
+    });
     const response = await PortOne.requestPayment({
       storeId: config.storeId,
       channelKey,
       paymentId,
-      orderName: info.orderName,
-      totalAmount: info.price,
+      orderName: params.orderName,
+      totalAmount: params.amount,
       currency: PortOne.PaymentCurrency.KRW,
       payMethod: PortOne.PaymentPayMethod.EASY_PAY,
       // 카카오페이 채널은 간편결제 제공자 지정이 필요하고,
@@ -232,6 +314,46 @@ export async function requestTierPayment(params: TierPaymentParams): Promise<Tie
   }
 }
 
+/** 유료 리포트 티어 결제 */
+export async function requestTierPayment(params: TierPaymentParams): Promise<TierPaymentResult> {
+  const info = TIMELINE_TIERS[params.tier];
+  if (!info || info.price <= 0) {
+    return { success: false, message: "결제할 수 없는 상품입니다." };
+  }
+  return requestGenericPayment({
+    productKey: params.tier,
+    orderName: info.orderName,
+    amount: info.price,
+    method: params.method,
+    customerName: params.customerName,
+    redirectUrl: params.redirectUrl,
+  });
+}
+
+export function buildCounselRedirectUrl(
+  baseUrl: string,
+  method: PaymentMethodId,
+  packId: "single" | "triple" | "extend" = "single",
+): string {
+  const url = new URL("/payment/redirect", baseUrl);
+  url.searchParams.set("product", "counsel");
+  url.searchParams.set("pack", packId);
+  url.searchParams.set("method", method);
+  return url.toString();
+}
+
+export function buildSoulmateRedirectUrl(
+  baseUrl: string,
+  method: PaymentMethodId,
+  packId: "single" | "bundle" = "single",
+): string {
+  const url = new URL("/payment/redirect", baseUrl);
+  url.searchParams.set("product", "soulmate");
+  url.searchParams.set("pack", packId);
+  url.searchParams.set("method", method);
+  return url.toString();
+}
+
 /** 결제 완료 처리 — 구매 기록 저장 · GA 이벤트 · UI 갱신 이벤트 */
 export function completePurchase(params: {
   tier: PaidTier;
@@ -250,6 +372,7 @@ export function completePurchase(params: {
     paidAt: new Date().toISOString(),
   };
   savePurchase(record);
+  clearPendingPayment();
   gaEvent("purchase", {
     tier: params.tier,
     method: record.method,

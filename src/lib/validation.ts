@@ -53,6 +53,7 @@ export const analyzeRequestSchema = z.object({
     .optional()
     .default("overall"),
   demo: z.boolean().optional().default(false),
+  locale: z.enum(["ko", "en", "ja", "zh"]).optional().default("ko"),
 });
 
 export type AnalyzeRequestParsed = z.infer<typeof analyzeRequestSchema>;

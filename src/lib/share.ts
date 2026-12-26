@@ -44,7 +44,7 @@ export function encodeSharePayload(result: Pick<AnalysisResult, "title" | "score
     n: result.profile.name.slice(0, 16),
     t: result.title.slice(0, 60),
     s: Math.max(0, Math.min(100, Math.round(result.score))),
-    a: result.animal.name.slice(0, 24),
+    a: (result.animal.displayName ?? result.animal.name).slice(0, 24),
     e: result.energy.slice(0, 30),
   };
   return toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -92,7 +92,7 @@ export const SHARE_KAKAO_URL = `${SITE_CONFIG.url}/?utm_source=share&utm_medium=
 
 /** 이미지 공유 시 카카오톡이 URL을 버리기에 클립보드에 함께 복사해 두는 추천 멘트 */
 export const SHARE_RECOMMEND_TEXT =
-  "내 관상 결과 3개월 무료로 봤어요! 너도 셀카 한 장으로 바로 봐봐";
+  "내 관상 결과 무료로 봤어요! 너도 셀카 한 장으로 바로 봐봐";
 
 /** 클립보드에 복사할 추천 멘트 + 사이트 링크 */
 export const SHARE_KAKAO_CLIPBOARD_TEXT = `${SHARE_RECOMMEND_TEXT}\n${SHARE_KAKAO_URL}`;

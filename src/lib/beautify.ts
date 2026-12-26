@@ -104,7 +104,11 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 function createBoxMean(w: number, h: number) {
   const stride = w + 1;
   const integral = new Float64Array((w + 1) * (h + 1));
-  return function boxMean(src: Float32Array, radius: number, dst: Float32Array): void {
+  return function* boxMean(
+    src: Float32Array,
+    radius: number,
+    dst: Float32Array,
+  ): Generator<void, void, void> {
     const r = Math.max(1, Math.round(radius));
     integral.fill(0);
     for (let y = 0; y < h; y += 1) {
@@ -116,6 +120,7 @@ function createBoxMean(w: number, h: number) {
         rowSum += src[rowOff + x];
         integral[curOff + x + 1] = integral[prevOff + x + 1] + rowSum;
       }
+      if ((y & 63) === 63) yield;
     }
     for (let y = 0; y < h; y += 1) {
       const y0 = y - r < 0 ? 0 : y - r;
@@ -134,6 +139,7 @@ function createBoxMean(w: number, h: number) {
           integral[top + x0];
         dst[rowOff + x] = sum / (rowH * (x1 - x0 + 1));
       }
+      if ((y & 63) === 63) yield;
     }
   };
 }
@@ -182,50 +188,59 @@ interface ModeConfig {
   tintB: number;
   /** 하이라이트 블룸(소프트 글로우) 강도 0~1 */
   bloom: number;
+  /** 입술 붉은기/채도 강화 0~1 (스노우 립 틴트) */
+  lipBoost: number;
+  /** 눈동자·속눈썹 어두운 디테일 강화 0~1 */
+  eyeBoost: number;
+  /** 볼 홍조(블러셔) 강도 0~1 */
+  blush: number;
 }
 
 const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
   // ✨ 화사뷰티 — 맑은 피치/로즈 톤 피부 리프트 + 부드러운 글로우 + 생기 있는 혈색
   radiant: {
-    smoothRadius: 6,
-    smoothEps: 125,
-    smoothStrength: 0.9,
-    chromaRadius: 7,
-    chromaSmooth: 0.55,
-    sharpenGlobal: 0.22,
-    featureSharpen: 0.62,
-    clarityAmount: 0.06,
-    curvePower: 0.925,
+    smoothRadius: 9,
+    smoothEps: 280,
+    smoothStrength: 0.93,
+    chromaRadius: 9,
+    chromaSmooth: 0.7,
+    sharpenGlobal: 0.2,
+    featureSharpen: 0.8,
+    clarityAmount: 0.05,
+    curvePower: 0.92,
     contrast: 1.0,
-    skinLift: 7.5,
-    shadowLift: 6.5,
-    shine: 14,
+    skinLift: 9,
+    shadowLift: 7,
+    shine: 10,
     shineDamp: 0,
-    skinCr: 3.4,
-    skinCb: -0.8,
-    globalCr: 0.5,
-    globalCb: -0.2,
-    skinSat: 0.07,
-    globalSat: 0.04,
-    tintR: 1.2,
-    tintG: 0.4,
-    tintB: 1.4,
-    bloom: 1.0,
+    skinCr: 2.2,
+    skinCb: -0.4,
+    globalCr: 0.2,
+    globalCb: -0.1,
+    skinSat: 0.05,
+    globalSat: 0.02,
+    tintR: 0.6,
+    tintG: 0.3,
+    tintB: 0.8,
+    bloom: 0.5,
+    lipBoost: 0.45,
+    eyeBoost: 0.6,
+    blush: 0.22,
   },
   // 💎 샤프뷰티 — 핑크기 없이 깨끗한 뉴트럴-쿨 톤 + 잡티 정리 + 이목구비·윤곽 입체감
   sharp: {
-    smoothRadius: 6,
-    smoothEps: 175,
-    smoothStrength: 0.92,
-    chromaRadius: 7,
-    chromaSmooth: 0.65,
+    smoothRadius: 9,
+    smoothEps: 380,
+    smoothStrength: 0.97,
+    chromaRadius: 9,
+    chromaSmooth: 0.8,
     sharpenGlobal: 0.38,
-    featureSharpen: 0.88,
-    clarityAmount: 0.16,
+    featureSharpen: 1.25,
+    clarityAmount: 0.22,
     curvePower: 0.985,
     contrast: 1.05,
-    skinLift: 4.5,
-    shadowLift: 3,
+    skinLift: 8,
+    shadowLift: 6,
     shine: 0,
     shineDamp: 8,
     skinCr: -3.0,
@@ -238,22 +253,25 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
     tintG: 0,
     tintB: 1.4,
     bloom: 0,
+    lipBoost: 0.45,
+    eyeBoost: 1.0,
+    blush: 0.15,
   },
   // 🌟 내추럴 — 남녀 모두 자연스럽고 깔끔한 균형 보정
   natural: {
-    smoothRadius: 6,
-    smoothEps: 100,
-    smoothStrength: 0.78,
-    chromaRadius: 7,
-    chromaSmooth: 0.45,
+    smoothRadius: 9,
+    smoothEps: 240,
+    smoothStrength: 0.92,
+    chromaRadius: 9,
+    chromaSmooth: 0.65,
     sharpenGlobal: 0.2,
-    featureSharpen: 0.52,
+    featureSharpen: 0.8,
     clarityAmount: 0.07,
-    curvePower: 0.965,
+    curvePower: 0.93,
     contrast: 1.0,
-    skinLift: 5.5,
-    shadowLift: 4,
-    shine: 5,
+    skinLift: 10,
+    shadowLift: 8,
+    shine: 10,
     shineDamp: 0,
     skinCr: 1.8,
     skinCb: -0.3,
@@ -265,6 +283,9 @@ const MODE_CONFIG: Record<ProcessedMode, ModeConfig> = {
     tintG: 0.5,
     tintB: 0.5,
     bloom: 0.45,
+    lipBoost: 0.6,
+    eyeBoost: 0.65,
+    blush: 0.35,
   },
 };
 
@@ -286,12 +307,12 @@ function buildToneLut(power: number, contrast: number): Uint8ClampedArray {
  * RGBA 픽셀 버퍼(data, 길이 w*h*4)를 제자리에서 뷰티 보정합니다.
  * mode === "original" 이면 아무것도 하지 않습니다.
  */
-export function applyBeautyPipeline(
+function* beautyPipelineStages(
   data: Uint8ClampedArray,
   width: number,
   height: number,
   mode: BeautyMode,
-): void {
+): Generator<void, void, void> {
   if (mode === "original") return;
   const w = Math.floor(width);
   const h = Math.floor(height);
@@ -320,6 +341,7 @@ export function applyBeautyPipeline(
 
   // 1) RGB → YCbCr (BT.601 full range)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const r = data[p];
     const g = data[p + 1];
     const b = data[p + 2];
@@ -340,6 +362,7 @@ export function applyBeautyPipeline(
     const invW = 1 / w;
     const invH = 1 / h;
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const cy = (y + 0.5) * invH - 0.46;
       const cyTerm = (cy * cy) / (2 * 0.4 * 0.4);
       const rowOff = y * w;
@@ -350,31 +373,33 @@ export function applyBeautyPipeline(
         const yy = Y[i];
         // 고전적인 YCbCr 피부 범위(Cb 77~127, Cr 133~173)를 여유 있게 넓힌 소프트 밴드
         let m =
-          smoothstep(68, 84, cb) *
-          (1 - smoothstep(122, 136, cb)) *
-          smoothstep(128, 142, cr) *
-          (1 - smoothstep(168, 184, cr)) *
+          smoothstep(60, 78, cb) *
+          (1 - smoothstep(126, 142, cb)) *
+          smoothstep(120, 134, cr) *
+          (1 - smoothstep(176, 192, cr)) *
           smoothstep(20, 44, yy) *
-          (1 - smoothstep(236, 252, yy)) *
-          smoothstep(2, 20, cr - cb);
+          (1 - smoothstep(244, 255, yy)) *
+          smoothstep(-4, 14, cr - cb);
         if (m > 0) {
           // 배경/모서리의 우연한 살구색을 줄이기 위한 완만한 중앙 가중치
           const cx = (x + 0.5) * invW - 0.5;
-          const prior = 0.6 + 0.4 * Math.exp(-((cx * cx) / (2 * 0.36 * 0.36) + cyTerm));
+          const prior = 0.78 + 0.22 * Math.exp(-((cx * cx) / (2 * 0.36 * 0.36) + cyTerm));
           m *= prior;
         }
         skin[i] = m;
       }
     }
     // 마스크 가장자리를 부드럽게 (배경↔얼굴 경계에서 보정이 튀지 않도록). 박스 필터는 제자리 적용 가능
-    boxMean(skin, rMask, skin);
+    yield* boxMean(skin, rMask, skin);
   }
 
+  yield;
   // 3) 이목구비(엣지 + 어두운 디테일) 마스크
   const feature = new Float32Array(n);
   {
-    boxMean(Y, rLocal, meanY);
+    yield* boxMean(Y, rLocal, meanY);
     for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
       const yUp = y > 0 ? y - 1 : 0;
       const yDn = y < h - 1 ? y + 1 : h - 1;
       const rowOff = y * w;
@@ -397,19 +422,22 @@ export function applyBeautyPipeline(
       }
     }
     // 마스크 페더링 (제자리 적용)
-    boxMean(feature, rFeather, feature);
+    yield* boxMean(feature, rFeather, feature);
   }
 
+  yield;
   // 4) Guided Filter(자기 유도) 엣지 보존 피부 스무딩
   {
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const v = Y[i];
       scratch[i] = v * v;
     }
-    boxMean(Y, rSmooth, meanI); // meanI
-    boxMean(scratch, rSmooth, meanII); // meanII
+    yield* boxMean(Y, rSmooth, meanI); // meanI
+    yield* boxMean(scratch, rSmooth, meanII); // meanII
     // a = var / (var + eps), b = mean * (1 - a) → meanI=a, meanII=b
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const m = meanI[i];
       let variance = meanII[i] - m * m;
       if (variance < 0) variance = 0;
@@ -417,9 +445,10 @@ export function applyBeautyPipeline(
       meanI[i] = a;
       meanII[i] = m * (1 - a);
     }
-    boxMean(meanI, rSmooth, scratch); // meanA
-    boxMean(meanII, rSmooth, meanY); // meanB (재사용)
+    yield* boxMean(meanI, rSmooth, scratch); // meanA
+    yield* boxMean(meanII, rSmooth, meanY); // meanB (재사용)
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const smoothed = scratch[i] * Y[i] + meanY[i];
       const sk = skin[i];
       if (sk <= 0.001) continue;
@@ -429,11 +458,13 @@ export function applyBeautyPipeline(
     }
   }
 
+  yield;
   // 5) 색차(Cb/Cr) 스무딩 — 붉은기 얼룩/혈색 번짐을 피부 안에서만 정리
   {
-    boxMean(Cb, rChroma, meanI);
-    boxMean(Cr, rChroma, meanII);
+    yield* boxMean(Cb, rChroma, meanI);
+    yield* boxMean(Cr, rChroma, meanII);
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const weight = skin[i] * cfg.chromaSmooth;
       if (weight <= 0.001) continue;
       Cb[i] += (meanI[i] - Cb[i]) * weight;
@@ -441,11 +472,13 @@ export function applyBeautyPipeline(
     }
   }
 
+  yield;
   // 6) 이목구비 미세 또렷함 (Unsharp Mask + Clarity)
   {
-    boxMean(Y, rSharp, meanI); // blurFine
-    boxMean(Y, rClarity, meanII); // blurMid
+    yield* boxMean(Y, rSharp, meanI); // blurFine
+    yield* boxMean(Y, rClarity, meanII); // blurMid
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const f = feature[i];
       const sk = skin[i];
       const detail = Y[i] - meanI[i]; // 고주파 미세 디테일
@@ -463,9 +496,69 @@ export function applyBeautyPipeline(
     }
   }
 
+
+  yield;
+  // 6.5) 스노우급 포인트 보정 — 입술 틴트 · 눈 또렷함 · 볼 홍조
+  {
+    // 입술: 피부보다 Cr가 확실히 높은 영역만 소프트 마스크로 잡아 붉은기/채도 강화
+    // 눈: feature 마스크 중 어두운 디테일(눈동자·속눈썹·눈썹)을 살짝 더 어둡고 선명하게
+    // 볼: 얼굴 중앙 양쪽 볼 위치 가우시안으로 은은한 홍조
+    const invW2 = 1 / w;
+    const invH2 = 1 / h;
+    for (let y = 0; y < h; y += 1) {
+      if ((y & 63) === 63) yield;
+      const ny = (y + 0.5) * invH2;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x += 1) {
+        const i = rowOff + x;
+        const nx = (x + 0.5) * invW2;
+        // 입술 마스크: Cr 높음 + Cb 낮음 + 중간 밝기 + 얼굴 하단 중앙 부근
+        const lip =
+          smoothstep(150, 172, Cr[i]) *
+          (1 - smoothstep(112, 126, Cb[i])) *
+          smoothstep(30, 60, Y[i]) *
+          (1 - smoothstep(205, 235, Y[i])) *
+          smoothstep(0.48, 0.6, ny) *
+          (1 - smoothstep(0.86, 0.96, ny)) *
+          (1 - smoothstep(0.2, 0.34, Math.abs(nx - 0.5)));
+        if (lip > 0.01 && cfg.lipBoost > 0) {
+          const wgt = lip * cfg.lipBoost;
+          Cr[i] += (Cr[i] - 128) * 0.32 * wgt + 4.5 * wgt;
+          Cb[i] -= 2.5 * wgt;
+          Y[i] -= 3 * wgt; // 살짝 어둡게 해 입술 윤곽 강조
+        }
+        // 눈 디테일: 어두운 feature를 더 깊게
+        if (cfg.eyeBoost > 0) {
+          const darkDetail = feature[i] * (1 - smoothstep(70, 150, Y[i]));
+          if (darkDetail > 0.01) {
+            Y[i] -= 14 * cfg.eyeBoost * darkDetail * (Y[i] / 255 + 0.25);
+          }
+        }
+        // 볼 홍조: 양쪽 볼 가우시안
+        if (cfg.blush > 0 && skin[i] > 0.05) {
+          const dy = (ny - 0.58) / 0.11;
+          const dxL = (nx - 0.3) / 0.13;
+          const dxR = (nx - 0.7) / 0.13;
+          const g = Math.max(
+            Math.exp(-(dxL * dxL + dy * dy)),
+            Math.exp(-(dxR * dxR + dy * dy)),
+          );
+          const wgt = g * skin[i] * cfg.blush;
+          if (wgt > 0.01) {
+            Cr[i] += 6.5 * wgt;
+            Cb[i] -= 1.5 * wgt;
+            Y[i] += 2 * wgt;
+          }
+        }
+      }
+    }
+  }
+
+  yield;
   // 7) 톤/혈색/광택 보정
   const lut = buildToneLut(cfg.curvePower, cfg.contrast);
   for (let i = 0; i < n; i += 1) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const sk = skin[i];
     const rawY = Y[i];
     const idx = rawY < 0 ? 0 : rawY > 255 ? 255 : rawY | 0;
@@ -499,19 +592,23 @@ export function applyBeautyPipeline(
     Cb[i] = cb2;
   }
 
+  yield;
   // 8) 하이라이트 블룸(소프트 글로우) — radiant/natural 만
   let glow: Float32Array | null = null;
   if (cfg.bloom > 0) {
     for (let i = 0; i < n; i += 1) {
+      if ((i & 0x1ffff) === 0x1ffff) yield;
       const v = (Y[i] - 178) / 70;
       meanI[i] = v <= 0 ? 0 : v >= 1 ? 1 : v;
     }
     glow = meanII;
-    boxMean(meanI, rBloom, glow);
+    yield* boxMean(meanI, rBloom, glow);
   }
 
+  yield;
   // 9) YCbCr → RGB (+ 전역 틴트 + 블룸 스크린 합성)
   for (let i = 0, p = 0; i < n; i += 1, p += 4) {
+    if ((i & 0x1ffff) === 0x1ffff) yield;
     const yy = Y[i];
     const cb = Cb[i] - 128;
     const cr = Cr[i] - 128;
@@ -540,18 +637,72 @@ export function applyBeautyPipeline(
   }
 }
 
+/** 동기 실행 (공유 카드 등) */
+export function applyBeautyPipeline(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mode: BeautyMode,
+): void {
+  for (const _ of beautyPipelineStages(data, width, height, mode)) {
+    // 단계 사이 양보 없이 끝까지 실행
+  }
+}
+
+/**
+ * 비동기 실행 (미리보기): 파이프라인이 잘게 쪼개 양보 지점을 내주면
+ * 약 8ms 이상 연속으로 돌았을 때만 실제로 이벤트 루프에 양보합니다.
+ * 원본 사진이 화면에 그대로 떠 있는 동안 백그라운드에서 계산되므로,
+ * 메인 스레드가 오래 막혀 흰 화면으로 번쩍이는 현상을 막습니다.
+ */
+export async function applyBeautyPipelineAsync(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mode: BeautyMode,
+): Promise<void> {
+  let lastYield = performance.now();
+  for (const _ of beautyPipelineStages(data, width, height, mode)) {
+    const now = performance.now();
+    if (now - lastYield >= 4) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* 이미지/canvas 연동                                                   */
 /* ------------------------------------------------------------------ */
 
-export const PREVIEW_MAX_SIDE = 900;
+// 미리보기 연산량을 줄여 촬영 직후 메인 스레드 부담을 낮춥니다 (화면 표시 크기 대비 충분한 해상도).
+export const PREVIEW_MAX_SIDE = 384;
 
 export function loadPhotoForCanvas(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.decoding = "async";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("photo load failed"));
     img.src = dataUrl;
+  });
+}
+
+/** canvas를 비동기로 JPEG 인코딩해 data URL로 돌려줍니다 (동기 toDataURL 회피). */
+async function encodeCanvasJpeg(canvas: HTMLCanvasElement, quality: number): Promise<string> {
+  const blob = await new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((b) => resolve(b), "image/jpeg", quality);
+    } else {
+      resolve(null);
+    }
+  });
+  if (!blob) return canvas.toDataURL("image/jpeg", quality);
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("photo encode failed"));
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -575,7 +726,7 @@ function roundedRectPath(
 
 /**
  * 미리보기용: 원본(압축본) data URL 에 뷰티 엔진을 적용해 data URL 로 돌려줍니다.
- * - 최대 변을 maxSide(기본 900px) 이하로 제한해 0.3초 이내 처리.
+ * - 최대 변을 maxSide(기본 600px) 이하로 제한해 백그라운드에서 시간 분할 처리.
  * - mode === "original" 이면 원본 data URL을 그대로 반환.
  * - 픽셀 접근이 막히면(테인트 캔버스 등) 원본을 그대로 반환.
  */
@@ -585,6 +736,11 @@ export async function renderBeautifiedPreview(
   options?: { maxSide?: number; quality?: number },
 ): Promise<string> {
   if (mode === "original") return dataUrl;
+  // 원본 미리보기가 화면에 먼저 그려진 뒤 백그라운드에서 보정을 시작합니다.
+  // (작은 썸네일 연산은 가벼워 지연 없이 바로 처리)
+  if (!options?.maxSide || options.maxSide > 224) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 350));
+  }
   const img = await loadPhotoForCanvas(dataUrl);
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
@@ -601,18 +757,45 @@ export async function renderBeautifiedPreview(
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return dataUrl;
 
+  // 그리기 실패 시 투명/흰 캔버스가 화면을 대체하지 않도록 어두운 배경을 먼저 깝니다.
+  ctx.fillStyle = "#07040f";
+  ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, w, h);
 
+  const statsOf = (data: Uint8ClampedArray) => {
+    let sum = 0;
+    let sumSq = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      sum += v;
+      sumSq += v * v;
+      n += 1;
+    }
+    const mean = n ? sum / n : 0;
+    return { mean, std: Math.sqrt(Math.max(0, sumSq / Math.max(1, n) - mean * mean)) };
+  };
+
   try {
     const imageData = ctx.getImageData(0, 0, w, h);
-    applyBeautyPipeline(imageData.data, w, h, mode);
+    const before = statsOf(imageData.data);
+    // 입력 캔버스 자체가 단색(그리기 실패)이면 보정본을 만들지 않고 원본 유지
+    if (before.std < 2) return dataUrl;
+    await applyBeautyPipelineAsync(imageData.data, w, h, mode);
+    const after = statsOf(imageData.data);
+    // 보정 결과가 하얗게 날아가거나 단색이 됐으면 화면에 올리지 않고 원본 유지
+    if (after.std < 2 || (after.mean > 245 && before.mean < 200)) return dataUrl;
     ctx.putImageData(imageData, 0, 0);
   } catch {
     return dataUrl;
   }
-  return canvas.toDataURL("image/jpeg", options?.quality ?? 0.9);
+  try {
+    return await encodeCanvasJpeg(canvas, options?.quality ?? 0.9);
+  } catch {
+    return dataUrl;
+  }
 }
 
 /**
@@ -717,4 +900,30 @@ export function drawBeautifiedPortrait(
   ctx.shadowBlur = 18;
   ctx.stroke();
   ctx.restore();
+}
+
+export function beautyLabel(mode: BeautyMode, locale: string): { chip: string; name: string; tagline: string } {
+  const preset = beautyPreset(mode);
+  if (locale === "ko") return preset;
+  const table: Record<string, Record<string, { chip: string; name: string; tagline: string }>> = {
+    en: {
+      radiant: { chip: "✨ Glow", name: "Glow Beauty", tagline: "Clear peach-rose tone lift with soft radiance" },
+      sharp: { chip: "💎 Sharp", name: "Sharp Beauty", tagline: "Clean neutral-cool tone, clearer features and contour" },
+      natural: { chip: "🌟 Natural", name: "Natural", tagline: "Balanced retouch that looks clean and natural for everyone" },
+      original: { chip: "Original", name: "Original", tagline: "Your photo without retouching" },
+    },
+    ja: {
+      radiant: { chip: "✨ 華やか", name: "華やかビューティー", tagline: "澄んだピーチ・ローズトーンと柔らかな輝き" },
+      sharp: { chip: "💎 シャープ", name: "シャープビューティー", tagline: "クリーンなニュートラルクールトーン、はっきりした輪郭" },
+      natural: { chip: "🌟 ナチュラル", name: "ナチュラル", tagline: "誰でも自然できれいに見えるバランス補正" },
+      original: { chip: "原本", name: "原本", tagline: "補正なしの元の写真" },
+    },
+    zh: {
+      radiant: { chip: "✨ 亮丽", name: "亮丽美颜", tagline: "清透蜜桃玫瑰色调与柔和光泽" },
+      sharp: { chip: "💎 清晰", name: "清晰美颜", tagline: "干净中性冷色调，五官轮廓更清晰" },
+      natural: { chip: "🌟 自然", name: "自然", tagline: "男女都自然干净的平衡修图" },
+      original: { chip: "原图", name: "原图", tagline: "未修图的原照片" },
+    },
+  };
+  return table[locale]?.[mode] ?? preset;
 }
