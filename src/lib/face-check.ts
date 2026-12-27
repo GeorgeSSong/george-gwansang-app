@@ -13,7 +13,7 @@
 
 export interface ClientFaceCheckResult {
   ok: boolean;
-  reason?: "blank" | "no_face" | "landscape";
+  reason?: "blank" | "no_face" | "landscape" | "multiple_faces";
   detail?: string;
 }
 
@@ -211,6 +211,13 @@ export async function checkHumanFaceOnClient(dataUrl: string): Promise<ClientFac
 
     // 2) FaceDetector 지원 브라우저(주로 Chrome·Android)에서는 감지 결과 활용
     const detector = await runFaceDetector(canvas);
+    if (detector.faces >= 2) {
+      return {
+        ok: false,
+        reason: "multiple_faces",
+        detail: "여러 사람의 얼굴이 보여요. 한 사람만 찍어 주세요.",
+      };
+    }
     if (detector.faces > 0) return { ok: true };
 
     // 3) 풍경(하늘·초목) 위주이면서 피부색 근거가 사실상 없는 사진

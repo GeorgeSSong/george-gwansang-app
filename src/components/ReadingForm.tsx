@@ -26,6 +26,8 @@ import { checkHumanFaceOnClient } from "@/lib/face-check";
 import {
   FACE_REJECTION_CODE,
   FACE_REJECTION_MESSAGE,
+  MULTIPLE_FACES_CODE,
+  MULTIPLE_FACES_MESSAGE,
   FACE_REJECTION_TIP,
   FACE_REJECTION_TITLE,
   sanitizeRejectionDetail,
@@ -371,8 +373,8 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
             setRetryPhoto(prepared);
             setPhotoPending(false);
             setFaceRejection({
-              code: FACE_REJECTION_CODE,
-              message: FACE_REJECTION_MESSAGE,
+              code: verdict.reason === "multiple_faces" ? MULTIPLE_FACES_CODE : FACE_REJECTION_CODE,
+              message: verdict.reason === "multiple_faces" ? MULTIPLE_FACES_MESSAGE : FACE_REJECTION_MESSAGE,
               detail: verdict.detail ?? null,
               source: "client",
               reason: verdict.reason,
@@ -509,7 +511,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         | null;
 
       // 2차 사람 얼굴 검증 반려 — 결과 화면으로 넘어가지 않고 촬영·업로드 화면에 안내
-      if (response.status === 422 || data?.code === FACE_REJECTION_CODE) {
+      if (response.status === 422 || data?.code === FACE_REJECTION_CODE || data?.code === MULTIPLE_FACES_CODE) {
         setSubmitting(false);
         setRetryPhoto(null);
         beautyCacheRef.current = null;
@@ -517,7 +519,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         setPhoto(null);
         setOverlaySrc(null);
         setFaceRejection({
-          code: FACE_REJECTION_CODE,
+          code: data?.code === MULTIPLE_FACES_CODE ? MULTIPLE_FACES_CODE : FACE_REJECTION_CODE,
           message: data?.error || FACE_REJECTION_MESSAGE,
           detail: sanitizeRejectionDetail(data?.detail),
           source: "server",
@@ -596,6 +598,26 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
         </div>
       ) : null}
 
+      {faceRejection ? (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 px-6" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#17131f] p-6 text-center shadow-2xl">
+            <p aria-hidden="true" className="text-3xl">📷</p>
+            <p className="mt-3 text-[15px] font-bold leading-relaxed text-white">{t("rejectPopup")}</p>
+            {faceRejection.detail ? (
+              <p className="mt-2 text-[12px] leading-relaxed text-white/55">{faceRejection.detail}</p>
+            ) : null}
+            <button
+              type="button"
+              autoFocus
+              onClick={() => { setFaceRejection(null); openCamera(); }}
+              className="btn-primary mt-5 w-full text-[14px]"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <form onSubmit={handleSubmit} className="mt-5 space-y-5" noValidate>
         {/* 1. 얼굴 사진 */}
         <section ref={photoSectionRef} className="glass-strong p-4">
@@ -614,10 +636,10 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
               className="mt-3 rounded-2xl border border-rose-400/45 bg-rose-500/10 px-4 py-3.5"
             >
               <p className="flex items-center gap-2 text-[13.5px] font-extrabold text-rose-100">
-                <span aria-hidden="true">📷</span> {t("rejectTitle")}
+                <span aria-hidden="true">📷</span> {t(faceRejection.code === MULTIPLE_FACES_CODE ? "rejectMultiTitle" : "rejectTitle")}
               </p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-rose-50/85">
-                {t("rejectDesc")}
+                {t(faceRejection.code === MULTIPLE_FACES_CODE ? "rejectMultiDesc" : "rejectDesc")}
               </p>
               {faceRejection.detail ? (
                 <p className="mt-1 text-[11px] leading-relaxed text-rose-100/70">
@@ -640,7 +662,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
                   {t("chooseOther")}
                 </button>
               </div>
-              {faceRejection.source === "client" && retryPhoto ? (
+              {faceRejection.source === "client" && faceRejection.code !== MULTIPLE_FACES_CODE && retryPhoto ? (
                 <button
                   type="button"
                   onClick={continueWithRejectedPhoto}

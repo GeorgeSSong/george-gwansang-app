@@ -4,6 +4,8 @@ import { buildDemoAnalysis } from "@/lib/demo-analysis";
 import {
   FACE_REJECTION_CODE,
   FACE_REJECTION_MESSAGE,
+  MULTIPLE_FACES_CODE,
+  MULTIPLE_FACES_MESSAGE,
   sanitizeRejectionDetail,
 } from "@/lib/face-rejection";
 import { analyzeWithOpenAi, FaceRejectedError, OpenAiError } from "@/lib/openai";
@@ -168,8 +170,8 @@ export async function POST(request: Request) {
         console.warn("[api/analyze] 사람 얼굴 아님 반려:", detail ?? "사유 미제공");
         return NextResponse.json(
           {
-            error: FACE_REJECTION_MESSAGE,
-            code: FACE_REJECTION_CODE,
+            error: error.kind === "multiple_faces" ? MULTIPLE_FACES_MESSAGE : FACE_REJECTION_MESSAGE,
+            code: error.kind === "multiple_faces" ? MULTIPLE_FACES_CODE : FACE_REJECTION_CODE,
             detail,
           },
           { status: 422, headers: NO_STORE },
