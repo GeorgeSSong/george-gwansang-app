@@ -43,7 +43,7 @@ export class FaceRejectedError extends Error {
  */
 function readHumanFaceVerdict(parsed: unknown): { isHumanFace: boolean; reason: string | null; kind: "no_face" | "multiple_faces" } {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { isHumanFace: true, reason: null, kind: "no_face" };
+    return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" };
   }
   const obj = parsed as Record<string, unknown>;
   const rawFlag = obj.isHumanFace ?? obj.is_human_face ?? obj.humanFace;
@@ -51,6 +51,7 @@ function readHumanFaceVerdict(parsed: unknown): { isHumanFace: boolean; reason: 
   const reason =
     typeof rawReason === "string" && rawReason.trim() ? rawReason.trim().slice(0, 120) : null;
   const rawReasonPresent = reason !== null;
+  void rawReasonPresent;
 
   const isFalse =
     rawFlag === false || (typeof rawFlag === "string" && rawFlag.trim().toLowerCase() === "false");
@@ -65,9 +66,10 @@ function readHumanFaceVerdict(parsed: unknown): { isHumanFace: boolean; reason: 
     (typeof obj.summary === "string" && obj.summary.trim().length > 0) ||
     (Array.isArray(obj.features) && obj.features.length > 0) ||
     (typeof obj.fortunes === "object" && obj.fortunes !== null);
+  void hasReportBody;
   const isTrue = rawFlag === true || (typeof rawFlag === "string" && rawFlag.trim().toLowerCase() === "true");
-  if (!isTrue && !hasReportBody && rawReasonPresent) {
-    return { isHumanFace: false, reason, kind: "no_face" };
+  if (!isTrue) {
+    return { isHumanFace: false, reason: reason ?? "한 사람의 얼굴이 온전히 보이지 않아요.", kind: "no_face" };
   }
   return { isHumanFace: true, reason: null, kind: "no_face" };
 }
@@ -95,7 +97,7 @@ const SYSTEM_PROMPT = `당신은 대한민국 2030 세대에게 사랑받는 세
 [반드시 지킬 원칙]
 0. [사람 얼굴 판별 — 관상보다 먼저]
    - 첨부 이미지를 보자마자 '실제 사람의 얼굴'이 식별 가능하게 담겨 있는지 먼저 판별합니다.
-   - 눈·코·입이 식별되는 실제 사람의 얼굴이 사진 안에 보이면 관상 리포트를 정상 작성하고, 응답 JSON 맨 위에 "isHumanFace": true, "rejectionReason": "" 를 넣습니다. 전신·상반신 사진이나 얼굴이 화면에서 차지하는 비율이 작은 경우, 단, 식별 가능한 얼굴이 2명 이상이면 false 입니다(아래 참조).
+   - 실제 사람 딱 1명의 얼굴 전체(이마·양쪽 눈·코·입·턱)가 프레임 안에 온전히, 충분히 크게 보일 때만 관상 리포트를 작성하고 "isHumanFace": true 를 넣습니다.
    - 아래에 해당하면 관상 결과를 절대 지어내지 말고, 다른 키는 하나도 쓰지 않은채 {"isHumanFace": false, "rejectionReason": "짧은 한국어 사유"} JSON 하나만 반환합니다.
      · 동물·반려동물(강아지, 고양이, 새, 물고기, 곤충 등)
      · 사물·음식·제품·식물·꽃·차량·건물·전자기기
@@ -105,8 +107,8 @@ const SYSTEM_PROMPT = `당신은 대한민국 2030 세대에게 사랑받는 세
      · 얼굴이 마스크·선글라스·손·머리카락 등으로 완전히 가려졌거나, 얼굴이 프레임 밖이거나 너무 작고 흐려 이목구비를 읽을 수 없는 사진
      · 빈 이미지·단색 이미지·완전히 깨진 이미지
      · 식별 가능한 실제 사람 얼굴이 2명 이상인 사진 (커플·단체 사진). 이때 rejectionReason 은 "여러 사람이 함께 나왔어요. 한 사람만 찍어 주세요" 로 하고 faceCount 에 얼굴 수를 넣습니다. 배경에 작고 흐릿해 식별할 수 없는 행인은 세지 않습니다.
-   - 반대로 실제 사람의 얼굴이 조금이라도 분명하게 보이면(반측면, 안경·모자 착용, 화장, 어두운 조명, 약간 흐릿함, 셀카 각도, 전신·상반신 사진, 사진 속에 식별 가능한 얼굴이 한 명뿐인 경우) 반드시 "isHumanFace": true 로 통과시킵니다. 정상적인 사람 사진을 반려하지 마세요.
-   - 확실하지 않으면 true 로 판단합니다. 반려는 사람 얼굴이 전혀 없거나 식별 가능한 얼굴이 2명 이상일 때만 합니다.
+   - 얼굴 일부만 보이거나 프레임 가장자리에서 잘린 경우, 얼굴이 작아 이목구비를 읽기 어려운 경우, 사물·풍경이 주 피사체인 경우는 얼굴 일부가 보여도 반드시 false 입니다. 안경·화장·셀카 각도는 얼굴 전체가 보이면 통과합니다.
+   - 확실하지 않으면 false 로 판단합니다. 한 사람의 얼굴 전체가 온전히 보인다고 확신할 때만 true 입니다.
    - rejectionReason 은 2~40자의 다정한 한국어 한 문장으로 무엇이 문제인지 짧게 적습니다. (예: "강아지 사진이라 사람 얼굴이 보이지 않아요")
 1. 사진에서 실제로 관찰 가능한 인상 특징(얼굴형, 눈매·눈썹, 코, 입술, 턱선, 삼정 균형, 표정 분위기 등)을 근거로 설명합니다. 사진에 보이지 않는 것(성격 단정, 직업, 질병, 임신, 나이 추정 등)은 단언하지 않습니다.
 2. 나이·체중·피부색·외모 평가 등 민감한 추정이나 부정적 단정은 하지 않습니다. 외모를 우열로 평가하지 말고, 모든 인상을 존중하며 긍정적으로 해석합니다.
@@ -124,7 +126,7 @@ function buildUserPromptText(
   const callName = honorificName(request.name);
   const hasSaju = Boolean(saju);
   const preGateNote = options?.preGatePassed
-    ? "- 이 사진은 서버 사전 얼굴 판별에서 실제 사람 얼굴로 확인되었습니다. 사진에서 관찰 가능한 얼굴 특징(얼굴형·이목구비·분위기)을 바탕으로 리포트를 작성하고, 응답 맨 위에 \"isHumanFace\": true, \"rejectionReason\": \"\" 를 반드시 넣으세요. 그래도 사진에 사람 얼굴이 전혀 보이지 않는다면 {\"isHumanFace\": false, \"rejectionReason\": \"짧은 한국어 사유\"} 만 반환하세요.\n"
+    ? "- 이 사진은 서버 사전 얼굴 판별에서 실제 사람 얼굴로 확인되었습니다. 사진에서 관찰 가능한 얼굴 특징(얼굴형·이목구비·분위기)을 바탕으로 리포트를 작성하고, 응답 맨 위에 \"isHumanFace\": true, \"rejectionReason\": \"\" 를 반드시 넣으세요. 그래도 한 사람의 얼굴 전체가 온전히 보이지 않는다면 {\"isHumanFace\": false, \"rejectionReason\": \"짧은 한국어 사유\"} 만 반환하세요.\n"
     : "";
   const fixedAnimalNote = options?.fixedAnimal
     ? `- [동물상 고정] 기본 동물상은 얼굴 구조 전용 판정으로 "${options.fixedAnimal}"으로 확정됐습니다. animal.name 은 반드시 "${options.fixedAnimal}"으로 쓰고 다른 동물로 바꾸지 마세요. animal.reason 은 이 동물의 근거가 되는 얼굴 구조 특징(얼굴형·눈·코·입 비율)으로 쓰고, modifier/expression 만 사진 속 표정으로 고르세요.\n`
@@ -270,31 +272,25 @@ ${hasSaju ? "" : "- 사주·오행·간지·띠·나이·세운 등 생년월일
  * - 관상 리포트용 거대한 스키마와 분리된 짧은 판별 전용 호출이라 정확도가 높고,
  *   정상 사진을 오탐으로 반려하지 않도록 기준을 보수적으로 적었습니다.
  */
-const FACE_GATE_SYSTEM_PROMPT = `당신은 관상 분석 전에 사진에 '실제 사람의 얼굴'이 있는지 판별하는 검증기입니다.
-isHumanFace 를 아래 기준으로 판정하세요.
-- true: 사진 안에 실제 사람의 얼굴(눈·코·입이 식별 가능)이 보이면 항상 true.
-  · 전신·상반신 사진, 셀카 각도, 얼굴이 화면에서 차지하는 비율이 작은 경우, 식별 가능한 얼굴이 정확히 1명일 때만 true.
-  · 반측면, 안경·모자 착용, 화장, 어두운 조명, 약간 흐린 사진도 얼굴이 분명하면 true.
-- false: 다음에 해당할 때만 false.
-  · 동물·반려동물(강아지, 고양이, 새, 물고기, 곤충 등)
-  · 사물·음식·제품·식물·꽃·차량·건물·전자기기
-  · 풍경·하늘·바다·산·길·실내 배경 (사람 얼굴이 없는 사진)
-  · 글자·문서·화면 캡처·QR코드·로고·차트·그래프
-  · 만화·애니메이션·게임 캐릭터·일러스트·인형·마네킹·조각상·가면
-  · 얼굴이 마스크·선글라스·손·머리카락 등으로 완전히 가려진 사진, 얼굴이 프레임 밖이거나 너무 작고 흐려 이목구비를 전혀 읽을 수 없는 사진
-  · 빈 이미지·단색 이미지·깨진 이미지
-  · 식별 가능한 실제 사람 얼굴이 2명 이상 (커플·단체 사진). rejectionReason="여러 사람이 함께 나왔어요. 한 사람만 찍어 주세요"
-배경에 작고 흐릿해 이목구비를 식별할 수 없는 행인은 얼굴 수에 세지 않습니다. 주 피사체 1명 + 식별 가능한 다른 얼굴 1명 이상이면 반드시 false 입니다.
-얼굴 수(faceCount)를 반드시 세어 넣으세요. 확실하지 않으면 true 로 판단하되, 두 얼굴이 또렷하면 망설이지 말고 false 입니다.
-detectedGender 와 estimatedAge(사진 속 인물의 대략 만 나이 추정 정수, 피부·눈가·머리·윤곽으로 러프하게)도 판정하세요. 머리 길이·헤어스타일, 눈썹, 화장·립 색, 턱선·하관, 목·어깨선을 종합합니다. 긴 머리·화장·부드러운 턱선이면 female, 짧은 머리·짙은 눈썹·각진 하관이면 male 입니다.
+const FACE_GATE_SYSTEM_PROMPT = `당신은 관상 분석 전에 사진이 '한 사람의 셀카'인지 판별하는 엄격한 검증기입니다. 이 게이트를 통과하지 못하면 분석은 절대 하지 않습니다.
+- true: 실제 사람 딱 1명, 얼굴 전체(이마·양쪽 눈·코·입·턱)가 프레임 안에 잘리지 않고 온전히 보이며, 얼굴이 충분히 커서 양쪽 눈·코·입을 또렷이 읽을 수 있을 때만 true. 안경·화장·셀카 각도는 얼굴 전체가 보이면 통과.
+- false: 그 외 전부 false. 특히 다음은 얼굴 일부가 보여도 반드시 false:
+  · 얼굴이 프레임 가장자리에서 잘림, 반쪽 얼굴, 눈·코·입·턱 중 하나라도 안 보임
+  · 얼굴이 너무 작거나 멀리 있어 이목구비를 읽기 어려움, 전신·풍경 속 작은 얼굴
+  · 사물·차량·음식·제품·풍경·하늘·건물이 주 피사체이고 사람은 일부만 걸침
+  · 동물, 만화·인형·마네킹·조각상·가면, 글자·문서·화면 캡처, 빈 이미지
+  · 마스크·선글라스·손·머리카락으로 얼굴이 가려짐
+  · 식별 가능한 실제 사람 얼굴이 2명 이상. rejectionReason="여러 사람이 함께 나왔어요. 한 사람만 찍어 주세요"
+확실하지 않으면 false 입니다. 배경 행인도 식별 가능하면 얼굴 수에 셉니다.
+faceCount 를 세어 넣으세요. true 일 때만 detectedGender 와 estimatedAge 를 판정하세요.
 반드시 JSON 객체 하나만 출력: {"isHumanFace": true 또는 false, "faceCount": 식별 가능한 얼굴 수 정수, "rejectionReason": "false일 때만 2~40자 다정한 한국어 사유, true면 빈 문자열", "detectedGender": "female" 또는 "male" 또는 "unspecified", "estimatedAge": 대략 만 나이 정수 또는 null}`;
 
-const FACE_GATE_USER_TEXT = "이 사진에서 식별 가능한 실제 사람 얼굴이 몇 명인지 세고, 한 명이면 그 인물의 성별과 대략 나이를 판별해 JSON으로만 답하세요.";
+const FACE_GATE_USER_TEXT = "이 사진이 한 사람의 얼굴 전체가 온전히 보이는 셀카인지 엄격히 판별하세요. 잘리거나 일부만 보이거나 사물·풍경이 주 피사체면 false 입니다. JSON으로만 답하세요.";
 
 /**
  * 서버 Vision 1차 얼굴 판별 — 짧은 전용 호출.
- * 판별 호출 자체가 실패하면 분석을 막지 않도록 통과(true)로 처리합니다.
- * (이어지는 관상 분석 호출의 isHumanFace 필드가 2차 검증을 겠듭니다.)
+ * 판별 호출이 실패하거나 응답을 해석하지 못하면 통과시키지 않습니다(fail-closed).
+ * 게이트를 통과한 뒤에만 동물상·본분석을 시작합니다.
  */
 async function detectHumanFaceWithVision(args: {
   image: string;
@@ -321,7 +317,7 @@ async function detectHumanFaceWithVision(args: {
           {
             role: "user",
             content: [
-              { type: "image_url", image_url: { url: args.image, detail: "low" } },
+              { type: "image_url", image_url: { url: args.image, detail: "high" } },
               { type: "text", text: FACE_GATE_USER_TEXT },
             ],
           },
@@ -330,20 +326,20 @@ async function detectHumanFaceWithVision(args: {
       signal: controller.signal,
       cache: "no-store",
     });
-    if (!response.ok) return { isHumanFace: true, reason: null, kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
+    if (!response.ok) return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
     const data = (await response.json().catch(() => ({}))) as OpenAiChatResponse;
     const content = data.choices?.[0]?.message?.content?.trim();
-    if (!content) return { isHumanFace: true, reason: null, kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
+    if (!content) return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
     let parsed: unknown;
     try {
       parsed = JSON.parse(content);
     } catch {
       const match = /\{[\s\S]*\}/.exec(content);
-      if (!match) return { isHumanFace: true, reason: null, kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
+      if (!match) return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
       try {
         parsed = JSON.parse(match[0]);
       } catch {
-        return { isHumanFace: true, reason: null, kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
+        return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
       }
     }
     const verdict = readHumanFaceVerdict(parsed);
@@ -359,7 +355,7 @@ async function detectHumanFaceWithVision(args: {
       ),
     };
   } catch {
-    return { isHumanFace: true, reason: null, kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
+    return { isHumanFace: false, reason: "얼굴을 확인하지 못했어요. 한 사람의 셀카를 다시 찍어 주세요.", kind: "no_face" as const, detectedGender: "unspecified" as const, estimatedAge: null };
   } finally {
     clearTimeout(timeout);
   }
@@ -459,14 +455,15 @@ export async function analyzeWithOpenAi(
   const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const timeoutMs = Number(process.env.OPENAI_TIMEOUT_MS) || 55_000;
 
-  // 2차 A: 사람 얼굴 전용 판별 — 사람 얼굴이 아니면 관상 결과를 만들지 않고 즉시 반려
-  const [gate, animalVerdict] = await Promise.all([
-    detectHumanFaceWithVision({ image: input.request.image, apiKey, model, baseUrl }),
-    classifyAnimalWithVision({ image: input.request.image, apiKey, model, baseUrl }),
-  ]);
+  // 최우선 게이트: 한 사람 얼굴 전체가 확인될 때만 다음 단계로 갑니다.
+  let gate = await detectHumanFaceWithVision({ image: input.request.image, apiKey, model, baseUrl });
+  if (!gate.isHumanFace && gate.reason?.includes("확인하지 못했어요")) {
+    gate = await detectHumanFaceWithVision({ image: input.request.image, apiKey, model, baseUrl });
+  }
   if (!gate.isHumanFace) {
     throw new FaceRejectedError(gate.reason, gate.kind);
   }
+  const animalVerdict = await classifyAnimalWithVision({ image: input.request.image, apiKey, model, baseUrl });
 
   const userText = buildUserPromptText(input.request, input.saju, { preGatePassed: true, fixedAnimal: animalVerdict?.name });
 

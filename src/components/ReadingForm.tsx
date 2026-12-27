@@ -662,15 +662,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
                   {t("chooseOther")}
                 </button>
               </div>
-              {faceRejection.source === "client" && faceRejection.code !== MULTIPLE_FACES_CODE && retryPhoto ? (
-                <button
-                  type="button"
-                  onClick={continueWithRejectedPhoto}
-                  className="mt-2 w-full text-center text-[10.5px] font-semibold text-white/50 underline decoration-white/20 underline-offset-2"
-                >
-                  {t("continueAnyway")}
-                </button>
-              ) : null}
+              
               <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">
                 {t("photoTip")}
               </p>
@@ -963,7 +955,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
             >
               <span className="h-14 w-14 rounded-full bg-white" aria-hidden="true" />
             </button>
-            <span className="w-[76px]" aria-hidden="true" />
+            <button type="button" onClick={() => { stopCamera(); window.setTimeout(() => albumInputRef.current?.click(), 50); }} className="w-[76px] rounded-full border border-white/30 px-2 py-2.5 text-[11px] font-bold text-white">🖼️ {t("chooseAlbum")}</button>
           </div>
         </div>
       ) : null}
