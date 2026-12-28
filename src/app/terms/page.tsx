@@ -4,12 +4,12 @@ import { AutoTranslate } from "@/components/AutoTranslate";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_CONFIG } from "@/config/site";
-import { COUNSEL_PACKS, SOULMATE_PACKS } from "@/lib/counsel-packs";
+import { AGE_TRANSFORM_PACKS, COUNSEL_PACKS, SOULMATE_PACKS } from "@/lib/counsel-packs";
 
 export const metadata: Metadata = {
   title: "이용약관",
   description:
-    "관상랩 서비스 이용약관 — 고민상담·인연 얼굴 유료 결제, 환불·청약철회, 책임 사항을 안내합니다.",
+    "관상랩 서비스 이용약관 — 고민상담·인연 얼굴·나의 과거·미래 모습 보기 유료 결제, 환불·청약철회, 책임 사항을 안내합니다.",
 };
 
 const EFFECTIVE_DATE = "2026년 12월 21일";
@@ -177,12 +177,12 @@ export default function TermsPage() {
             제10조 (유료서비스 및 결제)
           </h2>
           <p className="mt-2">
-            회사가 제공하는 유료 서비스는 모두 결제 즉시 제공되는 디지털 콘텐츠(고민상담·인연 얼굴 그리기)이며, 이용 기간 동안 반복 제공되는 구독 상품이 아닙니다.
+            회사가 제공하는 유료 서비스는 모두 결제 즉시 제공되는 디지털 콘텐츠(고민상담·인연 얼굴 그리기·나의 과거·미래 모습 보기)이며, 이용 기간 동안 반복 제공되는 구독 상품이 아닙니다.
           </p>
 
           <p className="mt-2">
-            운세 타임라인(1개월·3개월·1년·3년)은 무료로 공개됩니다. 유료 상품은 고민상담과
-            인연 얼굴 그리기이며, 아래 가격(부가세 포함)으로 결제 즉시 제공되는 디지털 콘텐츠입니다.
+            운세 타임라인(1개월·3개월·1년·3년)은 무료로 공개됩니다. 유료 상품은 고민상담,
+            인연 얼굴 그리기, 나의 과거·미래 모습 보기이며, 아래 가격(부가세 포함)으로 결제 즉시 제공되는 디지털 콘텐츠입니다.
           </p>
           <div className="mt-2.5 overflow-hidden rounded-xl border border-white/12">
             <div className="grid grid-cols-[1fr_auto] gap-2 bg-white/[0.06] px-3 py-2 text-[11px] font-extrabold text-white/80">
@@ -195,6 +195,17 @@ export default function TermsPage() {
                   고민상담 {pack.name}
                   <span className="mt-0.5 block text-[10px] font-normal text-white/45">
                     결제 즉시 제공 · 디지털 콘텐츠 · {pack.note}
+                  </span>
+                </span>
+                <span className="text-right font-extrabold text-gold-soft">{pack.priceLabel}</span>
+              </div>
+            ))}
+            {AGE_TRANSFORM_PACKS.map((pack) => (
+              <div key={`age-${pack.id}`} className="grid grid-cols-[1fr_auto] items-center gap-2 border-t border-white/8 px-3 py-2 text-[11.5px]">
+                <span className="font-bold text-white/80">
+                  {pack.name}
+                  <span className="mt-0.5 block text-[10px] font-normal text-white/45">
+                    결제 즉시 제공 · 디지털 콘텐츠 · {pack.note} · AI가 그린 가상 이미지
                   </span>
                 </span>
                 <span className="text-right font-extrabold text-gold-soft">{pack.priceLabel}</span>
@@ -217,6 +228,13 @@ export default function TermsPage() {
             관상 정밀분석으로 나만의 인연 얼굴을 새로 그려드립니다. 그린 이미지가 마음에
             들지 않으면 1회 무료로 재생성할 수 있습니다. 유료로 다시 그릴 때마다 무료
             재생성 1회가 새로 지급되며, 무료 재생성을 모두 쓴 뒤의 재생성은 추가 결제가 필요합니다.
+          </p>
+          <p className="mt-2">
+            나의 과거·미래 모습 보기는 이용자의 사진으로 20대부터 70대까지 선택한 나이대의
+            모습을 AI로 그려드리는 상품으로, 같은 나이대 인연 얼굴(60대까지) 재생성과
+            1회 무료 재생성이 포함됩니다. 무료 재생성으로 다시 볼 때도 내 모습과 같은
+            나이대 인연 얼굴을 함께 다시 그려드립니다. 생성된 이미지는 실제 과거·미래
+            모습을 보장하는 것이 아닌 AI 가상 이미지입니다.
           </p>
 
           <p className="mt-2">

@@ -43,7 +43,7 @@ export interface PaidSoulmateImage {
   savedAt: number;
   /** 이번 유료 그리기에서 지급된 무료 재생성 1회를 이미 썼는지 — 유료로 다시 그리면 새로 지급 */
   freeRegenUsed?: boolean;
-  /** 마지막으로 그린 인연 나이대 (20/30/40/50) — 재접속 시 선택 복원 */
+  /** 마지막으로 그린 인연 나이대 (20/30/40/50/60) — 재접속 시 선택 복원 */
   ageDecade?: number;
 }
 export function savePaidSoulmateImage(
@@ -97,7 +97,7 @@ const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 export interface PendingSoulmateDraw {
   resultKey: string;
   partner: "female" | "male";
-  /** 결제 전에 고른 인연 나이대 (20/30/40/50). 첫 그리기면 없을 수 있다. */
+  /** 결제 전에 고른 인연 나이대 (20/30/40/50/60). 첫 그리기면 없을 수 있다. */
   ageDecade?: number;
   createdAt: number;
 }

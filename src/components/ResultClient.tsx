@@ -716,7 +716,7 @@ function ReportView({
       </section>
 
       {/* 강력 서머리 — 금전운 / 이성·인연운 + 인연 이미지 */}
-      <PowerSummary result={result} />
+      <PowerSummary result={result} photo={photo} />
 
       {/* 고민상담 — 인연 이미지 바로 밑, 유료 핵심 */}
       <CounselCard key={resultIdentity(result)} result={result} />

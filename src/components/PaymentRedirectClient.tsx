@@ -15,7 +15,8 @@ import {
   type PaymentMethodId,
 } from "@/lib/payment";
 import { counselPackById, grantExtraCounselCredit } from "@/lib/counsel";
-import { soulmatePackById } from "@/lib/counsel-packs";
+import { ageTransformPackById, soulmatePackById } from "@/lib/counsel-packs";
+import { clearPendingAgeTransformDraw, grantAgeTransformCredit } from "@/lib/age-transform";
 import { clearPendingSoulmateDraw, grantSoulmateCredit } from "@/lib/soulmate";
 import { TIMELINE_TIERS, includedPeriodLabels, isPaidTier } from "@/lib/timeline";
 
@@ -29,6 +30,7 @@ type RedirectState =
       /** 상위 결제로 함께 열린 하위 기간 라벨 (예: 3년 → ["1년", "3개월"]) */
       includedLabels: string[];
       autoSoulmate?: boolean;
+      autoAgeTransform?: boolean;
     }
   | { kind: "error"; message: string };
 
@@ -62,13 +64,15 @@ export function PaymentRedirectClient() {
 
     const isCounsel = searchParams.get("product") === "counsel";
     const isSoulmate = searchParams.get("product") === "soulmate";
-    if (!isCounsel && !isSoulmate && !isPaidTier(tierParam)) {
+    const isAgeTransform = searchParams.get("product") === "age-transform";
+    if (!isCounsel && !isSoulmate && !isAgeTransform && !isPaidTier(tierParam)) {
       setState({ kind: "error", message: "결제 상품 정보를 확인할 수 없어요." });
       return;
     }
     if (code) {
       clearPendingPayment();
       if (isSoulmate) clearPendingSoulmateDraw();
+      if (isAgeTransform) clearPendingAgeTransformDraw();
       setState({ kind: "error", message: message || "결제가 취소되었습니다." });
       return;
     }
@@ -107,6 +111,21 @@ export function PaymentRedirectClient() {
       });
       return;
     }
+    if (isAgeTransform) {
+      const pack = ageTransformPackById(searchParams.get("pack"));
+      grantAgeTransformCredit(paymentId, pack.ageCredits);
+      if (pack.counselCredits > 0) grantExtraCounselCredit(paymentId, pack.counselCredits);
+      clearPendingPayment();
+      setState({
+        kind: "success",
+        tierName: pack.name,
+        methodLabel: PAYMENT_METHOD_LABELS[method],
+        paymentId,
+        includedLabels: [],
+        autoAgeTransform: true,
+      });
+      return;
+    }
     if (!isPaidTier(tierParam)) return;
     completePurchase({ tier: tierParam, paymentId, method });
     clearPendingPayment();
@@ -120,11 +139,14 @@ export function PaymentRedirectClient() {
     });
   }, [searchParams]);
 
-  // 인연 얼굴 결제 복귀: 버튼 누르지 않고 결과로 돌아가 바로 자동 생성
+  // 인연 얼굴·내모습보기 결제 복귀: 버튼 누르지 않고 결과로 돌아가 바로 자동 생성
   useEffect(() => {
-    if (state.kind === "success" && state.autoSoulmate) {
+    if (state.kind === "success" && (state.autoSoulmate || state.autoAgeTransform)) {
+      const target = state.autoAgeTransform
+        ? "/result?autoAgeTransform=1"
+        : "/result?autoSoulmate=1";
       const timer = window.setTimeout(() => {
-        window.location.replace("/result?autoSoulmate=1");
+        window.location.replace(target);
       }, 700);
       return () => window.clearTimeout(timer);
     }
@@ -179,8 +201,15 @@ export function PaymentRedirectClient() {
             <p className="mt-1 break-all text-[10.5px] text-white/35">
               결제번호: {state.paymentId}
             </p>
-            <Link href={state.autoSoulmate ? "/result?autoSoulmate=1" : "/result"} className="btn-primary mt-5">
-              {state.autoSoulmate ? "✦ 인연 얼굴 그리는 중…" : "✦ 결과 화면으로 돌아가기"}
+            <Link
+              href={state.autoAgeTransform ? "/result?autoAgeTransform=1" : state.autoSoulmate ? "/result?autoSoulmate=1" : "/result"}
+              className="btn-primary mt-5"
+            >
+              {state.autoAgeTransform
+                ? "✦ 내 모습 그리는 중…"
+                : state.autoSoulmate
+                  ? "✦ 인연 얼굴 그리는 중…"
+                  : "✦ 결과 화면으로 돌아가기"}
             </Link>
           </>
         ) : null}

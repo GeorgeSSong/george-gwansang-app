@@ -85,3 +85,49 @@ export type SoulmatePackId = SoulmatePack["id"];
 export function soulmatePackById(id: string | null | undefined): SoulmatePack {
   return SOULMATE_PACKS.find((pack) => pack.id === id) ?? SOULMATE_PACKS[0];
 }
+
+/**
+ * 내 과거·미래 모습 보기 상품.
+ * single 3,900원 = 내 모습(20~70대 선택) 1장 + 같은 나이대 인연 얼굴 재생성 + 1회 무료 재생성 포함.
+ * bundle 8,900원 = single + 고민상담 고민 1개, 10번 주고받기 (따로 사면 9,800원).
+ * 인연 얼굴만 재생성은 기존 SOULMATE_PACKS single 2,900원을 그대로 쓴다.
+ */
+export interface AgeTransformPack {
+  id: "single" | "bundle";
+  price: number;
+  priceLabel: string;
+  name: string;
+  orderName: string;
+  counselCredits: number;
+  ageCredits: number;
+  note: string;
+}
+
+export const AGE_TRANSFORM_PACKS: AgeTransformPack[] = [
+  {
+    id: "single",
+    price: 3900,
+    priceLabel: "3,900원",
+    name: "나의 과거·미래 모습 보기",
+    orderName: "관상랩 나의 과거·미래 모습 보기 (디지털 콘텐츠)",
+    counselCredits: 0,
+    ageCredits: 1,
+    note: "내 사진으로 20~70대 모습 1장 + 같은 나이대 인연 얼굴 재생성 · 1회 무료 재생성 포함",
+  },
+  {
+    id: "bundle",
+    price: 8900,
+    priceLabel: "8,900원",
+    name: "나의 과거·미래 모습 보기 + 고민 1개, 10번 주고받기",
+    orderName: "관상랩 내모습보기+고민상담 묶음 (디지털 콘텐츠)",
+    counselCredits: 1,
+    ageCredits: 1,
+    note: "따로 사면 9,800원 · 묶으면 8,900원 · 1회 무료 재생성 포함",
+  },
+];
+
+export type AgeTransformPackId = AgeTransformPack["id"];
+
+export function ageTransformPackById(id: string | null | undefined): AgeTransformPack {
+  return AGE_TRANSFORM_PACKS.find((pack) => pack.id === id) ?? AGE_TRANSFORM_PACKS[0];
+}

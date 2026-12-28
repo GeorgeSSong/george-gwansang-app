@@ -354,6 +354,18 @@ export function buildSoulmateRedirectUrl(
   return url.toString();
 }
 
+export function buildAgeTransformRedirectUrl(
+  baseUrl: string,
+  method: PaymentMethodId,
+  packId: "single" | "bundle" = "single",
+): string {
+  const url = new URL("/payment/redirect", baseUrl);
+  url.searchParams.set("product", "age-transform");
+  url.searchParams.set("pack", packId);
+  url.searchParams.set("method", method);
+  return url.toString();
+}
+
 /** 결제 완료 처리 — 구매 기록 저장 · GA 이벤트 · UI 갱신 이벤트 */
 export function completePurchase(params: {
   tier: PaidTier;

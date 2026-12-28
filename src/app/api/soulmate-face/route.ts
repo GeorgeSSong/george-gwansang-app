@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     loveScore?: number;
     /** 본인 나이 — 사주 만 나이 우선, 없으면 셀카 추정 나이 */
     myAge?: number | null;
-    /** 사용자가 고른 인연 나이대 (20/30/40/50) — 있으면 본인 나이 매칭보다 우선 */
+    /** 사용자가 고른 인연 나이대 (20/30/40/50/60) — 있으면 본인 나이 매칭보다 우선 */
     ageDecade?: number | null;
   };
   const partner = body.partnerGender === "male" ? "male" : "female";

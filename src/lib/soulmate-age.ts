@@ -51,6 +51,7 @@ export function ageBracketEn(age: number): string {
     40: "forties",
     50: "fifties",
     60: "sixties",
+    70: "seventies",
   };
   return `${part} ${names[decade] ?? "thirties"}`;
 }
@@ -74,25 +75,34 @@ export function ageLookEn(age: number, partner: "female" | "male"): string {
     // 40대 선택(목표 38세): 30대 후반으로 보이게. mature/fine lines 표현 금지.
     return `${base}, youthful attractive well-kept face that looks about 36 to 38 years old, in ${partner === "female" ? "her" : "his"} late thirties, fresh vibrant glow, firm smooth healthy luminous skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair, absolutely not older than 39, not middle-aged-looking, no deep wrinkles, no crow's feet, no deep smile lines, no sagging skin, no age spots, no gray hair, not elderly`;
   }
-  // 50대 선택(목표 45세): 40대 중후반으로 보이게 강하게 고정한다.
-  return `a youthful-looking Korean ${noun} around age ${age}, clearly looking about ${age - 1} to ${age + 1} years old and no older, in ${partner === "female" ? "her" : "his"} mid-to-late forties, vibrant and energetic, attractive well-kept face with a fresh youthful glow, firm smooth healthy luminous skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair with no gray, upright posture, looks like a well-kept person in ${partner === "female" ? "her" : "his"} mid-to-late forties, absolutely not older than 47 when age is 45, not in ${partner === "female" ? "her" : "his"} sixties or seventies, not elderly, no deep wrinkles, no crow's feet, no sagging skin, no age spots, no gray or thinning hair`;
+  if (age < 50) {
+    // 50대 선택(목표 45세): 40대 중후반으로 보이게 강하게 고정한다.
+    return `a youthful-looking Korean ${noun} around age ${age}, clearly looking about ${age - 1} to ${age + 1} years old and no older, in ${partner === "female" ? "her" : "his"} mid-to-late forties, vibrant and energetic, attractive well-kept face with a fresh youthful glow, firm smooth healthy luminous skin with subtle realistic skin texture, soft youthful facial fullness, bright clear eyes, rich dark glossy hair with no gray, upright posture, looks like a well-kept person in ${partner === "female" ? "her" : "his"} mid-to-late forties, absolutely not older than 47 when age is 45, not in ${partner === "female" ? "her" : "his"} sixties or seventies, not elderly, no deep wrinkles, no crow's feet, no sagging skin, no age spots, no gray or thinning hair`;
+  }
+  if (age < 60) {
+    // 60대 선택(목표 54세): 50대 중반으로 보이게, 우아하고 건강하게.
+    return `a youthful-looking Korean ${noun} around age ${age}, clearly looking about ${age - 1} to ${age + 1} years old and no older, in ${partner === "female" ? "her" : "his"} mid fifties, elegant vibrant and energetic, attractive well-kept face with a fresh healthy glow, firm smooth skin with subtle realistic skin texture and only the faintest natural expression lines, bright clear eyes, rich glossy hair with at most a few silver strands, upright posture, looks like a well-kept person in ${partner === "female" ? "her" : "his"} mid fifties, absolutely not older than 56 when age is 54, not in ${partner === "female" ? "her" : "his"} seventies, not elderly or frail, no deep wrinkles, no sagging skin, no age spots, no thinning hair`;
+  }
+  // 본인 나이 매칭으로 60세 이상이 잡히는 경우(선택 나이대 경로는 54세가 상한).
+  return `${base}, elegant healthy vibrant face, natural realistic skin texture with gentle expression lines, bright clear eyes, silver-streaked glossy hair, upright posture, dignified and energetic, not frail, not a caricature of old age`;
 }
 
-/** 사용자가 고를 수 있는 인연 나이대 */
-export type AgeDecade = 20 | 30 | 40 | 50;
-export const AGE_DECADES: AgeDecade[] = [20, 30, 40, 50];
+/** 사용자가 고를 수 있는 인연 나이대 (60대까지) */
+export type AgeDecade = 20 | 30 | 40 | 50 | 60;
+export const AGE_DECADES: AgeDecade[] = [20, 30, 40, 50, 60];
 
-/** 본인 나이 → 기본 선택 나이대. 미상이면 30대. 60대 이상은 50대로 잡는다. */
+/** 본인 나이 → 인연 기본 선택 나이대. 미상이면 30대. 70대 이상은 60대로 잡는다. */
 export function decadeForAge(myAge: unknown): AgeDecade {
   const mine = sanitizeAge(myAge);
   if (mine === null) return 30;
   if (mine < 30) return 20;
   if (mine < 40) return 30;
   if (mine < 50) return 40;
-  return 50;
+  if (mine < 60) return 50;
+  return 60;
 }
 
-/** 나이대 선택값 검증 — 20/30/40/50만 허용 */
+/** 나이대 선택값 검증 — 20/30/40/50/60만 허용 */
 export function sanitizeAgeDecade(value: unknown): AgeDecade | null {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
   return (AGE_DECADES as number[]).includes(n) ? (n as AgeDecade) : null;
@@ -100,9 +110,42 @@ export function sanitizeAgeDecade(value: unknown): AgeDecade | null {
 
 /**
  * 선택한 나이대 → 인연 목표 나이.
- * 20대 27세·30대 32세 유지, 40대는 30대 후반(38세), 50대는 40대 중후반(45세)으로 보이게 잡는다.
+ * 20대 27세·30대 32세 유지, 40대는 30대 후반(38세), 50대는 40대 중후반(45세),
+ * 60대는 50대 중반(54세)으로 보이게 잡는다.
  * 중반(36/43/53세)으로 잡으면 그 나이대보다 늙게 그려진다는 피드백 반영.
  */
 export function partnerAgeForDecade(decade: AgeDecade): number {
-  return { 20: 27, 30: 32, 40: 38, 50: 45 }[decade];
+  return { 20: 27, 30: 32, 40: 38, 50: 45, 60: 54 }[decade];
+}
+
+/** 내 과거·미래 모습으로 고를 수 있는 본인 나이대 (20~70대) */
+export type SelfAgeDecade = 20 | 30 | 40 | 50 | 60 | 70;
+export const SELF_AGE_DECADES: SelfAgeDecade[] = [20, 30, 40, 50, 60, 70];
+
+/** 현재 사진으로 인식한 나이 → 본인 기본 선택 나이대. 미상이면 30대. */
+export function selfDecadeForAge(myAge: unknown): SelfAgeDecade {
+  const mine = sanitizeAge(myAge);
+  if (mine === null) return 30;
+  if (mine < 30) return 20;
+  if (mine < 40) return 30;
+  if (mine < 50) return 40;
+  if (mine < 60) return 50;
+  if (mine < 70) return 60;
+  return 70;
+}
+
+/** 본인 나이대 선택값 검증 — 20/30/40/50/60/70만 허용 */
+export function sanitizeSelfAgeDecade(value: unknown): SelfAgeDecade | null {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return (SELF_AGE_DECADES as number[]).includes(n) ? (n as SelfAgeDecade) : null;
+}
+
+/** 선택한 본인 나이대 → 변환 목표 나이 (나이대 한가운데로 또렷하게) */
+export function selfAgeForDecade(decade: SelfAgeDecade): number {
+  return { 20: 25, 30: 35, 40: 45, 50: 55, 60: 65, 70: 74 }[decade];
+}
+
+/** 본인 나이대 → 함께 그릴 인연 나이대 (인연은 60대까지) */
+export function partnerDecadeForSelfDecade(decade: SelfAgeDecade): AgeDecade {
+  return decade === 70 ? 60 : decade;
 }
