@@ -1092,11 +1092,11 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         />
       ) : null}
       {ageConfirm ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-4 pb-4 backdrop-blur-sm sm:items-center sm:pb-0"
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm"
           role="dialog" aria-modal="true"
           aria-label={ageConfirm === "free" ? L.ageConfirmFreeTitle : L.ageConfirmPaidTitle}
           onClick={(e) => { if (e.target === e.currentTarget) setAgeConfirm(null); }}>
-          <div className="glass-strong w-full max-w-md p-5 fade-up">
+          <div className="glass-strong max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-5 fade-up">
             <h3 className="section-title text-[19px]">
               {ageConfirm === "free" ? L.ageConfirmFreeTitle : L.ageConfirmPaidTitle}
             </h3>
@@ -1170,10 +1170,10 @@ function SoulmatePayModal({ defaultPack, pendingDraw, onClose, onPaid }: {
       : (locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기" : locale === "en" ? "Match face + 1 worry, 10 exchanges" : locale === "ja" ? "運命の顔＋悩み1つ、10回やり取り" : "缘分脸＋1个烦恼，交流10次");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-4 pb-4 backdrop-blur-sm sm:items-center sm:pb-0"
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm"
       role="dialog" aria-modal="true" aria-label={packLabel(pack.id)}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="glass-strong w-full max-w-md p-5 fade-up">
+      <div className="glass-strong max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-5 fade-up">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="label-eyebrow">SOULMATE</span>
@@ -1289,10 +1289,10 @@ function AgeTransformPayModal({ pendingDraw, onClose, onPaid }: {
     : "包含1次免费重新生成 · 同时重绘同年龄段缘分脸";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 px-4 pb-4 backdrop-blur-sm sm:items-center sm:pb-0"
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm"
       role="dialog" aria-modal="true" aria-label={packLabel(pack.id)}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="glass-strong w-full max-w-md p-5 fade-up">
+      <div className="glass-strong max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto p-5 fade-up">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="label-eyebrow">MY SELF</span>
