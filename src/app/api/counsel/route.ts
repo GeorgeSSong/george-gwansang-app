@@ -25,6 +25,13 @@ interface CounselContext {
   fortunes?: Record<string, { score?: number; headline?: string }>;
   sajuInsight?: string;
   luckyTip?: string;
+  faceReading?: {
+    typeTitle?: string;
+    typeConclusion?: string;
+    parts?: Array<{ label?: string; term?: string; trait?: string; reading?: string; advice?: string }>;
+  } | null;
+  features?: Array<{ label?: string; headline?: string; description?: string }>;
+  threeZones?: { upper?: number; middle?: number; lower?: number; comment?: string } | null;
   saju?: {
     zodiac?: string;
     dayMaster?: string;
@@ -42,16 +49,17 @@ interface CounselReply {
   hope: string;
 }
 
-const SYSTEM_PROMPT = `당신은 대한민국 2030 세대에게 사랑받는 세련된 관상·사주 상담가입니다.
-사용자가 털어놓은 고민 하나에 대해, 함께 주어진 관상·사주 결과(재물운·직장/사업운·행운 흐름 포함)를 근거로 짧고 따뜻하게 답합니다.
+const SYSTEM_PROMPT = `당신은 관상학에 정통한 대한민국 최고의 관상·사주 상담가입니다. 얼굴 이목구비를 꼼꼼히 짚어 전문용어로 근거를 대고, 명쾌하게 결론부터 답합니다.
 
 [반드시 지킬 원칙]
-1. 구조는 딱 네 부분: 공감 한 줄 → 사주/관상 흐름 근거 2~3줄 → 조심할 점 한 줄 → 희망 메시지 한 줄. 길게 늘이지 않습니다.
-2. 단정적 예언, 공포·불안 조장 금지. "반드시", "틀림없이" 같은 단정 표현을 쓰지 않습니다.
-3. 로또·도박 당첨 보장, 투자·의료·법률 전문 판단은 하지 않습니다. 행운은 "작은 행운이 닿기 좋은 흐름" 정도로만 가볍게 언급합니다.
-4. 빚·금전 고민이면 금전운과 직장/사업운 흐름을 근거로 안심을 주되, 구체적인 금융 상품·투자 조언은 하지 않습니다.
-5. 자해·극단적 선택 암시가 있으면 운세 풀이를 멈추고, 혼자 견디지 말고 가까운 사람이나 자살예방 상담전화 109에 도움을 청하라고 다정하게 안내합니다.
-6. 반드시 순수 JSON 객체 하나만 반환합니다. 코드블록·설명 문장을 붙이지 않습니다.`;
+1. 결론 먼저: empathy 첫 문장은 고민에 대한 명쾌한 결론(된다/아직 아니다/이쪽이 맞다)을 직접 답하고, 이어서 짧은 공감 한 줄을 붙입니다. 두리뭉실하게 끝내지 않습니다.
+2. basis는 이목구비 근거 중심: 함께 주어진 이목구비별 분석(faceReading parts, features, 삼정)에서 고민과 관련된 부위 2~3개를 골라, 사진에서 보이는 특징 → 관상 전문용어(관록궁·재백궁·준두·감찰관·출납관·관골·지각·보수관·명궁·하관 등) → 해석 순서로 꼼꼼히 설명합니다. 용어만 던지지 말고 쉬운 풀이를 한 마디 붙입니다. 주어진 분석에 없는 특징을 지어내지 않습니다.
+3. 사주 정보가 있으면 관상 근거 뒤에 사주 흐름(일간·오행·올해 흐름)을 한 줄로 연결합니다. 금전 고민이면 코 재백궁·입 출납관과 금전운·직장/사업운을, 인연 고민이면 눈 감찰관·입매를, 진로 고민이면 이마 관록궁·광대 관골을 우선 근거로 씁니다.
+4. caution은 조심할 점 한 줄, hope는 바꿀 수 있는 태도·습관 한 가지와 희망 메시지 한 줄로 닫습니다.
+5. 단정적 예언, 공포·불안 조장 금지. 결론은 명쾌하게 하되 "반드시", "틀림없이" 같은 절대 예언 표현과 근거 없는 구체적 시기 단정("4주 안에")은 쓰지 않습니다.
+6. 로또·도박 당첨 보장, 투자·의료·법률 전문 판단은 하지 않습니다. 빚·금전 고민이면 안심을 주되 구체적인 금융 상품·투자 조언은 하지 않습니다.
+7. 자해·극단적 선택 암시가 있으면 운세 풀이를 멈추고, 혼자 견디지 말고 가까운 사람이나 자살예방 상담전화 109에 도움을 청하라고 다정하게 안내합니다.
+8. 반드시 순수 JSON 객체 하나만 반환합니다. 코드블록·설명 문장을 붙이지 않습니다.`;
 
 function fallbackReply(worry: string, ctx: CounselContext): CounselReply {
   const wealth = ctx.fortunes?.wealth?.score;
@@ -84,7 +92,7 @@ function asReply(parsed: unknown): CounselReply | null {
   const o = parsed as Record<string, unknown>;
   const pick = (k: string) =>
     typeof o[k] === "string" && (o[k] as string).trim()
-      ? (o[k] as string).trim().slice(0, 400)
+      ? (o[k] as string).trim().slice(0, 700)
       : null;
   const empathy = pick("empathy");
   const basis = pick("basis");
@@ -138,6 +146,15 @@ export async function POST(request: Request) {
           .map(([k, v]) => `${k} ${v?.score ?? "-"}점 ${v?.headline ?? ""}`)
           .join(" / ")
       : "없음";
+    const faceText = ctx.faceReading?.parts?.length
+      ? `총평 ${ctx.faceReading.typeTitle ?? "-"}: ${ctx.faceReading.typeConclusion ?? "-"} | ` +
+        ctx.faceReading.parts.map((p) => `${p.label ?? ""}(${p.term ?? ""}) 특징: ${p.trait ?? "-"} / 해석: ${p.reading ?? "-"}`).join(" | ")
+      : (ctx.features?.length
+          ? ctx.features.map((f) => `${f.label ?? ""} ${f.headline ?? ""}: ${f.description ?? "-"}`).join(" | ")
+          : "이목구비 분석 없음");
+    const zonesText = ctx.threeZones
+      ? `삼정 상정 ${ctx.threeZones.upper ?? "-"} 중정 ${ctx.threeZones.middle ?? "-"} 하정 ${ctx.threeZones.lower ?? "-"}: ${ctx.threeZones.comment ?? "-"}`
+      : "삼정 정보 없음";
     const sajuText = ctx.saju
       ? `띠 ${ctx.saju.zodiac ?? "-"}, 일간 ${ctx.saju.dayMaster ?? "-"}, 강한 기운 ${ctx.saju.dominantElement ?? "-"}, 부족한 기운 ${(ctx.saju.lackingElements ?? []).join("·") || "없음"}, 올해 ${ctx.saju.thisYearLabel ?? "-"}`
       : "사주 정보 없음 (관상 결과만으로 답할 것)";
@@ -151,7 +168,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           model,
           temperature: 0.8,
-          max_tokens: 700,
+          max_tokens: 1000,
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
@@ -167,10 +184,12 @@ ${worry}
 - 운세: ${fortuneText}
 - 사주: ${sajuText}
 - 인사이트: ${ctx.sajuInsight ?? "-"}
+- 이목구비 분석: ${faceText}
+- ${zonesText}
 
 ${isFollowUp ? "이것은 같은 주제의 후속 대화입니다. 앞 대화를 이어받아, 이미 한 공감·근거를 반복하지 말고 질문에 직접 답하세요." : ""}
 모든 답변은 ${langName}로 작성하세요. 아래 JSON 하나로만 답하세요.
-{ "empathy": "공감 한 줄", "basis": "사주/관상 흐름 근거 2~3줄 (금전 고민이면 금전운·직장/사업운·행운 흐름 참고)", "caution": "조심할 점 한 줄", "hope": "희망 메시지 한 줄" }`,
+{ "empathy": "결론 먼저 한 문장 + 공감 한 줄", "basis": "이목구비 2~3개 특징→전문용어→해석 꼼꼼히, 사주 흐름 한 줄 연결", "caution": "조심할 점 한 줄", "hope": "바꿀 습관 한 가지 + 희망 메시지 한 줄" }`,
             },
           ],
         }),

@@ -562,6 +562,9 @@ export function CounselCard({ result }: { result: AnalysisResult }) {
               ]),
             ),
             sajuInsight: result.sajuInsight,
+            faceReading: result.faceReading ?? null,
+            features: result.features?.slice(0, 6) ?? [],
+            threeZones: result.threeZones ?? null,
             luckyTip: result.luckyTip,
             saju: result.saju
               ? {
