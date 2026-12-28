@@ -26,11 +26,13 @@ function clientIp(request: Request): string {
  * 60대처럼, 50대 결과가 70대처럼 그려졌다. 그래서 20~60대는 흰머리·
  * 회색머리·은발을 완전히 금지하고 원본 검은 머리색을 그대로 유지하며,
  * 이후 60대가 50대보다 젊어 보이고 70대가 80대처럼 보인다는 피드백으로
- * 60대 목표를 48→46세, 70대 목표를 55→52세로 재조정하고 흰머리는
+ * 60대 목표를 48→46세, 70대 목표를 55→52→48세로 재조정하고 흰머리는
  * 전 구간 금지한다. 목표 나이는
- * 24/30/35/42/46/52세(selfAgeForDecade), 주름·검버섯·처짐은 강하게 금지. */
+ * 24/30/35/42/46/48세(selfAgeForDecade), 주름·검버섯·처짐은 강하게 금지. */
 const NO_GRAY_HAIR =
   "hair exactly the same dark color as @image1, absolutely no gray hair, no white hair, no silver strands, no salt-and-pepper, not a single gray strand anywhere";
+const IDENTITY_LOCK =
+  "IDENTITY LOCK, highest priority: this is a minimal retouch of @image1, not a new portrait and not a lookalike. Keep the exact same person with identical face shape and proportions, forehead, cheekbones, eye spacing, eye size and shape, eyelids, eyebrows, nose bridge, nose width and length, nostrils, lips and mouth shape, chin, jawline, ears, neck, glasses frame shape and position if present, hair parting, hairstyle, hairline and hair volume. Do not slim, widen, lengthen or shorten the face, do not change any facial feature, do not beautify into a different person. If identity and age change ever conflict, identity wins and the age change must stay subtle";
 const MINIMAL_AGING_SKIN =
   "smooth natural healthy firm skin, minimal wrinkles, absolutely no deep wrinkles, no forehead lines, no frown lines, no crow's feet, no deep nasolabial folds, no under-eye bags, no sagging cheeks, no jowls, firm jawline, absolutely no age spots, no liver spots, no dark spots, no mottled skin";
 function ageCuesEn(decade: SelfAgeDecade): string {
@@ -46,7 +48,7 @@ function ageCuesEn(decade: SelfAgeDecade): string {
     case 60:
       return `the same person looking about 46 years old, in their mid forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a healthy youthful well-kept person at age 46, like a modern Korean in their mid forties, absolutely not in their sixties or seventies, not elderly or frail, no thinning hair, no drooping eyelids`;
     case 70:
-      return `the same person looking about 52 years old, in their early fifties, ${MINIMAL_AGING_SKIN}, only faint natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a healthy dignified youthful person at age 52, like a modern well-kept Korean in their early fifties, absolutely not in their sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
+      return `the same person looking about 48 years old, in their late forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 48, like a modern well-kept Korean in their late forties, absolutely not in their fifties, sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
   }
 }
 
@@ -97,11 +99,11 @@ export async function POST(request: Request) {
   const targetAge = selfAgeForDecade(decade);
   const bracket = ageBracketEn(targetAge);
   const prompt =
-    `Edit @image1 into a photorealistic portrait of the exact same person at age ${targetAge}, in their ${bracket}: ${ageCuesEn(decade)}. ` +
+    `Edit @image1 into a photorealistic portrait of the exact same person at age ${targetAge}, in their ${bracket}: ${ageCuesEn(decade)}. ${IDENTITY_LOCK}. ` +
     `Preserve the original identity exactly: same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, and same gender presentation. Keep the hairstyle, hair color and hair volume from @image1 almost unchanged — do not restyle the hair, do not change the hairline. ` +
     `CRITICAL HAIR RULE: the hair must stay exactly the same dark color as @image1 with absolutely no gray, white or silver hair at all, not even a few strands — gray hair is the main thing that makes this edit look decades too old, so never add it. ` +
     `Keep the same pose, framing, clothing style and background as @image1. Keep the exact same facial expression as @image1: do not change the expression at all — no added frown, no scowling, no furrowed brow, no squinting, no added smile, mouth and eyebrows exactly as in @image1, relaxed forehead. ` +
-    `Make only a subtle, gradual age change from @image1 toward age ${targetAge}: adjust skin texture and facial fullness only slightly and naturally. Do not make the person look dramatically younger or dramatically older than age ${targetAge}, do not turn them into a youthful model, and do not add exaggerated aging signs such as white or gray hair, deep wrinkles, forehead or frown lines, crow's feet, deep nasolabial folds, under-eye bags, sagging cheeks, jowls, age spots, liver spots, dark spots, mottled skin, drooping eyelids or thinning hair beyond what the description above allows. The result must still be unmistakably the same person as @image1, just at age ${targetAge}. ` +
+    `Make only a subtle, gradual age change from @image1 toward age ${targetAge}: adjust skin texture and facial fullness only slightly and naturally. Do not make the person look dramatically younger or dramatically older than age ${targetAge}, do not turn them into a youthful model, and do not add exaggerated aging signs such as white or gray hair, deep wrinkles, forehead or frown lines, crow's feet, deep nasolabial folds, under-eye bags, sagging cheeks, jowls, age spots, liver spots, dark spots, mottled skin, drooping eyelids or thinning hair beyond what the description above allows. The result must still be unmistakably the same person as @image1, just at age ${targetAge} — a family member must recognize them instantly. ${IDENTITY_LOCK}. ` +
     `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a different person, not a cartoon, not a beauty-filter illustration.`;
   console.log(
     `[api/age-transform-face] 나이 변환: 선택 ${decade}대 → 목표 ${targetAge}세`,

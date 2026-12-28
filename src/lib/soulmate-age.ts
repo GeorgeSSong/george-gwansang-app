@@ -151,7 +151,7 @@ export function sanitizeSelfAgeDecade(value: unknown): SelfAgeDecade | null {
  * 피부 주름·검버섯·처짐은 강하게 금지한다.
  */
 export function selfAgeForDecade(decade: SelfAgeDecade): number {
-  return { 20: 24, 30: 30, 40: 35, 50: 42, 60: 46, 70: 52 }[decade];
+  return { 20: 24, 30: 30, 40: 35, 50: 42, 60: 46, 70: 48 }[decade];
 }
 
 /** 본인 나이대 → 함께 그릴 인연 나이대 (인연은 60대까지) */
