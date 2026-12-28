@@ -140,9 +140,14 @@ export function sanitizeSelfAgeDecade(value: unknown): SelfAgeDecade | null {
   return (SELF_AGE_DECADES as number[]).includes(n) ? (n as SelfAgeDecade) : null;
 }
 
-/** 선택한 본인 나이대 → 변환 목표 나이 (나이대 한가운데로 또렷하게) */
+/**
+ * 선택한 본인 나이대 → 변환 목표 나이.
+ * 한가운데(35/45/55/65세)로 잡으면 실제보다 60~70대로 늙게 그려진다는
+ * 피드백(2026-12-28, 실제 46세·40대 선택 결과가 60~70대)으로
+ * 나이대 초반~젊게 보이게 낮춘다: 20대 25·30대 30·40대 36·50대 43·60대 52·70대 62세.
+ */
 export function selfAgeForDecade(decade: SelfAgeDecade): number {
-  return { 20: 25, 30: 35, 40: 45, 50: 55, 60: 65, 70: 74 }[decade];
+  return { 20: 25, 30: 30, 40: 36, 50: 43, 60: 52, 70: 62 }[decade];
 }
 
 /** 본인 나이대 → 함께 그릴 인연 나이대 (인연은 60대까지) */
