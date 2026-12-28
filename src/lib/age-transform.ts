@@ -133,6 +133,8 @@ export interface PendingAgeTransformDraw {
   /** 고른 본인 나이대 (20/30/40/50/60/70) */
   decade: number;
   partner: "female" | "male";
+  /** 결제 전 결과 화면 스크롤 위치 — 복귀 후 모습보기 섹션으로 되돌리기 위함 */
+  scrollY?: number;
   createdAt: number;
 }
 export function savePendingAgeTransformDraw(

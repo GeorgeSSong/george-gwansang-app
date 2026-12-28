@@ -501,14 +501,38 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     window.setTimeout(restore, 350);
   }, []);
 
+  // 결제 리다이렉트 복귀 시 맨 위가 아니라 결제 전 보던 섹션 위치로 되돌린다.
+  // 저장된 스크롤이 없으면(예전 결제 기록) 섹션 자체 위치로 이동한다.
+  // 페이지 높이가 이미지 로딩으로 늦게 잡힐 수 있어 몇 차례 나눠 시도하되,
+  // 사용자가 이미 그 아래로 스크롤한 경우엔 건드리지 않는다.
+  const restoreScrollAfterPayment = useCallback((savedY: number | undefined, sectionId: string) => {
+    const restore = () => {
+      const el = document.getElementById(sectionId);
+      const sectionY = el ? el.getBoundingClientRect().top + window.scrollY - 72 : 0;
+      const target = typeof savedY === "number" && savedY > 300 ? savedY : sectionY;
+      if (target > 300 && window.scrollY < target - 200) {
+        window.scrollTo(0, target);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(restore));
+    window.setTimeout(restore, 80);
+    window.setTimeout(restore, 350);
+    window.setTimeout(restore, 900);
+    window.setTimeout(restore, 1800);
+    // 생성 완료 후에도 같은 위치를 유지하도록 목표 위치를 돌려준다.
+    const el = document.getElementById(sectionId);
+    const sectionY = el ? el.getBoundingClientRect().top + window.scrollY - 72 : 0;
+    return typeof savedY === "number" && savedY > 300 ? savedY : sectionY > 300 ? sectionY : undefined;
+  }, []);
+
   const generate = useCallback(
     async (
       partnerGender: "female" | "male",
-      opts?: { freeRegen?: boolean; ageDecade?: AgeDecade; consumeSoulmateCredit?: boolean },
+      opts?: { freeRegen?: boolean; ageDecade?: AgeDecade; consumeSoulmateCredit?: boolean; scrollY?: number },
     ): Promise<boolean> => {
       const freeRegen = opts?.freeRegen ?? false;
       // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
-      const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+      const savedScrollY = opts?.scrollY ?? (typeof window !== "undefined" ? window.scrollY : 0);
       const previous = loadPaidSoulmateImage(resultKey);
       const previousImage = previous?.image ?? null;
       setRegenFailed(false);
@@ -605,13 +629,15 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         const decade = sanitizeAgeDecade(pending.ageDecade);
         if (decade) setAgeDecade(decade);
         setPartner(pending.partner);
-        void generate(pending.partner, decade ? { ageDecade: decade } : undefined);
+        const scrollY = restoreScrollAfterPayment(pending.scrollY, "soulmate-section");
+        void generate(pending.partner, { ...(decade ? { ageDecade: decade } : {}), scrollY });
         return;
       }
       // 대기 의도가 없는 복귀(예전 결제 등): 이미 그린 이미지가 있으면
       // 다시 그려 권리를 또 쓰지 않는다.
       if (!loadPaidSoulmateImage(resultKey)) {
         autoStarted.current = true;
+        restoreScrollAfterPayment(undefined, "soulmate-section");
         void generate(partner);
       }
     } catch { /* noop */ }
@@ -632,9 +658,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       decade: SelfAgeDecade,
       entitlement: "paid" | "free",
       partnerGender: "female" | "male",
+      opts?: { scrollY?: number },
     ): Promise<boolean> => {
       if (!photo || ageBusy) return false;
-      const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+      const savedScrollY = opts?.scrollY ?? (typeof window !== "undefined" ? window.scrollY : 0);
       const partnerDecade = partnerDecadeForSelfDecade(decade);
       setAgeBusy(true);
       setAgeFailed(false);
@@ -670,6 +697,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           freeRegen: entitlement === "free",
           ageDecade: partnerDecade,
           consumeSoulmateCredit: false,
+          scrollY: savedScrollY,
         });
         if (!partnerOk) return false;
         if (entitlement === "paid") setAgeCredits(consumeAgeTransformCredit());
@@ -737,7 +765,8 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       setPartner(pending.partner);
       setSelfDecade(decade);
       setAgeExpanded(true);
-      void generateAge(decade, "paid", pending.partner);
+      const scrollY = restoreScrollAfterPayment(pending.scrollY, "age-transform-section");
+      void generateAge(decade, "paid", pending.partner, { scrollY });
     } catch { /* noop */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo]);
@@ -894,7 +923,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   return (
     <>
     {/* 내 과거·미래 모습 보기 — 현재 인식 나이대 먼저 선택, 버튼 → 나이대 선택 → 보기 */}
-    <div className="mt-2.5 rounded-2xl border border-violet-300/40 bg-violet-500/10 p-3.5">
+    <div id="age-transform-section" className="mt-2.5 scroll-mt-20 rounded-2xl border border-violet-300/40 bg-violet-500/10 p-3.5">
       <p className="text-[13px] font-extrabold leading-snug text-violet-100">{L.ageTitle}</p>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/70">{L.ageDesc}</p>
       <p className="mt-2 text-[12px] font-extrabold text-violet-100">
@@ -974,7 +1003,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
     </div>
 
-    <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
+    <div id="soulmate-section" className="mt-2.5 scroll-mt-20 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
       <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
       <p className="mt-1.5 text-[12px] font-extrabold leading-relaxed text-pink-100">{state === "done" ? L.paidTitle : L.sampleTop}</p>
       <p className="mt-1 text-[11.5px] font-bold text-white/70">
@@ -1167,7 +1196,7 @@ function SoulmatePayModal({ defaultPack, pendingDraw, onClose, onPaid }: {
     setBusyMethod(method);
     setError(null);
     // 리다이렉트로 나갔다 돌아와도 고른 나이대 그대로 그리도록 결제 전에 저장한다.
-    savePendingSoulmateDraw(pendingDraw);
+    savePendingSoulmateDraw({ ...pendingDraw, scrollY: window.scrollY });
     gaEvent("soulmate_payment_request", { method, pack: pack.id, amount: pack.price });
     const result = await requestGenericPayment({
       productKey: `soulmate-${pack.id}`,
@@ -1282,7 +1311,7 @@ function AgeTransformPayModal({ pendingDraw, onClose, onPaid }: {
     setBusyMethod(method);
     setError(null);
     // 리다이렉트로 나갔다 돌아와도 고른 나이대 그대로 그리도록 결제 전에 저장한다.
-    savePendingAgeTransformDraw(pendingDraw);
+    savePendingAgeTransformDraw({ ...pendingDraw, scrollY: window.scrollY });
     gaEvent("age_transform_payment_request", { method, pack: pack.id, amount: pack.price });
     const result = await requestGenericPayment({
       productKey: `age-transform-${pack.id}`,

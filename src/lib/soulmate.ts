@@ -99,6 +99,8 @@ export interface PendingSoulmateDraw {
   partner: "female" | "male";
   /** 결제 전에 고른 인연 나이대 (20/30/40/50/60). 첫 그리기면 없을 수 있다. */
   ageDecade?: number;
+  /** 결제 전 결과 화면 스크롤 위치 — 복귀 후 인연 섹션으로 되돌리기 위함 */
+  scrollY?: number;
   createdAt: number;
 }
 export function savePendingSoulmateDraw(
