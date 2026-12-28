@@ -489,6 +489,18 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     };
   }, []);
 
+  // 재생성 후 화면이 맨 위로 튀면 모습보기 위치(스크롤)로 복원한다.
+  const restoreScrollIfJumpedToTop = useCallback((savedY: number) => {
+    const restore = () => {
+      if (savedY > 300 && window.scrollY < savedY - 200) {
+        window.scrollTo(0, savedY);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(restore));
+    window.setTimeout(restore, 80);
+    window.setTimeout(restore, 350);
+  }, []);
+
   const generate = useCallback(
     async (
       partnerGender: "female" | "male",
@@ -496,6 +508,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     ): Promise<boolean> => {
       const freeRegen = opts?.freeRegen ?? false;
       // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
+      const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
       const previous = loadPaidSoulmateImage(resultKey);
       const previousImage = previous?.image ?? null;
       setRegenFailed(false);
@@ -543,6 +556,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
             // 용량 초과 등으로 축소본도 못 넣으면 원본으로 한 번 더 시도한다.
             savePaidSoulmateImage(resultKey, partnerGender, data.image, regenUsed, usedDecade);
           }
+          restoreScrollIfJumpedToTop(savedScrollY);
           return true;
         }
         // 재생성 실패: 무료 재생성 기회를 소모하지 않고 기존 이미지를 유지한다.
@@ -553,6 +567,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         } else {
           setState("fallback");
         }
+        restoreScrollIfJumpedToTop(savedScrollY);
         return false;
       } catch {
         if (previousImage) {
@@ -562,6 +577,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         } else {
           setState("fallback");
         }
+        restoreScrollIfJumpedToTop(savedScrollY);
         return false;
       }
     },
@@ -618,6 +634,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       partnerGender: "female" | "male",
     ): Promise<boolean> => {
       if (!photo || ageBusy) return false;
+      const savedScrollY = typeof window !== "undefined" ? window.scrollY : 0;
       const partnerDecade = partnerDecadeForSelfDecade(decade);
       setAgeBusy(true);
       setAgeFailed(false);
@@ -664,10 +681,11 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         return false;
       } finally {
         setAgeBusy(false);
+        restoreScrollIfJumpedToTop(savedScrollY);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [photo, ageBusy, generate, resultKey],
+    [photo, ageBusy, generate, resultKey, restoreScrollIfJumpedToTop],
   );
 
   /** 내 모습은 있고 인연 재생성만 실패한 경우 — 추가 결제 없이 이어서 그리기 */
@@ -724,9 +742,12 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo]);
 
+  // 지금 보여주는 나이대와 선택이 같으면 다시 그리지 않게 버튼 비활성화
+  const ageSameDecadeShown = Boolean(selfImage) && selfImageDecade !== null && selfImageDecade === selfDecade;
+
   /** '나의 xx대 모습 보기' — 무료 재생성권이 있으면 차감 팝업, 결제분이 있으면 차감 팝업, 없으면 결제 화면 */
   function handleAgeViewClick() {
-    if (!photo || ageBusy || pendingPartner) return;
+    if (!photo || ageBusy || pendingPartner || ageSameDecadeShown) return;
     if (freeRegenAvailable) {
       setAgeConfirm("free");
     } else if (ageCredits > 0) {
@@ -803,6 +824,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "ja" ? `私の${d}代の姿を見る`
       : `看看我${d}多岁的模样`,
     ageNow: locale === "ko" ? "지금" : locale === "en" ? "now" : locale === "ja" ? "今" : "现在",
+    ageSameHint: locale === "ko" ? "지금 보고 있는 나이대예요 · 다른 나이대를 골라주세요"
+      : locale === "en" ? "You're already viewing this age range · pick another"
+      : locale === "ja" ? "今見ている年代です · 別の年代を選んでください"
+      : "这是当前查看的年龄段 · 请选择其他年龄段",
     ageFreeHint: locale === "ko" ? "1회 무료 재생성권이 있어요 · 누르면 차감 안내 팝업이 떠요"
       : locale === "en" ? "You have 1 free redo · tapping shows a deduction notice"
       : locale === "ja" ? "無料再生成1回分があります · 押すと消費の案内が出ます"
@@ -937,14 +962,14 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           🕰️ {L.ageOpen}
         </button>
       ) : (
-        <button type="button" disabled={ageBusy || Boolean(pendingPartner)}
+        <button type="button" disabled={ageBusy || Boolean(pendingPartner) || ageSameDecadeShown}
           onClick={handleAgeViewClick}
           className="btn-primary mt-3 w-full disabled:opacity-50">
           🕰️ {L.ageView(selfDecade)}
         </button>
       )}
       <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
-        {freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
+        {ageSameDecadeShown ? L.ageSameHint : freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
       </p>
       <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
     </div>
