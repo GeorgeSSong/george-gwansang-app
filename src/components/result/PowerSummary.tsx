@@ -867,6 +867,88 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   };
 
   return (
+    <>
+    {/* 내 과거·미래 모습 보기 — 현재 인식 나이대 먼저 선택, 버튼 → 나이대 선택 → 보기 */}
+    <div className="mt-2.5 rounded-2xl border border-violet-300/40 bg-violet-500/10 p-3.5">
+      <p className="text-[13px] font-extrabold leading-snug text-violet-100">{L.ageTitle}</p>
+      <p className="mt-1 text-[11.5px] leading-relaxed text-white/70">{L.ageDesc}</p>
+      <p className="mt-2 text-[12px] font-extrabold text-violet-100">
+        {myAge !== null ? L.ageRecognized(recognizedDecade) : L.ageRecognizedUnknown}
+      </p>
+      {ageExpanded ? (
+        <p className="mt-2 text-[12px] font-extrabold text-white/85">{L.agePickLabel}</p>
+      ) : null}
+      <div className="mt-1.5 grid grid-cols-6 gap-1.5" role="radiogroup" aria-label={L.agePickLabel}>
+        {SELF_AGE_DECADES.map((d) => (
+          <button key={d} type="button" role="radio" aria-checked={selfDecade === d}
+            disabled={!ageExpanded || ageBusy}
+            onClick={() => setSelfDecade(d)}
+            className={selfDecade === d
+              ? "rounded-xl border-2 border-violet-300 bg-violet-500/45 px-1 py-2 text-[12.5px] font-extrabold text-white disabled:opacity-90"
+              : "rounded-xl border border-white/20 bg-black/20 px-1 py-2 text-[12.5px] font-bold text-white/70 disabled:opacity-60"}>
+            {L.decade(d)}
+            {d === recognizedDecade ? (
+              <span className="block text-[9px] font-extrabold text-violet-200">{L.ageNow}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      {selfImage && selfImageDecade ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={selfImage} alt="my past and future self" onClick={() => setAgeZoom(true)}
+            className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
+          {ageZoom ? <Lightbox src={selfImage} alt="my past and future self" onClose={() => setAgeZoom(false)} /> : null}
+          <p className="mt-1.5 text-center text-[11.5px] font-extrabold text-violet-100">
+            {L.ageView(selfImageDecade)}
+          </p>
+          <button type="button" onClick={() => void saveImageToPhone(selfImage, "gwansanglab-my-self")}
+            className="mt-2 w-full rounded-xl border-2 border-violet-300/70 bg-violet-500/25 px-3 py-2.5 text-[13px] font-extrabold text-violet-50">
+            {L.ageSave}
+          </button>
+        </>
+      ) : null}
+
+      {ageBusy ? (
+        <div className="mt-3 flex items-center justify-center gap-2.5 rounded-xl bg-black/25 px-3 py-4">
+          <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-violet-300/30 border-t-violet-200" />
+          <p className="text-[12px] font-bold text-white/75">{L.ageDrawing}</p>
+        </div>
+      ) : null}
+      {ageFailed && !ageBusy ? (
+        <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-rose-100/90">{L.ageFailNote}</p>
+      ) : null}
+      {pendingPartner && !ageBusy ? (
+        <>
+          <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-amber-100/90">{L.agePendingNote}</p>
+          <button type="button" onClick={() => void retryPendingPartner()}
+            className="mt-2 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
+            ↻ {L.agePendingButton}
+          </button>
+        </>
+      ) : null}
+
+      {!photo ? (
+        <p className="mt-2.5 text-[11.5px] font-bold leading-relaxed text-white/60">{L.agePhotoMissing}</p>
+      ) : !ageExpanded ? (
+        <button type="button" disabled={ageBusy} onClick={() => setAgeExpanded(true)}
+          className="btn-primary mt-3 w-full disabled:opacity-50">
+          🕰️ {L.ageOpen}
+        </button>
+      ) : (
+        <button type="button" disabled={ageBusy || Boolean(pendingPartner)}
+          onClick={handleAgeViewClick}
+          className="btn-primary mt-3 w-full disabled:opacity-50">
+          🕰️ {L.ageView(selfDecade)}
+        </button>
+      )}
+      <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
+        {freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
+      </p>
+      <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
+    </div>
+
     <div className="mt-2.5 rounded-2xl border border-pink-400/35 bg-pink-500/8 p-3.5">
       <p className="text-[13px] font-extrabold text-white">{t("soulmate")}</p>
       <p className="mt-1.5 text-[12px] font-extrabold leading-relaxed text-pink-100">{state === "done" ? L.paidTitle : L.sampleTop}</p>
@@ -987,87 +1069,6 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         </div>
       ) : null}
 
-      {/* 내 과거·미래 모습 보기 — 현재 인식 나이대 먼저 선택, 버튼 → 나이대 선택 → 보기 */}
-      <div className="mt-3 rounded-xl border border-violet-300/40 bg-violet-500/10 p-3">
-        <p className="text-[13px] font-extrabold leading-snug text-violet-100">{L.ageTitle}</p>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-white/70">{L.ageDesc}</p>
-        <p className="mt-2 text-[12px] font-extrabold text-violet-100">
-          {myAge !== null ? L.ageRecognized(recognizedDecade) : L.ageRecognizedUnknown}
-        </p>
-        {ageExpanded ? (
-          <p className="mt-2 text-[12px] font-extrabold text-white/85">{L.agePickLabel}</p>
-        ) : null}
-        <div className="mt-1.5 grid grid-cols-6 gap-1.5" role="radiogroup" aria-label={L.agePickLabel}>
-          {SELF_AGE_DECADES.map((d) => (
-            <button key={d} type="button" role="radio" aria-checked={selfDecade === d}
-              disabled={!ageExpanded || ageBusy}
-              onClick={() => setSelfDecade(d)}
-              className={selfDecade === d
-                ? "rounded-xl border-2 border-violet-300 bg-violet-500/45 px-1 py-2 text-[12.5px] font-extrabold text-white disabled:opacity-90"
-                : "rounded-xl border border-white/20 bg-black/20 px-1 py-2 text-[12.5px] font-bold text-white/70 disabled:opacity-60"}>
-              {L.decade(d)}
-              {d === recognizedDecade ? (
-                <span className="block text-[9px] font-extrabold text-violet-200">{L.ageNow}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-
-        {selfImage && selfImageDecade ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={selfImage} alt="my past and future self" onClick={() => setAgeZoom(true)}
-              className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
-            {ageZoom ? <Lightbox src={selfImage} alt="my past and future self" onClose={() => setAgeZoom(false)} /> : null}
-            <p className="mt-1.5 text-center text-[11.5px] font-extrabold text-violet-100">
-              {L.ageView(selfImageDecade)}
-            </p>
-            <button type="button" onClick={() => void saveImageToPhone(selfImage, "gwansanglab-my-self")}
-              className="mt-2 w-full rounded-xl border-2 border-violet-300/70 bg-violet-500/25 px-3 py-2.5 text-[13px] font-extrabold text-violet-50">
-              {L.ageSave}
-            </button>
-          </>
-        ) : null}
-
-        {ageBusy ? (
-          <div className="mt-3 flex items-center justify-center gap-2.5 rounded-xl bg-black/25 px-3 py-4">
-            <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-violet-300/30 border-t-violet-200" />
-            <p className="text-[12px] font-bold text-white/75">{L.ageDrawing}</p>
-          </div>
-        ) : null}
-        {ageFailed && !ageBusy ? (
-          <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-rose-100/90">{L.ageFailNote}</p>
-        ) : null}
-        {pendingPartner && !ageBusy ? (
-          <>
-            <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-amber-100/90">{L.agePendingNote}</p>
-            <button type="button" onClick={() => void retryPendingPartner()}
-              className="mt-2 w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-[13px] font-extrabold text-gold-soft">
-              ↻ {L.agePendingButton}
-            </button>
-          </>
-        ) : null}
-
-        {!photo ? (
-          <p className="mt-2.5 text-[11.5px] font-bold leading-relaxed text-white/60">{L.agePhotoMissing}</p>
-        ) : !ageExpanded ? (
-          <button type="button" disabled={ageBusy} onClick={() => setAgeExpanded(true)}
-            className="btn-primary mt-3 w-full disabled:opacity-50">
-            🕰️ {L.ageOpen}
-          </button>
-        ) : (
-          <button type="button" disabled={ageBusy || Boolean(pendingPartner)}
-            onClick={handleAgeViewClick}
-            className="btn-primary mt-3 w-full disabled:opacity-50">
-            🕰️ {L.ageView(selfDecade)}
-          </button>
-        )}
-        <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
-          {freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
-        </p>
-        <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
-      </div>
-
       <p className="mt-2 text-center text-[10px] text-white/35">{t("virtualFace")}</p>
 
       {payOpen ? (
@@ -1118,6 +1119,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         </div>
       ) : null}
     </div>
+    </>
   );
 }
 
