@@ -28,7 +28,7 @@ function clientIp(request: Request): string {
  * 이후 60대가 50대보다 젊어 보이고 70대가 80대처럼 보인다는 피드백으로
  * 60대 목표를 48→46세, 70대 목표를 55→52→48세로 재조정하고 흰머리는
  * 전 구간 금지한다. 목표 나이는
- * 24/30/35/44/58/68세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
+ * 24/30/35/48/52/60세(selfAgeForDecade). 50대 44세는 40대와 거의 비슷하고 60대 58세는 갑자기 80대처럼, 70대 68세가 오히려 60대에 맞다는 피드백으로 50대 48·60대 52·70대 60세로 간격을 고르게 재조정한다, 주름·검버섯·처짐은 강하게 금지. */
 const NO_GRAY_HAIR =
   "hair exactly the same dark color as @image1, absolutely no gray hair, no white hair, no silver strands, no salt-and-pepper, not a single gray strand anywhere";
 const IDENTITY_LOCK =
@@ -44,11 +44,11 @@ function ageCuesEn(decade: SelfAgeDecade): string {
     case 40:
       return `the same person looking about 35 years old, in their mid thirties, ${MINIMAL_AGING_SKIN}, only very faint natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept almost exactly as in @image1, clearly a youthful person in their mid thirties, not in their fifties or older, relaxed forehead with no frown lines, no crow's feet`;
     case 50:
-      return `the same person looking about 44 years old, in their mid forties, visibly a little older than a 35-year-old version but well-kept and youthful for 44, natural healthy skin with faint expression lines and very slight nasolabial folds, no deep wrinkles, no sagging, no age spots, ${NO_GRAY_HAIR}, hair volume kept as in @image1, fully dark hair with absolutely no gray hair, unmistakably the same individual as @image1, not in their fifties, sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
+      return `the same person looking about 48 years old, in their late forties, visibly a little older than a 35-year-old version but well-kept and youthful for 48, natural healthy skin with faint expression lines and slight nasolabial folds, no deep wrinkles, no sagging, no age spots, ${NO_GRAY_HAIR}, hair volume kept as in @image1, fully dark hair with absolutely no gray hair, unmistakably the same individual as @image1, not in their sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
     case 60:
-      return `the same person looking about 58 years old, in their late fifties, clearly and visibly older than the original photo, natural moderate aging for a healthy well-kept modern Korean at 58: visible forehead lines, crow's feet, nasolabial folds, slightly reduced cheek fullness, a natural mix of dark hair with some gray at the temples, hair volume kept as in @image1, not frail, not in their seventies or eighties, no caricature of old age`;
+      return `the same person looking about 52 years old, in their early fifties, visibly a little older than a 48-year-old version, natural moderate aging for a healthy well-kept modern Korean at 52: faint forehead lines, slight crow's feet, nasolabial folds, slightly reduced cheek fullness, mostly dark hair with at most a few gray strands at the temples, hair volume kept as in @image1, not frail, not in their seventies or eighties, no caricature of old age`;
     case 70:
-      return `the same person looking about 68 years old, in their late sixties, clearly and visibly older than a 58-year-old version, natural aging for a healthy dignified modern Korean at 68: forehead lines, crow's feet, nasolabial folds, reduced cheek fullness, slightly softer jawline, mostly gray hair mixed with dark hair, hair volume kept as in @image1, not frail, not in their eighties, no caricature of old age`;
+      return `the same person looking about 60 years old, clearly and visibly older than a 52-year-old version, natural aging for a healthy dignified modern Korean at 60: forehead lines, crow's feet, nasolabial folds, reduced cheek fullness, slightly softer jawline, dark hair mixed with some gray, hair volume kept as in @image1, not frail, not in their eighties, no caricature of old age`;
   }
 }
 
