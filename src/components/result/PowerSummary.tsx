@@ -776,17 +776,26 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const isCurrentDecade = selfDecade === recognizedDecade;
   const ageSameDecadeShown = !isCurrentDecade && Boolean(selfImage) && selfImageDecade !== null && selfImageDecade === selfDecade;
 
-  /** '나의 xx대 모습 보기' — 무료 재생성권이 있으면 차감 팝업, 결제분이 있으면 차감 팝업, 없으면 결제 화면 */
+  /**
+   * '나의 xx대 모습 보기' — 무료 재생성권이 있으면 차감 팝업, 결제분이 있으면 차감 팝업, 없으면 결제 화면.
+   * 인연 얼굴 재생성이 실패해 pendingPartner 가 남아 있어도 내 모습 흐름은 막지 않는다:
+   * 다른 나이대를 골라 다시 보면 그 미완료 권리(아직 차감 안 됨)를 그대로 이어서 쓰고,
+   * 인연 이어서 그리기 버튼은 별도로 남아 있다.
+   */
   function handleAgeViewClick() {
-    if (!photo || ageBusy || pendingPartner || ageSameDecadeShown) return;
+    if (!photo || ageBusy || ageSameDecadeShown) return;
     if (isCurrentDecade) {
-      // 현재 나이대: fal 호출·차감·결제 없이 필터 적용 셀카 그대로 표시
+      // 현재 나이대: fal 호출·차감·결제 없이 필터 적용 셀카 그대로 표시.
+      // 인연 재생성 실패 상태(pendingPartner)는 그대로 둬 이어서 그릴 수 있게 한다.
       setSelfImage(photo);
       setSelfImageDecade(selfDecade);
       setAgeFailed(false);
       return;
     }
-    if (freeRegenAvailable) {
+    if (pendingPartner) {
+      // 미완료 권리를 먼저 쓴다 — 새로 결제하거나 다른 권리를 겹쳐 쓰지 않는다.
+      setAgeConfirm(pendingPartner.entitlement);
+    } else if (freeRegenAvailable) {
       setAgeConfirm("free");
     } else if (ageCredits > 0) {
       setAgeConfirm("paid");
@@ -890,10 +899,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Generation failed. Your free redo / paid credit was not used — please tap again."
       : locale === "ja" ? "生成に失敗しました。無料再生成・購入分は消費されていないので、もう一度押してください。"
       : "生成失败。免费次数/已购买次数未被扣除，请再点一次。",
-    agePendingNote: locale === "ko" ? "내 모습은 그렸는데 인연 얼굴 재생성이 실패했어요. 추가 결제 없이 이어서 그릴 수 있고, 권리는 아직 차감되지 않았어요."
-      : locale === "en" ? "Your self image is done, but the match redraw failed. Finish it with no extra payment — nothing has been deducted yet."
-      : locale === "ja" ? "あなたの姿は描けましたが、運命の顔の再生成に失敗しました。追加支払いなしで続けられ、権利はまだ消費されていません。"
-      : "你的形象已绘制，但缘分脸重绘失败。可以免费继续，次数尚未扣除。",
+    agePendingNote: locale === "ko" ? "내 모습은 그렸는데 인연 얼굴 재생성이 실패했어요. 추가 결제 없이 이어서 그릴 수 있고, 권리는 아직 차감되지 않았어요. 다른 나이대를 골라 내 모습부터 다시 볼 수도 있어요."
+      : locale === "en" ? "Your self image is done, but the match redraw failed. Finish it with no extra payment — nothing has been deducted yet. You can also pick another age range to view yourself first."
+      : locale === "ja" ? "あなたの姿は描けましたが、運命の顔の再生成に失敗しました。追加支払いなしで続けられ、権利はまだ消費されていません。別の年代を選んで、まず自分の姿を見ることもできます。"
+      : "你的形象已绘制，但缘分脸重绘失败。可以免费继续，次数尚未扣除。也可以选择其他年龄段，先看自己的模样。",
     agePendingButton: locale === "ko" ? "인연 얼굴 이어서 그리기 (추가 결제 없음)"
       : locale === "en" ? "Finish drawing my match face (no extra payment)"
       : locale === "ja" ? "運命の顔を続けて描く（追加支払いなし）"
@@ -1004,14 +1013,14 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           🕰️ {L.ageOpen}
         </button>
       ) : (
-        <button type="button" disabled={ageBusy || Boolean(pendingPartner) || ageSameDecadeShown}
+        <button type="button" disabled={ageBusy || ageSameDecadeShown}
           onClick={handleAgeViewClick}
           className="btn-primary mt-3 w-full disabled:opacity-50">
           🕰️ {L.ageView(selfDecade)}
         </button>
       )}
       <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
-        {isCurrentDecade ? L.ageCurrentFreeHint : ageSameDecadeShown ? L.ageSameHint : freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
+        {isCurrentDecade ? L.ageCurrentFreeHint : ageSameDecadeShown ? L.ageSameHint : pendingPartner?.entitlement === "free" || freeRegenAvailable ? L.ageFreeHint : pendingPartner?.entitlement === "paid" || ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
       </p>
       <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
     </div>
