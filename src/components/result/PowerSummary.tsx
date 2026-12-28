@@ -39,6 +39,7 @@ import {
   soulmateCreditsLeft,
 } from "@/lib/soulmate";
 import { resultIdentity } from "@/lib/storage";
+import { applyAgeFilter } from "@/lib/age-filter";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 import {
   AGE_DECADES,
@@ -369,29 +370,6 @@ async function shrinkForStorage(dataUrl: string): Promise<string> {
   }
 }
 
-/** 나이 변환 API로 보낼 본인 사진 — 최대 변 1024px JPEG로 줄여 전송량을 제한한다. */
-async function preparePhotoForAgeTransform(dataUrl: string): Promise<string> {
-  try {
-    const img = new Image();
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error("image load failed"));
-      img.src = dataUrl;
-    });
-    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale >= 1 && dataUrl.length < 700_000) return dataUrl;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return dataUrl;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.88);
-  } catch {
-    return dataUrl;
-  }
-}
-
 /**
  * 인연 얼굴 — 무료는 동물상 매칭 샘플 이미지(생성 API 호출 없음),
  * 유료는 관상 정밀분석으로 새로 그리는 나만의 인연 얼굴.
@@ -667,13 +645,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       setAgeFailed(false);
       setAgeExpanded(true);
       try {
-        const prepared = await preparePhotoForAgeTransform(photo);
-        const res = await fetch("/api/age-transform-face", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { image?: string | null };
+        // 내 모습은 자체 캔버스 필터로 즉시 생성 (fal 호출 없음, 순서 역전 없음).
+        // 인연 얼굴만 기존 fal 유료 생성을 유지한다.
+        const filtered = await applyAgeFilter(photo, decade).catch(() => null);
+        const data = { image: filtered };
         if (!data.image) {
           // 실패: 유료 크레딧·무료 재생성 모두 차감하지 않는다.
           setAgeFailed(true);
@@ -915,10 +890,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Your photo isn't in this browser anymore, so we can't draw your self image. Retake to use it."
       : locale === "ja" ? "このブラウザに写真が残っていないため描けません。再撮影すると使えます。"
       : "此浏览器中已没有照片，无法绘制。重新拍摄后即可使用。",
-    agePrivacy: locale === "ko" ? "사진은 나이 변환 생성에만 전송되고 서버에 저장되지 않아요. 그린 이미지는 이 기기 브라우저에만 30일 보관돼요."
-      : locale === "en" ? "Your photo is sent only for the age transformation and never stored on our server. The result stays in this browser for 30 days."
-      : locale === "ja" ? "写真は年齢変換の生成にのみ送信され、サーバーには保存されません。生成画像はこのブラウザにのみ30日間保管されます。"
-      : "照片仅用于年龄转换生成，不会保存在服务器。生成图片仅在此浏览器保存30天。",
+    agePrivacy: locale === "ko" ? "내 모습은 이 기기 안에서만 만들어져 사진이 서버로 전송되지 않아요. 그린 이미지는 이 기기 브라우저에만 30일 보관돼요."
+      : locale === "en" ? "Your other-age self is made on this device only — your photo is never sent to a server. The result stays in this browser for 30 days."
+      : locale === "ja" ? "あなたの姿はこの端末の中だけで作られ、写真がサーバーに送信されることはありません。生成画像はこのブラウザにのみ30日間保管されます。"
+      : "你的形象只在此设备上生成，照片不会发送到服务器。生成图片仅在此浏览器保存30天。",
     ageConfirmFreeTitle: locale === "ko" ? "1회 무료 재생성권이 차감돼요"
       : locale === "en" ? "Your 1 free redo will be used"
       : locale === "ja" ? "無料再生成1回分が消費されます"
