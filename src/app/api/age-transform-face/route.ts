@@ -22,23 +22,23 @@ function clientIp(request: Request): string {
 }
 
 /** 나이대별 외모 지시 — 같은 사람으로 읽히면서 나이만 또렷하게 바뀌게 한다.
- * 2026-12-28 피드백: 실제 46세 사용자가 40대를 골랐는데 60~70대로 늙게
- * 그려졌다. 목표 나이를 나이대 초반으로 낮추고(selfAgeForDecade),
- * 흰머리·주름·처짐 과장을 전 구간에서 강하게 금지한다. */
+ * 2026-12-28 피드백: 40대 선택은 거의 20대로, 50대 선택은 70대처럼
+ * 그려져 편차가 컸다. 목표 나이를 26/33/42/48/56/65세로 재조정하고
+ * (selfAgeForDecade), 원본 정체성·얼굴형·머리 유지와 미묘한 변화만 지시한다. */
 function ageCuesEn(decade: SelfAgeDecade): string {
   switch (decade) {
     case 20:
-      return "fresh youthful adult face looking about 25 years old and no older, smooth firm glowing skin, soft youthful facial fullness, rich dark glossy hair, bright clear eyes, absolutely no wrinkles, no gray hair, clearly an adult and not a teenager";
+      return "the same adult person looking about 26 years old, in their mid twenties, natural healthy skin with subtle realistic texture, hair color, volume and hairstyle kept almost exactly as in @image1, clearly an adult in their mid twenties and not a teenager, not looking like a different younger model, no heavy beauty filter, no exaggerated baby face";
     case 30:
-      return "youthful attractive face looking about 30 years old and no older, fresh vibrant glow, firm smooth healthy skin with subtle realistic texture, soft youthful facial fullness, rich dark glossy hair, bright clear eyes, absolutely no gray hair, no wrinkles, no crow's feet, no sagging skin, not middle-aged";
+      return "the same person looking about 33 years old, in their early thirties, natural healthy skin with subtle realistic texture, hair color, volume and hairstyle kept almost exactly as in @image1, mature adult look of the early thirties, not in their twenties, not middle-aged, no gray hair, no deep wrinkles, no sagging skin";
     case 40:
-      return "youthful attractive well-kept face looking about 36 years old and no older, in the mid-to-late thirties, fresh vibrant glow, firm smooth healthy luminous skin with subtle realistic texture, soft youthful facial fullness, rich dark glossy hair with absolutely no gray, bright clear eyes, absolutely not older than 38, not in the forties or fifties, not middle-aged-looking, no deep wrinkles, no crow's feet, no deep smile lines, no sagging skin, no age spots, not elderly";
+      return "the same person looking about 42 years old, in their early forties, natural healthy skin with subtle realistic texture and only very faint natural expression lines, hair color, volume and hairstyle kept almost exactly as in @image1 with no added gray, clearly a person in their early forties, not in their twenties or thirties, not in their fifties or older, no deep wrinkles, no crow's feet, no sagging skin, no age spots";
     case 50:
-      return "youthful attractive well-kept face looking about 43 years old and no older, in the early-to-mid forties, vibrant and energetic, firm smooth healthy luminous skin with subtle realistic texture and at most the faintest expression lines, soft youthful facial fullness, rich dark glossy hair with absolutely no gray, bright clear eyes, upright posture, absolutely not older than 45, not in the fifties or sixties, not elderly, no deep wrinkles, no crow's feet, no sagging skin, no age spots, no thinning hair";
+      return "the same person looking about 48 years old, in their late forties, natural healthy skin with subtle realistic texture and only faint natural expression lines, hair kept mostly in its original color and volume from @image1 with at most a few silver strands, clearly a well-kept person in their late forties, not in their sixties or seventies, not elderly, no deep wrinkles, no heavy sagging, no age spots, no thinning hair, never mostly gray or white hair";
     case 60:
-      return "youthful elegant well-kept face looking about 52 years old and no older, in the early fifties, vibrant and energetic, firm smooth healthy skin with subtle realistic texture and only faint natural expression lines, bright clear eyes, rich glossy hair mostly in its original dark color with at most a few silver strands, never mostly gray or white hair, upright posture, absolutely not older than 54, not in the sixties or seventies, not elderly or frail, no deep wrinkles, no sagging skin, no age spots, no thinning hair";
+      return "the same person looking about 56 years old, in their mid fifties, natural healthy skin with subtle realistic texture and gentle natural expression lines, hair kept mostly in its original color and volume from @image1 with some silver strands mixed in, never mostly white, clearly a healthy person in their mid fifties, not in their seventies, not elderly or frail, no deep wrinkles, no heavy sagging, no age spots, no thinning hair";
     case 70:
-      return "youthful elegant well-kept face looking about 62 years old and no older, in the early sixties, vibrant dignified and energetic, healthy firm skin with subtle realistic texture and gentle natural expression lines, bright clear eyes, glossy salt-and-pepper hair still mixed with the original dark color, never fully white hair, upright posture, absolutely not older than 64, not in the seventies or eighties, not frail, no deep wrinkles, no heavy sagging skin, no age spots, not a caricature of old age";
+      return "the same person looking about 65 years old, in their mid sixties, natural healthy skin with subtle realistic texture and gentle natural expression lines, salt-and-pepper hair still mixed with the original dark color from @image1, never fully white, clearly a healthy dignified person in their mid sixties, not in their eighties, not frail, no deep wrinkles, no heavy sagging, no caricature of old age";
   }
 }
 
@@ -90,9 +90,9 @@ export async function POST(request: Request) {
   const bracket = ageBracketEn(targetAge);
   const prompt =
     `Edit @image1 into a photorealistic portrait of the exact same person at age ${targetAge}, in their ${bracket}: ${ageCuesEn(decade)}. ` +
-    `Keep the same identity and facial structure — same eyes, nose, mouth, jawline and face shape, same gender presentation, a similar hairstyle adjusted naturally for that age. ` +
+    `Preserve the original identity exactly: same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, and same gender presentation. Keep the hairstyle, hair color and hair volume from @image1 almost unchanged — do not restyle the hair, do not change the hairline. ` +
     `Keep the same pose, framing, clothing style and background as @image1. ` +
-    `This is a subtle, flattering age adjustment, not dramatic aging: the result must look no older than ${targetAge}, keep the hair color and fullness from @image1 almost unchanged, keep the skin firm and smooth, and do not add gray hair, deep wrinkles, sagging, age spots or thinning hair beyond what the description above allows. Do not make the person look decades older than @image1. ` +
+    `Make only a subtle, gradual age change from @image1 toward age ${targetAge}: adjust skin texture and facial fullness only slightly and naturally. Do not make the person look dramatically younger or dramatically older than age ${targetAge}, do not turn them into a youthful model, and do not add exaggerated aging signs such as white hair, deep wrinkles, heavy sagging, age spots or thinning hair beyond what the description above allows. The result must still be unmistakably the same person as @image1, just at age ${targetAge}. ` +
     `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a different person, not a cartoon, not a beauty-filter illustration.`;
   console.log(
     `[api/age-transform-face] 나이 변환: 선택 ${decade}대 → 목표 ${targetAge}세`,
