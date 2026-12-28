@@ -772,11 +772,20 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   }, [photo]);
 
   // 지금 보여주는 나이대와 선택이 같으면 다시 그리지 않게 버튼 비활성화
-  const ageSameDecadeShown = Boolean(selfImage) && selfImageDecade !== null && selfImageDecade === selfDecade;
+  // 단, 현재 인식 나이대는 fal 호출 없이 필터 셀카 그대로 무료로 보여주므로 항상 활성화
+  const isCurrentDecade = selfDecade === recognizedDecade;
+  const ageSameDecadeShown = !isCurrentDecade && Boolean(selfImage) && selfImageDecade !== null && selfImageDecade === selfDecade;
 
   /** '나의 xx대 모습 보기' — 무료 재생성권이 있으면 차감 팝업, 결제분이 있으면 차감 팝업, 없으면 결제 화면 */
   function handleAgeViewClick() {
     if (!photo || ageBusy || pendingPartner || ageSameDecadeShown) return;
+    if (isCurrentDecade) {
+      // 현재 나이대: fal 호출·차감·결제 없이 필터 적용 셀카 그대로 표시
+      setSelfImage(photo);
+      setSelfImageDecade(selfDecade);
+      setAgeFailed(false);
+      return;
+    }
     if (freeRegenAvailable) {
       setAgeConfirm("free");
     } else if (ageCredits > 0) {
@@ -853,6 +862,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "ja" ? `私の${d}代の姿を見る`
       : `看看我${d}多岁的模样`,
     ageNow: locale === "ko" ? "지금" : locale === "en" ? "now" : locale === "ja" ? "今" : "现在",
+    ageCurrentFreeHint: locale === "ko" ? "현재 나이대는 무료예요 · 지금 셀카 그대로 보여드려요"
+      : locale === "en" ? "Your current age range is free · we show your selfie as-is"
+      : locale === "ja" ? "現在の年代は無料です · 今のセルカをそのまま表示します"
+      : "当前年龄段免费 · 直接显示现在的自拍",
     ageSameHint: locale === "ko" ? "지금 보고 있는 나이대예요 · 다른 나이대를 골라주세요"
       : locale === "en" ? "You're already viewing this age range · pick another"
       : locale === "ja" ? "今見ている年代です · 別の年代を選んでください"
@@ -998,7 +1011,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         </button>
       )}
       <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
-        {ageSameDecadeShown ? L.ageSameHint : freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
+        {isCurrentDecade ? L.ageCurrentFreeHint : ageSameDecadeShown ? L.ageSameHint : freeRegenAvailable ? L.ageFreeHint : ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
       </p>
       <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
     </div>

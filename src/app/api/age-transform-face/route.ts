@@ -28,7 +28,7 @@ function clientIp(request: Request): string {
  * 이후 60대가 50대보다 젊어 보이고 70대가 80대처럼 보인다는 피드백으로
  * 60대 목표를 48→46세, 70대 목표를 55→52→48세로 재조정하고 흰머리는
  * 전 구간 금지한다. 목표 나이는
- * 24/30/35/38/46/50세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
+ * 24/30/35/38/46/47세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
 const NO_GRAY_HAIR =
   "hair exactly the same dark color as @image1, absolutely no gray hair, no white hair, no silver strands, no salt-and-pepper, not a single gray strand anywhere";
 const IDENTITY_LOCK =
@@ -48,7 +48,7 @@ function ageCuesEn(decade: SelfAgeDecade): string {
     case 60:
       return `the same person looking about 46 years old, in their mid forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a healthy youthful well-kept person at age 46, like a modern Korean in their mid forties, absolutely not in their sixties or seventies, not elderly or frail, no thinning hair, no drooping eyelids`;
     case 70:
-      return `the same person looking about 50 years old, at age fifty, slightly more mature than a 46-year-old version of the same person but only slightly, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 50, like a modern well-kept Korean at fifty, a touch more mature and settled than at 46 yet still youthful, absolutely not in their sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
+      return `the same person looking about 47 years old, at age forty-seven, slightly more mature than a 46-year-old version of the same person but only slightly, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 47, like a modern well-kept Korean at forty-seven, a touch more mature and settled than at 46 yet still youthful, absolutely not in their sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
   }
 }
 
@@ -109,6 +109,40 @@ export async function POST(request: Request) {
     `[api/age-transform-face] 나이 변환: 선택 ${decade}대 → 목표 ${targetAge}세`,
   );
   const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/flux-2-pro/edit";
+
+  // 1순위: 전용 나이 변환 모델 fal-ai/image-apps-v2/age-modify
+  // target_age + preserve_identity 옵션이 있어 범용 편집(FLUX.2 Pro Edit,
+  // strength/guidance 조절 불가)보다 정체성 유지에 유리하다. 실패하면 아래 FLUX로 폴백.
+  try {
+    const ageModel = process.env.FAL_AGE_MODIFY_MODEL || "fal-ai/image-apps-v2/age-modify";
+    const res = await fetch(`https://fal.run/${ageModel}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+      body: JSON.stringify({ image_url: photo, target_age: targetAge, preserve_identity: true }),
+      signal: AbortSignal.timeout(28_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      images?: Array<{ url?: string }>; image?: { url?: string }; detail?: unknown;
+    };
+    const url = data.images?.[0]?.url || data.image?.url;
+    if (res.ok && url) {
+      const imgRes = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (imgRes.ok) {
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (buf.length >= 60_000) {
+          const type = imgRes.headers.get("content-type") || "image/jpeg";
+          console.log(`[api/age-transform-face] 성공: fal ${ageModel} target_age=${targetAge} ${buf.length}B`);
+          return NextResponse.json(
+            { image: `data:${type};base64,${buf.toString("base64")}`, fallback: false, model: `fal:${ageModel}`, decade, targetAge },
+            { headers: NO_STORE },
+          );
+        }
+      }
+    }
+    console.error(`[api/age-transform-face] age-modify 실패 ${res.status}, FLUX 폴백`, JSON.stringify(data.detail ?? "").slice(0, 200));
+  } catch (error) {
+    console.error("[api/age-transform-face] age-modify 오류, FLUX 폴백", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+  }
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
