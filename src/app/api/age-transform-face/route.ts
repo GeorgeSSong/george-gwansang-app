@@ -28,11 +28,11 @@ function clientIp(request: Request): string {
  * 이후 60대가 50대보다 젊어 보이고 70대가 80대처럼 보인다는 피드백으로
  * 60대 목표를 48→46세, 70대 목표를 55→52→48세로 재조정하고 흰머리는
  * 전 구간 금지한다. 목표 나이는
- * 24/30/35/42/46/48세(selfAgeForDecade), 주름·검버섯·처짐은 강하게 금지. */
+ * 24/30/35/38/46/50세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
 const NO_GRAY_HAIR =
   "hair exactly the same dark color as @image1, absolutely no gray hair, no white hair, no silver strands, no salt-and-pepper, not a single gray strand anywhere";
 const IDENTITY_LOCK =
-  "IDENTITY LOCK, highest priority: this is a minimal retouch of @image1, not a new portrait and not a lookalike. Keep the exact same person with identical face shape and proportions, forehead, cheekbones, eye spacing, eye size and shape, eyelids, eyebrows, nose bridge, nose width and length, nostrils, lips and mouth shape, chin, jawline, ears, neck, glasses frame shape and position if present, hair parting, hairstyle, hairline and hair volume. Do not slim, widen, lengthen or shorten the face, do not change any facial feature, do not beautify into a different person. If identity and age change ever conflict, identity wins and the age change must stay subtle";
+  "IDENTITY LOCK, highest priority: this is a minimal retouch of @image1, not a new portrait and not a lookalike. Keep the exact same person with identical face shape and proportions, forehead, cheekbones, eye spacing, eye size and shape, eyelids, eyebrows, nose bridge, nose width and length, nostrils, lips and mouth shape, chin, jawline, ears, neck, glasses frame shape and position if present, hair parting, hairstyle, hairline and hair volume. Do not slim, widen, lengthen or shorten the face, do not change any facial feature, do not beautify into a different person, do not change skin tone, face width, cheek fullness, mole or freckle placement, or the shape of the eyes nose and mouth in any way; the output must look like the identical photo with only the faintest age cue changed, pixel-level identity preserved. If identity and age change ever conflict, identity wins and the age change must stay subtle";
 const MINIMAL_AGING_SKIN =
   "smooth natural healthy firm skin, minimal wrinkles, absolutely no deep wrinkles, no forehead lines, no frown lines, no crow's feet, no deep nasolabial folds, no under-eye bags, no sagging cheeks, no jowls, firm jawline, absolutely no age spots, no liver spots, no dark spots, no mottled skin";
 function ageCuesEn(decade: SelfAgeDecade): string {
@@ -44,11 +44,11 @@ function ageCuesEn(decade: SelfAgeDecade): string {
     case 40:
       return `the same person looking about 35 years old, in their mid thirties, ${MINIMAL_AGING_SKIN}, only very faint natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept almost exactly as in @image1, clearly a youthful person in their mid thirties, not in their fifties or older, relaxed forehead with no frown lines, no crow's feet`;
     case 50:
-      return `the same person looking about 42 years old, in their early forties, ${MINIMAL_AGING_SKIN}, only faint natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a well-kept youthful person in their early forties, not in their fifties, sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
+      return `the same person looking about 38 years old, in their late thirties, ${MINIMAL_AGING_SKIN}, only faint natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a well-kept youthful person in their late thirties, unmistakably the same individual as @image1, not in their forties, fifties, sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
     case 60:
       return `the same person looking about 46 years old, in their mid forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a healthy youthful well-kept person at age 46, like a modern Korean in their mid forties, absolutely not in their sixties or seventies, not elderly or frail, no thinning hair, no drooping eyelids`;
     case 70:
-      return `the same person looking about 48 years old, in their late forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 48, like a modern well-kept Korean in their late forties, absolutely not in their fifties, sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
+      return `the same person looking about 50 years old, at age fifty, slightly more mature than a 46-year-old version of the same person but only slightly, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 50, like a modern well-kept Korean at fifty, a touch more mature and settled than at 46 yet still youthful, absolutely not in their sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
   }
 }
 
