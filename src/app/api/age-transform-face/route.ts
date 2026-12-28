@@ -28,7 +28,7 @@ function clientIp(request: Request): string {
  * 이후 60대가 50대보다 젊어 보이고 70대가 80대처럼 보인다는 피드백으로
  * 60대 목표를 48→46세, 70대 목표를 55→52→48세로 재조정하고 흰머리는
  * 전 구간 금지한다. 목표 나이는
- * 24/30/35/38/46/47세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
+ * 24/30/35/36/58/68세(selfAgeForDecade). 50대는 너무 늙고 다른 사람처럼 보여 42→38세로 낮추고 정체성 유지를 더 강화하며, 70대는 60대와 비슷하거나 더 젊어 보여 48→50세로 올려 60대보다 살짝 더 성숙하게 순서를 보장한다, 주름·검버섯·처짐은 강하게 금지. */
 const NO_GRAY_HAIR =
   "hair exactly the same dark color as @image1, absolutely no gray hair, no white hair, no silver strands, no salt-and-pepper, not a single gray strand anywhere";
 const IDENTITY_LOCK =
@@ -44,11 +44,11 @@ function ageCuesEn(decade: SelfAgeDecade): string {
     case 40:
       return `the same person looking about 35 years old, in their mid thirties, ${MINIMAL_AGING_SKIN}, only very faint natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept almost exactly as in @image1, clearly a youthful person in their mid thirties, not in their fifties or older, relaxed forehead with no frown lines, no crow's feet`;
     case 50:
-      return `the same person looking about 38 years old, in their late thirties, ${MINIMAL_AGING_SKIN}, only faint natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a well-kept youthful person in their late thirties, unmistakably the same individual as @image1, not in their forties, fifties, sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
+      return `the same person looking about 36 years old, in their mid thirties, ${MINIMAL_AGING_SKIN}, only faint natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a well-kept youthful person in their mid thirties with fully dark hair, unmistakably the same individual as @image1, not in their forties, fifties, sixties or seventies, not elderly, relaxed forehead with no frown lines, no thinning hair`;
     case 60:
-      return `the same person looking about 46 years old, in their mid forties, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume kept as in @image1, clearly a healthy youthful well-kept person at age 46, like a modern Korean in their mid forties, absolutely not in their sixties or seventies, not elderly or frail, no thinning hair, no drooping eyelids`;
+      return `the same person looking about 58 years old, in their late fifties, clearly and visibly older than the original photo, natural moderate aging for a healthy well-kept modern Korean at 58: visible forehead lines, crow's feet, nasolabial folds, slightly reduced cheek fullness, a natural mix of dark hair with some gray at the temples, hair volume kept as in @image1, not frail, not in their seventies or eighties, no caricature of old age`;
     case 70:
-      return `the same person looking about 47 years old, at age forty-seven, slightly more mature than a 46-year-old version of the same person but only slightly, ${MINIMAL_AGING_SKIN}, only the faintest natural expression lines, ${NO_GRAY_HAIR}, hair volume and hairstyle kept exactly as in @image1, clearly a healthy dignified youthful person at age 47, like a modern well-kept Korean at forty-seven, a touch more mature and settled than at 46 yet still youthful, absolutely not in their sixties, seventies or eighties, not elderly, not frail, no drooping eyelids, no caricature of old age`;
+      return `the same person looking about 68 years old, in their late sixties, clearly and visibly older than a 58-year-old version, natural aging for a healthy dignified modern Korean at 68: forehead lines, crow's feet, nasolabial folds, reduced cheek fullness, slightly softer jawline, mostly gray hair mixed with dark hair, hair volume kept as in @image1, not frail, not in their eighties, no caricature of old age`;
   }
 }
 
@@ -101,7 +101,7 @@ export async function POST(request: Request) {
   const prompt =
     `Edit @image1 into a photorealistic portrait of the exact same person at age ${targetAge}, in their ${bracket}: ${ageCuesEn(decade)}. ${IDENTITY_LOCK}. ` +
     `Preserve the original identity exactly: same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, and same gender presentation. Keep the hairstyle, hair color and hair volume from @image1 almost unchanged — do not restyle the hair, do not change the hairline. ` +
-    `CRITICAL HAIR RULE: the hair must stay exactly the same dark color as @image1 with absolutely no gray, white or silver hair at all, not even a few strands — gray hair is the main thing that makes this edit look decades too old, so never add it. ` +
+    `${decade >= 60 ? "HAIR RULE: allow natural graying appropriate for the target age as described above, but keep the same hairstyle and hair volume." : "CRITICAL HAIR RULE: the hair must stay exactly the same dark color as @image1 with absolutely no gray, white or silver hair at all, not even a few strands."} ` +
     `Keep the same pose, framing, clothing style and background as @image1. Keep the exact same facial expression as @image1: do not change the expression at all — no added frown, no scowling, no furrowed brow, no squinting, no added smile, mouth and eyebrows exactly as in @image1, relaxed forehead. ` +
     `Make only a subtle, gradual age change from @image1 toward age ${targetAge}: adjust skin texture and facial fullness only slightly and naturally. Do not make the person look dramatically younger or dramatically older than age ${targetAge}, do not turn them into a youthful model, and do not add exaggerated aging signs such as white or gray hair, deep wrinkles, forehead or frown lines, crow's feet, deep nasolabial folds, under-eye bags, sagging cheeks, jowls, age spots, liver spots, dark spots, mottled skin, drooping eyelids or thinning hair beyond what the description above allows. The result must still be unmistakably the same person as @image1, just at age ${targetAge} — a family member must recognize them instantly. ${IDENTITY_LOCK}. ` +
     `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a different person, not a cartoon, not a beauty-filter illustration.`;
