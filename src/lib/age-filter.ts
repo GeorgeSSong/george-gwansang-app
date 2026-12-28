@@ -77,26 +77,53 @@ function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float
 
 interface FaceBox { x: number; y: number; w: number; h: number }
 
-/** 피부색 마스크에서 얼굴 영역 추정. 실패하면 중앙 영역으로 폴백. */
+/** 피부색 마스크에서 얼굴 영역 추정 — 가장 큰 피부 덩어리(얼굴)만 사용해
+ *  옷·천장 같은 피부색 배경에 끌려가지 않게 한다. 실패하면 중앙 영역 폴백. */
 function estimateFaceBox(skin: Float32Array, w: number, h: number): FaceBox {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (let y = 0; y < h; y += 2) {
-    for (let x = 0; x < w; x += 2) {
-      if (skin[y * w + x] > 0.5) { xs.push(x); ys.push(y); }
+  const step = 4;
+  const gw = Math.ceil(w / step);
+  const gh = Math.ceil(h / step);
+  const grid = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy += 1) {
+    for (let gx = 0; gx < gw; gx += 1) {
+      if (skin[Math.min(h - 1, gy * step) * w + Math.min(w - 1, gx * step)] > 0.5) {
+        grid[gy * gw + gx] = 1;
+      }
     }
   }
-  if (xs.length < 200) {
+  const seen = new Uint8Array(gw * gh);
+  let best: number[] = [];
+  for (let i = 0; i < grid.length; i += 1) {
+    if (!grid[i] || seen[i]) continue;
+    const comp: number[] = [];
+    const stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const cur = stack.pop() as number;
+      comp.push(cur);
+      const cx = cur % gw;
+      const cy = Math.floor(cur / gw);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+        const ni = ny * gw + nx;
+        if (grid[ni] && !seen[ni]) { seen[ni] = 1; stack.push(ni); }
+      }
+    }
+    if (comp.length > best.length) best = comp;
+  }
+  if (best.length < 80) {
     return { x: w * 0.22, y: h * 0.12, w: w * 0.56, h: h * 0.62 };
   }
-  xs.sort((a, b) => a - b);
-  ys.sort((a, b) => a - b);
+  const xs = best.map((i) => (i % gw) * step).sort((a, b) => a - b);
+  const ys = best.map((i) => Math.floor(i / gw) * step).sort((a, b) => a - b);
   const pct = (arr: number[], p: number) => arr[Math.min(arr.length - 1, Math.floor(arr.length * p))];
   const x0 = pct(xs, 0.02);
   const x1 = pct(xs, 0.98);
   const y0 = pct(ys, 0.02);
-  // 목·어깨 피부까지 잡히므로 세로는 얼굴 비율(가로×1.25)로 제한
   const fw = Math.max(40, x1 - x0);
+  // 목까지 이어진 덩어리이므로 세로는 얼굴 비율(가로×1.28)로 제한
   const fh = Math.min(h - y0, fw * 1.28);
   return { x: x0, y: y0, w: fw, h: fh };
 }
@@ -256,7 +283,7 @@ export async function applyAgeFilter(
     const b = data[i * 4 + 2];
     const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
     const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-    const inSkin = cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && r > g && g >= b;
+    const inSkin = cb >= 77 && cb <= 118 && cr >= 145 && cr <= 173 && r > g && g >= b;
     skinRaw[i] = inSkin ? 1 : 0;
   }
   const face = estimateFaceBox(skinRaw, w, h);
@@ -267,7 +294,7 @@ export async function applyAgeFilter(
   if (params.gray > 0) {
     const hx0 = face.x - face.w * 0.28;
     const hx1 = face.x + face.w * 1.28;
-    const hy1 = face.y + face.h * 0.42;
+    const hy1 = face.y + face.h * 0.3;
     for (let yy = 0; yy < h; yy += 1) {
       for (let xx = 0; xx < w; xx += 1) {
         if (xx < hx0 || xx > hx1 || yy > hy1) continue;
@@ -277,7 +304,10 @@ export async function applyAgeFilter(
         const b = data[i * 4 + 2];
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         const sat = Math.max(r, g, b) - Math.min(r, g, b);
-        if (lum < 110 && sat < 70 && skinRaw[i] === 0) hairRaw[i] = 1;
+        if (lum < 110 && sat < 70 && skinRaw[i] === 0) {
+          // 아래쪽 경계는 서서히 옅어지게 해 회색 띠가 끊겨 보이지 않게 한다
+          hairRaw[i] = clamp01((hy1 - yy) / (face.h * 0.14));
+        }
       }
     }
   }
@@ -295,7 +325,7 @@ export async function applyAgeFilter(
       // 기존 주름·결 디테일 강조 (원본-블러 차이 증폭)
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const blurLum = 0.299 * blur[o] + 0.587 * blur[o + 1] + 0.114 * blur[o + 2];
-      const detail = (lum - blurLum) * 1.5 * age * sw;
+      const detail = (lum - blurLum) * 0.9 * age * sw;
       const ratio = lum > 1 ? (lum + detail) / lum : 1;
       r *= ratio; g *= ratio; b *= ratio;
       // 채도 감소 + 살짝 어둡고 누렇게
@@ -325,7 +355,7 @@ export async function applyAgeFilter(
     if (gray > 0 && hair[i] > 0.02) {
       // 머리 회색화 + 숱 느낌 감소(대비 완화·밝게)
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const target = Math.min(215, lum * 1.45 + 42);
+      const target = Math.min(205, 95 + lum * 0.85);
       const mix = clamp01(gray * hair[i]);
       r += (target - r) * mix;
       g += (target - g) * mix;
