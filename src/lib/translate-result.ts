@@ -11,6 +11,8 @@ function collect(r: AnalysisResult): string[] {
     ...(["wealth","love","career","yearly","overall"] as const).flatMap((k) => [r.fortunes[k].headline, r.fortunes[k].advice]),
     ...r.timeline.flatMap((i) => [i.keyword, i.headline, i.teaser, i.advice, ...i.detail]),
     r.sajuInsight, r.luckyTip, r.meta.notice ?? "",
+    ...(r.faceReading ? [r.faceReading.typeTitle, r.faceReading.typeConclusion,
+      ...r.faceReading.parts.flatMap((p) => [p.label, p.term, p.trait, p.reading, p.advice])] : []),
   ];
   return texts;
 }
@@ -34,6 +36,12 @@ function apply(r: AnalysisResult, texts: string[]): AnalysisResult {
   }));
   next.sajuInsight = take(); next.luckyTip = take();
   const notice = take(); if (notice) next.meta.notice = notice;
+  if (next.faceReading) {
+    next.faceReading.typeTitle = take(); next.faceReading.typeConclusion = take();
+    next.faceReading.parts = next.faceReading.parts.map((p) => ({
+      ...p, label: take(), term: take(), trait: take(), reading: take(), advice: take(),
+    }));
+  }
   return next;
 }
 

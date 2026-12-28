@@ -4,6 +4,8 @@ import { normalizeTimeline } from "./timeline";
 import type {
   AnalysisResult,
   FaceFeature,
+  FacePartId,
+  FaceReading,
   FortuneItem,
   FortuneKey,
 } from "./types";
@@ -150,6 +152,40 @@ export function normalizeAiAnalysis(
     ),
   };
 
+  // faceReading: 이목구비 6부위 — 없으면 undefined (옛 결과는 화면에서 features로 대체)
+  const PART_META: Array<{ part: FacePartId; label: string; term: string }> = [
+    { part: "forehead", label: "이마", term: "관록궁" },
+    { part: "eyes", label: "눈", term: "감찰관" },
+    { part: "nose", label: "코", term: "재백궁 · 준두" },
+    { part: "cheekbones", label: "광대", term: "관골" },
+    { part: "mouth", label: "입·입술", term: "출납관" },
+    { part: "chin", label: "턱", term: "지각" },
+  ];
+  const rawFR = isRecord(obj.faceReading) ? obj.faceReading : null;
+  let faceReading: FaceReading | undefined;
+  if (rawFR) {
+    const rawParts = Array.isArray(rawFR.parts) ? rawFR.parts : [];
+    const parts = PART_META.map((meta, i) => {
+      const m = rawParts.find((x) => isRecord(x) && x.part === meta.part) ?? rawParts[i] ?? {};
+      const r = isRecord(m) ? m : {};
+      return {
+        part: meta.part,
+        label: asString(r.label, meta.label, 20),
+        term: asString(r.term, meta.term, 30),
+        trait: asString(r.trait, "", 200),
+        reading: asString(r.reading, "", 300),
+        advice: asString(r.advice, "", 160),
+      };
+    }).filter((p) => p.trait || p.reading);
+    if (parts.length >= 3) {
+      faceReading = {
+        typeTitle: asString(rawFR.typeTitle, "내 얼굴이 말하는 타입", 40),
+        typeConclusion: asString(rawFR.typeConclusion, "", 300),
+        parts,
+      };
+    }
+  }
+
   const energy = asString(obj.energy, "맑은 별빛의 기운", 30);
 
   // 앞으로의 운세 타임라인 — 항상 1개월·3개월·6개월·1년·3년·5년 6개 구간을 보장
@@ -174,6 +210,7 @@ export function normalizeAiAnalysis(
     energy,
     keywords: asStringArray(obj.keywords, ["직관", "품격", "안정", "성장"], 5),
     features,
+    faceReading,
     threeZones,
     fortunes,
     timeline,

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FortuneTimeline } from "@/components/result/FortuneTimeline";
 import { CounselCard } from "@/components/result/CounselCard";
 import { PowerSummary } from "@/components/result/PowerSummary";
+import { FaceReadingSection } from "@/components/result/FaceReadingSection";
 import { SajuQuickForm } from "@/components/result/SajuQuickForm";
 import { ScoreRing } from "@/components/result/ScoreRing";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -715,37 +716,14 @@ function ReportView({
         </div>
       </section>
 
+      {/* 이목구비로 보는 내 관상 — 운 카드 위, 총평 타입 결론 먼저 */}
+      <FaceReadingSection result={result} />
+
       {/* 강력 서머리 — 금전운 / 이성·인연운 + 인연 이미지 */}
       <PowerSummary result={result} photo={photo} />
 
       {/* 고민상담 — 인연 이미지 바로 밑, 유료 핵심 */}
       <CounselCard key={resultIdentity(result)} result={result} />
-
-      {/* 이목구비 3대 포인트 */}
-      <section className="mt-8">
-        <div className="star-divider">FACE READING</div>
-        <h2 className="section-title mt-4 text-center text-[20px]">
-          {t("facePointsTitle")}
-        </h2>
-        <div className="mt-4 space-y-2">
-          {result.features.map((feature) => (
-            <details key={feature.part} className="glass group p-3.5">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-                <span className="min-w-0">
-                  <span className="text-[10.5px] font-bold text-lilac">{feature.label}</span>
-                  <span className="block truncate text-[14px] font-extrabold text-white">
-                    {feature.headline}
-                  </span>
-                </span>
-                <span className="shrink-0 text-white/40 transition-transform group-open:rotate-180">▾</span>
-              </summary>
-              <p className="mt-2 text-[12.5px] leading-relaxed text-white/68">
-                {feature.description}
-              </p>
-            </details>
-          ))}
-        </div>
-      </section>
 
       {saju ? (
         <section className="mt-6">

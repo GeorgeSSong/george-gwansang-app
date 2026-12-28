@@ -50,6 +50,30 @@ export interface FaceFeature {
   description: string;
 }
 
+export type FacePartId = "forehead" | "eyes" | "nose" | "cheekbones" | "mouth" | "chin";
+
+export interface FacePartReading {
+  part: FacePartId;
+  /** 부위명 (예: "코") */
+  label: string;
+  /** 관상학 전문용어 (예: "재백궁 · 준두") */
+  term: string;
+  /** 사진에서 관찰한 특징 1문장 */
+  trait: string;
+  /** 관상 해석 1~2문장 */
+  reading: string;
+  /** 한 줄 조언 */
+  advice: string;
+}
+
+export interface FaceReading {
+  /** 총평 타입 결론 먼저 (예: "사업할 상이에요") */
+  typeTitle: string;
+  /** 타입 결론 근거 1~2문장 */
+  typeConclusion: string;
+  parts: FacePartReading[];
+}
+
 export interface FortuneItem {
   score: number;
   headline: string;
@@ -106,6 +130,8 @@ export interface AnalysisResult {
   energy: string;
   keywords: string[];
   features: FaceFeature[];
+  /** 이목구비별 관상 해석 — 옛 저장 결과에는 없을 수 있음 */
+  faceReading?: FaceReading;
   threeZones: {
     upper: number;
     middle: number;

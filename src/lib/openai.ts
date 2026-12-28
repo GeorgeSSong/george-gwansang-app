@@ -204,6 +204,18 @@ ${preGateNote}${fixedAnimalNote}- 사주(년주·월주·일주·시주, 일간,
     { "part": "noseMouth", "label": "코·입", "headline": "8~18자 포인트 제목", "description": "사진에서 관찰한 코·입 특징과 관상 해석 2문장" },
     { "part": "jawBalance", "label": "턱선·삼정 균형", "headline": "8~18자 포인트 제목", "description": "턱선과 상정·중정·하정 균형에 대한 관찰과 해석 2문장" }
   ],
+  "faceReading": {
+    "typeTitle": "총평 타입 결론 먼저 — 사업할 상/월급이 맞는 상/희생하는 타입/담아두는 타입 등 한 문장 단정 (예: '사업할 상이에요', '남을 먼저 챙기는 희생형이에요'). 인격 비하 단정 금지",
+    "typeConclusion": "왜 그 타입인지 이목구비 근거로 1~2문장. 반전이 있으면 함께 (예: '다만 입꼬리가 올라가 있어 새는 돈을 막아줘요')",
+    "parts": [
+      { "part": "forehead", "label": "이마", "term": "관록궁", "trait": "사진에서 본 이마 넓이·볼륨·깨끗함 특징 1문장", "reading": "초년운·출세·기획력 해석 1~2문장", "advice": "한 줄 조언" },
+      { "part": "eyes", "label": "눈", "term": "감찰관", "trait": "눈빛·눈꼬리·눈매 특징 1문장 (삼백안 등 해당하면 용어 언급)", "reading": "의지·인기·조심할 점 해석 1~2문장", "advice": "한 줄 조언" },
+      { "part": "nose", "label": "코", "term": "재백궁 · 준두", "trait": "콧대·코끝 살집·콧방울 특징 1문장", "reading": "재물운·사업 적성 해석 — 돈이 모이는지 새는지 결론 포함 1~2문장", "advice": "한 줄 조언" },
+      { "part": "cheekbones", "label": "광대", "term": "관골", "trait": "광대 발달 정도 특징 1문장", "reading": "일복·주도성·권력욕 해석 1~2문장", "advice": "한 줄 조언" },
+      { "part": "mouth", "label": "입·입술", "term": "출납관", "trait": "입 크기·입꼬리·입술 두께 특징 1문장", "reading": "말재주·식복·희생/표현 성향 해석 1~2문장", "advice": "한 줄 조언" },
+      { "part": "chin", "label": "턱", "term": "지각", "trait": "턱 볼륨·각·하관 특징 1문장", "reading": "말년운·끈기·고집 해석 1~2문장", "advice": "한 줄 조언" }
+    ]
+  },
   "threeZones": { "upper": 0~100 정수, "middle": 0~100 정수, "lower": 0~100 정수, "comment": "상정(이마~눈썹)·중정(눈~코끝)·하정(코끝~턱) 균형에 대한 1~2문장" },
   "fortunes": {
     "wealth": { "score": 0~100 정수, "headline": "8~18자 제목", "advice": "${basis} 재물운 조언 2문장 — 반드시 사진에서 본 코·입·하관 특징을 근거로 언급" },
@@ -223,6 +235,11 @@ ${preGateNote}${fixedAnimalNote}- 사주(년주·월주·일주·시주, 일간,
   "sajuInsight": "${insightDesc}",
   "luckyTip": "오늘부터 실천할 수 있는 작고 구체적인 행운 습관 1문장"
 }
+
+[이목구비 해석 작성 지침]
+- faceReading 은 관상가가 상담하듯 부위별로 짚어주는 핵심 섹션입니다. typeTitle 결론을 먼저 단정하고, 각 부위는 사진에서 실제로 보이는 특징(trait)을 근거로 해석(reading)한 뒤 조언(advice)으로 닫습니다.
+- 부정적인 특징도 "멍청한 상" 같은 인격 단정 없이 "조심하면 좋은 점"으로 순화합니다. 희생형이면 "너무 희생당하지 마세요" 같은 위로 반전을 넣습니다.
+- fortunes 각 advice 에는 해당 부위 용어를 근거로 1번 언급합니다 (재물=코 재백궁, 연애=눈 감찰관·입 출납관, 직장·사업=이마 관록궁·광대 관골).
 
 [점수 채점 기준 — 반드시 지킬 것]
 - fortunes 다섯 점수와 threeZones 세 점수는 각각 따로 채점합니다. 전부 같은 점수이거나 80점 근처에 몰리는 것은 금지입니다. 사람마다, 항목마다 실제로 달라야 합니다.
@@ -480,7 +497,7 @@ export async function analyzeWithOpenAi(
       body: JSON.stringify({
         model,
         temperature: 0.8,
-        max_tokens: 5200,
+        max_tokens: 6500,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
