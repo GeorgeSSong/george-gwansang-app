@@ -70,6 +70,112 @@ async function fetchImageDataUrl(url: string): Promise<string | null> {
   return `data:${type};base64,${buf.toString("base64")}`;
 }
 
+
+/**
+ * 60·70대 흰머리 — AI 2차 패스 대신 로컬 픽셀 처리.
+ * kontext 패스는 흰머리가 되면 얼굴/쌍꺼풀이 바뀌고, 얼굴을 합성으로
+ * 고정하면 머리색이 안 먹었다. 머리 영역(상단 어두운 비피부 픽셀의
+ * 최대 연결 요소)만 원래 명암을 살려 회색으로 바꾸면 얼굴은 픽셀
+ * 단위로 동일하고 추가 생성 비용도 없다.
+ * 60대: 가닥 노이즈로 일부만 회색(salt-and-pepper), 70대: 전체 흰회색.
+ */
+async function grayHair(imageDataUrl: string, decade: number, seed: number): Promise<string> {
+  const buf = Buffer.from(imageDataUrl.split(",")[1], "base64");
+  const { data, info } = await sharp(buf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: w, height: h } = info;
+  const lum = new Float32Array(w * h);
+  const cand = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, j = i * 3;
+    const r = data[j], g = data[j + 1], b = data[j + 2];
+    lum[i] = (r + g + b) / 3;
+    const skin = r > 120 && r - b > 25;
+    const ell = ((x - w * 0.5) / (w * 0.235)) ** 2 + ((y - h * 0.58) / (h * 0.34)) ** 2 < 1;
+    cand[i] = lum[i] < 150 && !skin && !ell && y < h * 0.46 && x > w * 0.16 && x < w * 0.84 ? 1 : 0;
+  }
+  // 최대 연결 요소 (상단 34% 안에 닿는 것 중)
+  const label = new Int32Array(w * h).fill(-1);
+  let best = -1, bestSize = 0, cur = 0;
+  const stack: number[] = [];
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (!cand[s0] || label[s0] >= 0) continue;
+    let size = 0, touchesTop = false;
+    stack.length = 0; stack.push(s0); label[s0] = cur;
+    while (stack.length) {
+      const i = stack.pop()!; size++;
+      const x = i % w, y = (i / w) | 0;
+      if (y < h * 0.34) touchesTop = true;
+      if (x > 0 && cand[i - 1] && label[i - 1] < 0) { label[i - 1] = cur; stack.push(i - 1); }
+      if (x < w - 1 && cand[i + 1] && label[i + 1] < 0) { label[i + 1] = cur; stack.push(i + 1); }
+      if (y > 0 && cand[i - w] && label[i - w] < 0) { label[i - w] = cur; stack.push(i - w); }
+      if (y < h - 1 && cand[i + w] && label[i + w] < 0) { label[i + w] = cur; stack.push(i + w); }
+    }
+    if (touchesTop && size > bestSize) { bestSize = size; best = cur; }
+    cur++;
+  }
+  if (best < 0 || bestSize < w * h * 0.005) return imageDataUrl;
+  let mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) mask[i] = label[i] === best ? 1 : 0;
+  // 닫힘(팽창→침식)으로 구멍 메우기 + 경계 거리 근사(침식 반복)
+  const morph = (m: Uint8Array, dilate: boolean) => {
+    const o = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const vals = [m[i], x > 0 ? m[i - 1] : 0, x < w - 1 ? m[i + 1] : 0, y > 0 ? m[i - w] : 0, y < h - 1 ? m[i + w] : 0];
+      o[i] = dilate ? (vals.some(v => v) ? 1 : 0) : (vals.every(v => v) ? 1 : 0);
+    }
+    return o;
+  };
+  for (let k = 0; k < 3; k++) mask = morph(mask, true);
+  for (let k = 0; k < 3; k++) mask = morph(mask, false);
+  // 피부/얼굴 영역 재제외
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, j = i * 3;
+    if ((data[j] > 120 && data[j] - data[j + 2] > 25) || y >= h * 0.46) mask[i] = 0;
+  }
+  const dist = new Float32Array(w * h);
+  let eroded = mask;
+  for (let d = 1; d <= 7; d++) {
+    eroded = morph(eroded, false);
+    for (let i = 0; i < w * h; i++) if (eroded[i]) dist[i] = d;
+  }
+  // 가닥 노이즈: 세로로 긴 value-noise (seed 고정)
+  let rngState = seed || 12345;
+  const rand = () => { rngState = (Math.imul(rngState, 1103515245) + 12345) & 0x7fffffff; return rngState / 0x7fffffff; };
+  const gw = Math.max(8, Math.round(w / 6)), gh = Math.max(8, Math.round(h / 24));
+  const grid = new Float32Array((gw + 1) * (gh + 1));
+  for (let i = 0; i < grid.length; i++) grid[i] = rand();
+  const noiseAt = (x: number, y: number) => {
+    const fx = (x / w) * gw, fy = (y / h) * gh;
+    const x0 = Math.min(gw - 1, Math.floor(fx)), y0 = Math.min(gh - 1, Math.floor(fy));
+    const tx = fx - x0, ty = fy - y0;
+    const a = grid[y0 * (gw + 1) + x0], b = grid[y0 * (gw + 1) + x0 + 1];
+    const c = grid[(y0 + 1) * (gw + 1) + x0], d = grid[(y0 + 1) * (gw + 1) + x0 + 1];
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+  };
+  const base = decade === 60 ? 85 : 90, scale = decade === 60 ? 1.1 : 1.0, alpha = decade === 60 ? 0.92 : 0.95;
+  const out = Buffer.from(data);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!mask[i]) continue;
+    const a = Math.min(1, dist[i] / 7) * alpha;
+    if (a <= 0) continue;
+    const noise = noiseAt(x, y);
+    const strand = 0.85 + 0.3 * noise;
+    let target = (base + lum[i] * scale) * strand;
+    if (decade === 60) {
+      const mix = Math.min(1, Math.max(0, (noise - 0.15) / 0.55));
+      target = lum[i] * (1 - mix) + target * mix;
+    }
+    const j = i * 3;
+    out[j] = Math.min(255, data[j] * (1 - a) + target * 1.03 * a);
+    out[j + 1] = Math.min(255, data[j + 1] * (1 - a) + target * a);
+    out[j + 2] = Math.min(255, data[j + 2] * (1 - a) + target * 0.96 * a);
+  }
+  const jpeg = await sharp(out, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
+  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+}
+
 export async function POST(request: Request) {
   const rate = checkRateLimit(`age-transform-face:${clientIp(request)}`, 10);
   if (!rate.ok) {
@@ -163,33 +269,9 @@ export async function POST(request: Request) {
       }
       let image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
-      // 60·70대 흰머리: kontext 패스로 머리색만 바꾸되, 결과 위에 노화본의
-      // 얼굴 타원을 다시 얹어 얼굴/쌍꺼풀 변형을 원천 차단한다.
       if (decade >= 60) {
-        try {
-          const hairPrompt = decade === 60
-            ? "Change only the scalp hair color to natural salt-and-pepper, about half gray strands mixed with black. Keep the exact same hair shape and volume. Do not change anything else."
-            : "Change only the scalp hair color to natural white-gray hair with realistic strand texture. Keep the exact same hair shape and volume, not a wig. Do not change anything else.";
-          const hairRes = await fetch("https://fal.run/fal-ai/flux-pro/kontext", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-            body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: decade === 60 ? 2.5 : 3, seed, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
-            signal: AbortSignal.timeout(45_000),
-          });
-          const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }> };
-          const hairImage = hairData.images?.[0]?.url ? await fetchImageDataUrl(hairData.images[0].url) : null;
-          if (hairImage) {
-            const base = Buffer.from(hairImage.split(",")[1], "base64");
-            const face = Buffer.from(image.split(",")[1], "base64");
-            const meta = await sharp(base).metadata();
-            const w = meta.width || 1024, h = meta.height || 1024;
-            const mask = Buffer.from(`<svg width="${w}" height="${h}"><ellipse cx="${w*0.5}" cy="${h*0.5}" rx="${w*0.3}" ry="${h*0.38}" fill="white"/></svg>`);
-            const faceMasked = await sharp(face).resize(w, h).ensureAlpha()
-              .composite([{ input: await sharp(mask).blur(18).toBuffer(), blend: "dest-in" }]).png().toBuffer();
-            const out = await sharp(base).composite([{ input: faceMasked }]).jpeg({ quality: 92 }).toBuffer();
-            image = `data:image/jpeg;base64,${out.toString("base64")}`;
-          }
-        } catch (e) { console.error("[age-transform] 흰머리 패스 실패, 노화본 사용", e); }
+        try { image = await grayHair(image, decade, seed); }
+        catch (e) { console.error("[age-transform] 흰머리 처리 실패, 노화본 사용", e); }
       }
       return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
