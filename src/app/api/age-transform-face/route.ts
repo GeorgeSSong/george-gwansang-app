@@ -34,7 +34,7 @@ function clientIp(request: Request): string {
  *   무작위 흔들림이 아니라 나이 지시 차이만으로 이뤄지게 한다.
  * - 정체성 지시는 한 번만, 모순 없이: 얼굴 구조·표정·안경·배경 유지,
  *   나이 단서(피부·표정선·머리색/숱)만 목표 나이에 맞게 단계적으로.
- *   50대까지 흰머리 금지, 60대부터 회색 조금 + 숱 조금 감소, 70대는 그보다 조금 더.
+ *   40대까지 흰머리 금지, 50대는 흰머리 브릿지 조금(40대와 구분), 60대 듬성듬성 회색, 70대 전체 흰회색.
  *
  * 유료 결제(또는 1회 무료 재생성) 후에만 클라이언트가 호출한다.
  * 사진은 변환 요청 시에만 fal.ai로 전송되고, 이 서버에는 저장하지 않는다.
@@ -126,11 +126,15 @@ export async function POST(request: Request) {
   // 얼굴을 얼리고 머리만 따로 바꾸는 2차 패스/로컬 색칠/얼굴 합성 금지
   // (쌍꺼풀 변형·가발·색칠 번짐의 원인). 한 번의 편집 호출 안에서
   // 정체성을 지키며 주름·눈꺼풀·얼굴살·머리숱·흰머리를 함께 바꾼다.
-  // 50대까지 흰머리 없음, 60대 듬성듬성 회색, 70대 전체 자연스러운 흰회색.
+  // 40대까지 흰머리 없음. 50대는 40대와 구분되게 흰머리 브릿지만 조금
+  // (관자놀이·앞머리 라인 중심의 가는 은회색 가닥, 전체 회색 금지),
+  // 60대 듬성듬성 회색, 70대 전체 자연스러운 흰회색.
   const hair =
-    decade <= 50
+    decade < 50
       ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
-      : decade === 60
+      : decade === 50
+        ? "same hairstyle, part and hair volume as the photo, hair still mostly dark but clearly distinguishable from the forties by subtle natural silver bridge highlights: a few fine individual gray-white strands concentrated at the temples, sideburns and front hairline, realistic strand texture and shadows, not overall gray, not salt-and-pepper all over, not painted, not a wig, no white beard"
+        : decade === 60
         ? "same hairstyle and part, hair slightly thinner with a slightly higher hairline, naturally salt-and-pepper: individual gray and white strands mixed sparsely through still mostly dark hair, more at the temples, realistic strand texture and shadows, not painted, not a wig, no white beard"
         : "same hairstyle and part, hair noticeably thinner with a higher hairline and mostly natural white-gray individual strands with some darker strands remaining, realistic strand texture, slight scalp show-through and shadows, not painted, not a wig, no white beard";
   const ageCues =
