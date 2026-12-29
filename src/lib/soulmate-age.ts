@@ -188,3 +188,42 @@ export function selfAgeLookEn(decade: SelfAgeDecade, age: number): string {
       return `the same person around age ${age}: a bit older than in their sixties, gentle natural wrinkles, healthy and dignified, hair dark mixed with natural gray (never fully white), volume a little more reduced but still a full head of hair, never frail and never looking eighty`;
   }
 }
+
+/**
+ * 상대 변화 지시문 (2026-12-29 재작성).
+ * 절대 나이("27세처럼")로 지시하면 모델이 그 나이의 새 인물을 그려 다른
+ * 사람이 됐다. 대신 현재 나이(사주 만 나이 우선, 예: 46세) 대비 차이만큼만
+ * 젊게/늙게 지시하고, 바꿀 수 있는 것은 피부·주름·머리색뿐으로 제한한다.
+ * 얼굴 구조·이목구비·머리 모양/숱·안경은 절대 유지가 전제다.
+ */
+export function selfAgeRelativeEn(currentAge: number, targetAge: number, decade: SelfAgeDecade): string {
+  const delta = targetAge - currentAge;
+  const abs = Math.abs(delta);
+  const direction =
+    delta === 0
+      ? `the same age as in the photo (age ${currentAge}), with no visible age change at all`
+      : delta < 0
+        ? `exactly ${abs} years younger than in the photo — as if this same photo had been taken at age ${targetAge} instead of age ${currentAge}`
+        : `exactly ${abs} years older than in the photo — as if this same photo had been taken at age ${targetAge} instead of age ${currentAge}`;
+  const magnitude =
+    abs <= 3
+      ? "The difference must be barely noticeable, almost the same photo."
+      : abs <= 8
+        ? "The difference must be subtle and gradual, clearly the same face at a slightly different age."
+        : abs <= 14
+          ? "The difference should be clearly visible in skin and lines, but the face itself must remain unmistakably identical."
+          : "The difference should be clearly visible in skin, lines and hair color only, but the face itself must remain unmistakably identical — never a different person.";
+  const skin =
+    delta < 0
+      ? "Only soften the skin: a little smoother and firmer, expression lines and under-eye shadows shallower in proportion to the years removed, a bit more natural facial fullness. Do not slim, narrow, lengthen or reshape the face, and do not make the person look like a young model or a teenager."
+      : delta > 0
+        ? "Only age the skin: expression lines, forehead lines, crow's feet and smile lines a little deeper in proportion to the years added, skin slightly less firm, never deep carved wrinkles, never sagging jowls, never age spots or a frail elderly caricature."
+        : "Keep the skin exactly as in the photo.";
+  const hair =
+    decade <= 50
+      ? "Hair color stays exactly the same dark color as in the photo, with absolutely no gray or white hair."
+      : decade === 60
+        ? "Hair color only: mostly the same dark color with a little natural gray at the temples."
+        : "Hair color only: dark hair mixed with more natural gray than at 60, never fully white.";
+  return `Make this same person look ${direction}. ${magnitude} ${skin} ${hair}`;
+}

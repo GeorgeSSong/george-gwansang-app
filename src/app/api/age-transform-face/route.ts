@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  sanitizeAge,
   sanitizeSelfAgeDecade,
-  selfAgeLookEn,
+  selfAgeRelativeEn,
   selfAgeForDecade,
   type SelfAgeDecade,
 } from "@/lib/soulmate-age";
@@ -45,13 +46,11 @@ function clientIp(request: Request): string {
  */
 
 function hairRuleEn(decade: SelfAgeDecade): string {
-  if (decade <= 50) {
-    return "keep the same hairstyle, hairline and full hair volume as @image1, hair stays the same dark color as @image1 with absolutely no gray or white hair";
-  }
-  if (decade === 60) {
-    return "keep the same hairstyle as @image1, hair mostly dark with a little natural gray at the temples, hair volume slightly reduced with a slightly higher hairline at the temples, subtle and natural, not bald";
-  }
-  return "keep the same hairstyle as @image1, hair dark mixed with more natural gray than at 60, hair volume moderately reduced with a slightly receded hairline at the temples, still a full head of hair overall, not bald";
+  const shape =
+    "hairstyle, hairline, parting and hair volume stay pixel-identical to @image1 — never thinner, never receded, never restyled";
+  if (decade <= 50) return `${shape}; hair color unchanged dark, absolutely no gray or white hair`;
+  if (decade === 60) return `${shape}; only the hair color gains a little natural gray at the temples`;
+  return `${shape}; only the hair color gains more natural gray mixed with dark, never fully white`;
 }
 
 /**
@@ -104,6 +103,8 @@ export async function POST(request: Request) {
     gender?: string;
     /** 결과 식별자 — seed 고정용 */
     resultKey?: string;
+    /** 현재 나이 (사주 만 나이 우선, 없으면 셀카 추정) — 상대 변화 계산용 */
+    currentAge?: number | null;
   };
   const decade = sanitizeSelfAgeDecade(body.decade);
   const photo = typeof body.photoDataUrl === "string" ? body.photoDataUrl : "";
@@ -119,19 +120,23 @@ export async function POST(request: Request) {
   }
 
   const targetAge = selfAgeForDecade(decade);
+  // 현재 나이 기준 상대 변화: 사주 만 나이(예: 46세)가 오면 그 차이만큼만
+  // 젊게/늙게 지시한다. 미상이면 30대 중반 기본값으로 둔다.
+  const currentAge = sanitizeAge(body.currentAge) ?? 35;
   const gender = body.gender === "female" ? "female" : "male";
   const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
-  // 정체성 지시를 맨 앞에, 나이 지시는 본인 전용 약한 문구로 뒤에 붙인다.
-  // (인연용 ageLookEn의 강한 젊음 지시는 20·30대에서 다른 인물을 만들었다.)
+  // 상대 변화 지시: 현재 나이 대비 차이만큼만, 피부·주름·머리색만 바꾼다.
+  // 절대 나이 지시는 그 나이의 새 인물을 그려 다른 사람이 됐다(2026-12-29).
   void gender;
   const prompt =
-    `Edit @image1 minimally: keep the exact same person with the same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, the exact same facial expression, pose, framing, clothing and background as @image1 — a family member must recognize them instantly, not a different person and not a lookalike. ` +
-    `Only adjust the age cues so this same person looks like ${selfAgeLookEn(decade, targetAge)}. ` +
-    `Change nothing else: skin texture and firmness, natural expression lines and facial fullness only, gradually and naturally, never a caricature of old age and never a youthful model. ` +
+    `Edit @image1 as the exact same photograph of the exact same person, taken at a different age. The person in @image1 is ${currentAge} years old. ` +
+    `LOCKED — do not change any of these at all: face shape, skull and bone structure, forehead proportions, cheekbones, jawline, chin, eye spacing, eye size and shape, eyebrows, nose shape and size, lips, ears, glasses frame and position, hairstyle, hairline, parting, hair volume, facial expression, head pose, clothing, background, lighting and framing. The result must overlay @image1 feature for feature; a family member must recognize them instantly. Not a different person, not a lookalike, not a new portrait. ` +
+    `${selfAgeRelativeEn(currentAge, targetAge, decade)} ` +
+    `The ONLY permitted changes are skin smoothness and firmness, wrinkle depth, and hair color. Everything else stays identical. ` +
     `Hair: ${hairRuleEn(decade)}. ` +
     `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a cartoon, not a beauty-filter illustration.`;
   console.log(
-    `[api/age-transform-face] 나이 변환: 선택 ${decade}대 → 목표 ${targetAge}세 seed=${seed}`,
+    `[api/age-transform-face] 나이 변환: 현재 ${currentAge}세 → 선택 ${decade}대 목표 ${targetAge}세 (차이 ${targetAge - currentAge}세) seed=${seed}`,
   );
 
   // 1순위: FLUX.2 Pro Edit (인연 얼굴 FLUX.2 Pro와 같은 계열, 프롬프트+seed 제어 가능)
@@ -174,7 +179,7 @@ export async function POST(request: Request) {
         `[api/age-transform-face] 성공: fal ${model} target_age=${targetAge} seed=${seed} attempt=${attempt + 1}`,
       );
       return NextResponse.json(
-        { image, fallback: false, model: `fal:${model}`, decade, targetAge },
+        { image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge },
         { headers: NO_STORE },
       );
     } catch (error) {
@@ -205,7 +210,7 @@ export async function POST(request: Request) {
       if (image) {
         console.log(`[api/age-transform-face] 성공(폴백): fal ${ageModel} target_age=${targetAge}`);
         return NextResponse.json(
-          { image, fallback: true, model: `fal:${ageModel}`, decade, targetAge },
+          { image, fallback: true, model: `fal:${ageModel}`, decade, targetAge, currentAge },
           { headers: NO_STORE },
         );
       }

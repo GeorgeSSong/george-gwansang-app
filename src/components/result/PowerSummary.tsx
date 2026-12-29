@@ -682,7 +682,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         const res = await fetch("/api/age-transform-face", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender, resultKey }),
+          body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender, resultKey, currentAge: myAge }),
         });
         const data = (await res.json().catch(() => ({}))) as { image?: string | null };
         if (!data.image) {
