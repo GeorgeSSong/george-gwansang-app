@@ -5,6 +5,9 @@
  */
 
 export const FACE_REJECTION_CODE = "NOT_HUMAN_FACE";
+export const MULTIPLE_FACES_CODE = "MULTIPLE_FACES";
+export const MULTIPLE_FACES_MESSAGE =
+  "여러 사람이 함께 나온 사진이에요. 정확한 관상 분석을 위해 한 사람만 찍어 주세요.";
 
 export const FACE_REJECTION_TITLE = "사람 얼굴이 제대로 인식되지 않았어요";
 
@@ -15,7 +18,7 @@ export const FACE_REJECTION_TIP =
   "정면을 바라보고 얼굴이 화면 가운데에 크게 나온 밝은 사진이 가장 잘 인식돼요.";
 
 export interface FaceRejection {
-  code: typeof FACE_REJECTION_CODE;
+  code: typeof FACE_REJECTION_CODE | typeof MULTIPLE_FACES_CODE;
   message: string;
   /** AI·1차 검사가 알려준 짧은 사유 (없으면 null) */
   detail: string | null;

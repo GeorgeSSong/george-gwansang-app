@@ -18,6 +18,7 @@ export interface AnalyzeRequest {
   birthTime: string | null; // "HH:MM" | null (모름)
   focus: FocusId;
   demo?: boolean;
+  locale?: "ko" | "en" | "ja" | "zh";
 }
 
 export type ElementKey = "wood" | "fire" | "earth" | "metal" | "water";
@@ -49,6 +50,30 @@ export interface FaceFeature {
   description: string;
 }
 
+export type FacePartId = "forehead" | "eyes" | "nose" | "cheekbones" | "mouth" | "chin";
+
+export interface FacePartReading {
+  part: FacePartId;
+  /** 부위명 (예: "코") */
+  label: string;
+  /** 관상학 전문용어 (예: "재백궁 · 준두") */
+  term: string;
+  /** 사진에서 관찰한 특징 1문장 */
+  trait: string;
+  /** 관상 해석 1~2문장 */
+  reading: string;
+  /** 한 줄 조언 */
+  advice: string;
+}
+
+export interface FaceReading {
+  /** 총평 타입 결론 먼저 (예: "사업할 상이에요") */
+  typeTitle: string;
+  /** 타입 결론 근거 1~2문장 */
+  typeConclusion: string;
+  parts: FacePartReading[];
+}
+
 export interface FortuneItem {
   score: number;
   headline: string;
@@ -61,14 +86,14 @@ export interface TimelineItem {
   label: string;
   /** "지금부터 1개월" 처럼 기간을 풀어 쓴 문구 */
   range: string;
-  /** 무료 공개 / 3개월·6개월·1년·3·5년 유료 디지털 운세 리포트 */
+  /** 무료 공개 / 3개월·1년·3년 유료 디지털 운세 리포트 */
   tier: TimelineTier;
   /**
    * 잠금 여부 — false면 점수·흐름 그래프·핵심 조언·행동 팁까지 전체 공개.
    * 1개월은 항상 무료, 3개월은 🌟 프리오픈 감사 이벤트(PREOPEN_FREE_3M=true) 동안 무료 공개.
    */
   locked: boolean;
-  /** 프리오픈 감사 이벤트로 무료 개방된 유료 구간인지 (예: 3개월 운세 리포트 990원 → 0원) */
+  /** 프리오픈 감사 이벤트로 무료 개방된 유료 구간인지 (예: 3개월 운세 리포트 1,900원 → 0원) */
   preopenFree?: boolean;
   /** 0~100 운세 지수 */
   score: number;
@@ -90,10 +115,23 @@ export interface AnalysisResult {
   title: string;
   summary: string;
   score: number;
-  animal: { name: string; emoji: string; reason: string };
+  animal: {
+    /** 기본 동물상 (예: "수달상") */
+    name: string;
+    /** 표정 수식어 (예: "해맑은") */
+    modifier?: string;
+    /** 수식어+동물상 표시 이름 (예: "해맑은 수달상") */
+    displayName?: string;
+    /** 사진에서 읽은 표정·분위기 한 줄 */
+    expression?: string;
+    emoji: string;
+    reason: string;
+  };
   energy: string;
   keywords: string[];
   features: FaceFeature[];
+  /** 이목구비별 관상 해석 — 옛 저장 결과에는 없을 수 있음 */
+  faceReading?: FaceReading;
   threeZones: {
     upper: number;
     middle: number;
@@ -118,6 +156,14 @@ export interface AnalysisResult {
     /** 표시용 호칭 — 이름을 비워 두면 기본 호칭("회원님") */
     name: string;
     gender: Gender;
+    /** 셀카에서 자동 구분한 성별 추정 (입력 성별이 없을 때 인연 얼굴 기본값) */
+    detectedGender?: Gender;
+    /**
+     * 셀카에서 추정한 대략 만 나이 (화면에 표시하지 않음).
+     * 유료 인연 얼굴 나이 매칭용이며, 사주 생년월일이 있으면
+     * 정확한 만 나이(saju.age)가 이 값보다 우선한다.
+     */
+    estimatedAge?: number | null;
     focus: FocusId;
     /** 생년월일을 입력하지 않았으면 null */
     birthDate: string | null;

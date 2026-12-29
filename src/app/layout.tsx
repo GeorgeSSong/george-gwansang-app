@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { LocaleProvider } from "@/lib/i18n";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import { SITE_CONFIG } from "@/config/site";
 import "./globals.css";
@@ -50,7 +51,7 @@ export default function RootLayout({
         style={{ backgroundColor: "#07040f" }}
       >
         <div className="site-bg" aria-hidden="true" />
-        {children}
+        <LocaleProvider>{children}</LocaleProvider>
         <GoogleAnalytics />
       </body>
     </html>

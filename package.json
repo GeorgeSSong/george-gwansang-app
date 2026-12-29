@@ -5,7 +5,7 @@
   "description": "AI 관상철학 + 사주 무료 체험 웹앱 (Next.js App Router + Tailwind CSS)",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/decode-samples.mjs && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"
   },

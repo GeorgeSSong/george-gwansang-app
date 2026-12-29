@@ -19,7 +19,7 @@ interface Archetype {
   key: string;
   title: string;
   summary: string;
-  animal: { name: string; emoji: string; reason: string };
+  animal: { name: string; modifier: string; expression: string; emoji: string; reason: string };
   energy: string;
   keywords: string[];
   features: [
@@ -45,6 +45,8 @@ const ARCHETYPES: Archetype[] = [
       "겉은 차분한데 눈빛에 맑은 집중력이 담긴 인상이에요. 감정의 파도가 크지 않아 어려운 순간에도 중심을 잃지 않고, 사람들은 당신 곁에서 이상하게 마음이 놓이는 안정감을 느낍니다.",
     animal: {
       name: "고양이상",
+      modifier: "도도한",
+      expression: "또렷한 눈빛에 살짝 올라간 입꼬리, 도도하면서도 여유 있는 표정이에요.",
       emoji: "🐱",
       reason: "눈매의 끝이 살짝 올라가고 시선이 또렷해 고양이처럼 도도하고 영리한 인상을 줍니다.",
     },
@@ -143,6 +145,8 @@ const ARCHETYPES: Archetype[] = [
       "눈을 웃을 때 시선이 부드럽게 퍼지고 볼의 윤곽이 둥글어, 함께 있으면 마음이 풀어지는 따뜻한 인상이에요. 사람을 끌어안는 기운이 커서 인복과 중년 이후의 안정감이 기대됩니다.",
     animal: {
       name: "강아지상",
+      modifier: "해맑은",
+      expression: "방긋 웃는 밝은 표정이라 보는 사람까지 기분이 좋아져요.",
       emoji: "🐶",
       reason: "눈매가 둥글고 입꼬리가 자연스럽게 올라가 강아지처럼 친화력 있고 신뢰감 있는 인상을 줍니다.",
     },
@@ -241,6 +245,8 @@ const ARCHETYPES: Archetype[] = [
       "얼굴선이 매끄럽고 시선의 초점이 빠르게 잡히는 세련된 인상이에요. 순간의 기회를 잡아내는 감각이 뛰어나고, 세상과 사람의 흐름을 읽는 눈이 밝습니다.",
     animal: {
       name: "여우상",
+      modifier: "시크한",
+      expression: "서늘하고 또렷한 눈빛, 시크한 표정이 매력을 더해요.",
       emoji: "🦊",
       reason: "얼굴선이 V자에 가깝고 눈매가 날렵해 여우처럼 세련되고 머리 좋은 인상을 줍니다.",
     },
@@ -339,6 +345,8 @@ const ARCHETYPES: Archetype[] = [
       "얼굴의 골격이 단단하고 시선이 무게감 있어 곁에 있으면 자꾸 기대고 싶어지는 인상이에요. 말보다 행동으로 약속을 지키는 사람, 오래 봐도 변하지 않는 신뢰가 당신의 무기입니다.",
     animal: {
       name: "곰상",
+      modifier: "걱정없는",
+      expression: "느긋하고 편안한 표정이라 곁에 있으면 마음이 놓여요.",
       emoji: "🐻",
       reason: "둥글면서도 단단한 얼굴형과 묵직한 시선이 곰처럼 든든하고 신뢰감 있는 인상을 줍니다.",
     },
@@ -437,6 +445,8 @@ const ARCHETYPES: Archetype[] = [
       "이목구비가 맑고 균형이 좋아 보는 사람마다 시선이 오래 머무는 인상이에요. 섬세한 감수성과 예술적인 소녀 감성이 살아 있어, 평범한 일상에서도 아름다움을 발견하는 재능이 있습니다.",
     animal: {
       name: "사슴상",
+      modifier: "슬픈 눈망울의",
+      expression: "촉촉한 눈망울에 아련한 표정이 더해져요.",
       emoji: "🦌",
       reason: "눈이 크고 맑으며 턱이 갸름해 사슴처럼 청초하고 우아한 인상을 줍니다.",
     },
@@ -754,6 +764,9 @@ export function buildDemoAnalysis(input: DemoBuildInput, saju: SajuSummary | nul
     score,
     animal: {
       name: archetype.animal.name,
+      modifier: archetype.animal.modifier,
+      displayName: `${archetype.animal.modifier} ${archetype.animal.name}`,
+      expression: archetype.animal.expression,
       emoji: archetype.animal.emoji,
       reason: archetype.animal.reason,
     },

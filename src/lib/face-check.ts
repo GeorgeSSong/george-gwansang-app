@@ -13,7 +13,7 @@
 
 export interface ClientFaceCheckResult {
   ok: boolean;
-  reason?: "blank" | "no_face" | "landscape";
+  reason?: "blank" | "no_face" | "landscape" | "multiple_faces";
   detail?: string;
 }
 
@@ -197,7 +197,9 @@ export async function checkHumanFaceOnClient(dataUrl: string): Promise<ClientFac
 
     // 1) 빈 사진 · 단색 사진 · 렌즈 가림/완전 백지
     const nearUniform = stats.stdLuma < 4 && stats.detail < 1.5;
-    const pitchBlack = stats.meanLuma < 8 && stats.stdLuma < 12;
+    // 어두운 곳 셀카는 평균 밝기가 낮아도 얼굴 명암(std)이 살아 있습니다.
+    // 단색에 가까운 경우만 빈 사진으로 봅니다.
+    const pitchBlack = stats.meanLuma < 5 && stats.stdLuma < 6;
     const pureWhite = stats.meanLuma > 250 && stats.stdLuma < 4;
     if (nearUniform || pitchBlack || pureWhite) {
       return {
@@ -209,6 +211,13 @@ export async function checkHumanFaceOnClient(dataUrl: string): Promise<ClientFac
 
     // 2) FaceDetector 지원 브라우저(주로 Chrome·Android)에서는 감지 결과 활용
     const detector = await runFaceDetector(canvas);
+    if (detector.faces >= 2) {
+      return {
+        ok: false,
+        reason: "multiple_faces",
+        detail: "여러 사람의 얼굴이 보여요. 한 사람만 찍어 주세요.",
+      };
+    }
     if (detector.faces > 0) return { ok: true };
 
     // 3) 풍경(하늘·초목) 위주이면서 피부색 근거가 사실상 없는 사진
