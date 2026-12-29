@@ -33,6 +33,7 @@ import {
   consumeSoulmateCredit,
   grantSoulmateCredit,
   loadPaidSoulmateImage,
+  savedSoulmateDecades,
   loadPendingSoulmateDraw,
   savePaidSoulmateImage,
   savePendingSoulmateDraw,
@@ -58,6 +59,7 @@ import {
   consumeAgeTransformCredit,
   grantAgeTransformCredit,
   loadAgeTransformImage,
+  savedAgeTransformDecades,
   loadPendingAgeTransformDraw,
   saveAgeTransformImage,
   savePendingAgeTransformDraw,
@@ -448,6 +450,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     decade: AgeDecade;
     entitlement: "paid" | "free";
   } | null>(null);
+  // 이미 그려 저장된 나이대 — 다시 결제/차감하지 않고 저장 이미지를 그대로 본다.
+  const [savedSelfDecades, setSavedSelfDecades] = useState<number[]>([]);
+  const [savedPartnerDecades, setSavedPartnerDecades] = useState<number[]>([]);
   const profile = partnerProfile(result.animal?.name);
   const partnerBase = profile.animal.replace(/상$/, "");
   const sampleSrc = soulmateSampleSrc(partnerBase, partner);
@@ -456,6 +461,8 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
 
   // 재접속 복원 — 이 결과로 이미 그린 유료 이미지가 있으면 샘플 대신 그걸 보여준다.
   useEffect(() => {
+    setSavedSelfDecades(savedAgeTransformDecades(resultKey));
+    setSavedPartnerDecades(savedSoulmateDecades(resultKey));
     const saved = loadPaidSoulmateImage(resultKey);
     if (saved) {
       setPartner(saved.partner);
@@ -593,6 +600,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
             // 용량 초과 등으로 축소본도 못 넣으면 원본으로 한 번 더 시도한다.
             savePaidSoulmateImage(resultKey, partnerGender, data.image, regenUsed, usedDecade);
           }
+          setSavedPartnerDecades(savedSoulmateDecades(resultKey));
           restoreScrollIfJumpedToTop(savedScrollY);
           return true;
         }
@@ -707,6 +715,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           pendingPartner: { decade: partnerDecade, entitlement },
         });
         setPendingPartner({ decade: partnerDecade, entitlement });
+        setSavedSelfDecades(savedAgeTransformDecades(resultKey));
         const partnerOk = await generate(partnerGender, {
           freeRegen: entitlement === "free",
           ageDecade: partnerDecade,
@@ -717,6 +726,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         if (entitlement === "paid") setAgeCredits(consumeAgeTransformCredit());
         setPendingPartner(null);
         saveAgeTransformImage({ resultKey, image: stored, decade, pendingPartner: null });
+        setSavedSelfDecades(savedAgeTransformDecades(resultKey));
         return true;
       } catch {
         setAgeFailed(true);
@@ -802,6 +812,44 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const ageSameDecadeShown = !isCurrentDecade && Boolean(selfImage) && selfImageDecade !== null && selfImageDecade === selfDecade;
 
   /**
+   * 나이대 선택 — 이미 그린 나이대면 결제/차감 없이 저장 이미지를 바로 보여준다.
+   * 본인 나이대를 고르면 같은 나이대 인연 저장본도 함께 보여준다.
+   */
+  function handleSelfDecadeSelect(d: SelfAgeDecade) {
+    setSelfDecade(d);
+    setAgeFailed(false);
+    if (d === recognizedDecade) {
+      if (photo) {
+        setSelfImage(photo);
+        setSelfImageDecade(d);
+      }
+      return;
+    }
+    const saved = loadAgeTransformImage(resultKey, d);
+    if (saved) {
+      setSelfImage(saved.image);
+      setSelfImageDecade(d);
+      const partnerDecade = partnerDecadeForSelfDecade(d);
+      const savedPartner = loadPaidSoulmateImage(resultKey, partnerDecade);
+      if (savedPartner) {
+        setPartner(savedPartner.partner);
+        setImage(savedPartner.image);
+        setAgeDecade(partnerDecade);
+        setState("done");
+      }
+    }
+  }
+  function handlePartnerDecadeSelect(d: AgeDecade) {
+    setAgeDecade(d);
+    const saved = loadPaidSoulmateImage(resultKey, d);
+    if (saved) {
+      setPartner(saved.partner);
+      setImage(saved.image);
+      setState("done");
+    }
+  }
+
+  /**
    * '나의 xx대 모습 보기' — 무료 재생성권이 있으면 차감 팝업, 결제분이 있으면 차감 팝업, 없으면 결제 화면.
    * 인연 얼굴 재생성이 실패해 pendingPartner 가 남아 있어도 내 모습 흐름은 막지 않는다:
    * 다른 나이대를 골라 다시 보면 그 미완료 권리(아직 차감 안 됨)를 그대로 이어서 쓰고,
@@ -809,6 +857,11 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
    */
   function handleAgeViewClick() {
     if (!photo || ageBusy || ageSameDecadeShown) return;
+    // 이미 그린 나이대는 재결제/차감 없이 저장본을 보여준다.
+    if (!isCurrentDecade && loadAgeTransformImage(resultKey, selfDecade)) {
+      handleSelfDecadeSelect(selfDecade);
+      return;
+    }
     if (isCurrentDecade) {
       // 현재 나이대: fal 호출·차감·결제 없이 필터 적용 셀카 그대로 표시.
       // 인연 재생성 실패 상태(pendingPartner)는 그대로 둬 이어서 그릴 수 있게 한다.
@@ -858,10 +911,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Regeneration failed, so we kept your current image. Your redo chance was not used."
       : locale === "ja" ? "再生成に失敗したため、現在の画像を保持しました。再生成の機会は消費されていません。"
       : "重新生成失败，已保留当前图片。重新生成机会未被消耗。",
-    ageDecadeLabel: locale === "ko" ? "인연 나이대 선택 후 재생성하면 그 나이대로 다시 그려드려요"
-      : locale === "en" ? "Pick an age range, then regenerate to redraw in that range"
-      : locale === "ja" ? "年代を選んで再生成すると、その年代で描き直します"
-      : "选择年龄段后重新生成，就会按该年龄段重绘",
+    ageDecadeLabel: locale === "ko" ? "인연 나이대를 고르면 이미 그린 나이대는 저장된 이미지를 무료로 보여드려요"
+      : locale === "en" ? "Pick an age range — already-drawn ranges show the saved image for free"
+      : locale === "ja" ? "年代を選ぶと、描画済みの年代は保存画像を無料で表示します"
+      : "选择年龄段后，已绘制的年龄段会免费显示保存的图片",
     decade: (d: number) => locale === "ko" ? `${d}대` : locale === "en" ? `${d}s` : locale === "ja" ? `${d}代` : `${d}多岁`,
     bundle: locale === "ko" ? "인연 얼굴 + 고민 1개, 10번 주고받기 묶음"
       : locale === "en" ? "Bundle: match face + 1 worry, 10 exchanges"
@@ -900,6 +953,15 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Your current age range is free · we show your selfie as-is"
       : locale === "ja" ? "現在の年代は無料です · 今のセルカをそのまま表示します"
       : "当前年龄段免费 · 直接显示现在的自拍",
+    ageSavedHint: locale === "ko" ? "이미 그린 나이대예요 · 저장된 이미지를 무료로 보고 있어요"
+      : locale === "en" ? "Already drawn · you're viewing the saved image for free"
+      : locale === "ja" ? "描画済みの年代です · 保存画像を無料で表示しています"
+      : "已绘制的年龄段 · 正在免费查看保存的图片",
+    ageSavedMark: locale === "ko" ? "저장됨" : locale === "en" ? "saved" : locale === "ja" ? "保存済" : "已保存",
+    partnerSavedHint: locale === "ko" ? "이미 그린 나이대예요 · 저장된 이미지를 무료로 보고 있어요. 새로 그리려면 아래 다시 그리기 버튼을 눌러주세요."
+      : locale === "en" ? "Already drawn · you're viewing the saved image for free. Use the redraw button below to draw a new one."
+      : locale === "ja" ? "描画済みの年代です · 保存画像を無料で表示しています。新しく描く場合は下の再生成ボタンを押してください。"
+      : "已绘制的年龄段 · 正在免费查看保存的图片。如需重新绘制，请点下方按钮。",
     ageSameHint: locale === "ko" ? "지금 보고 있는 나이대예요 · 다른 나이대를 골라주세요"
       : locale === "en" ? "You're already viewing this age range · pick another"
       : locale === "ja" ? "今見ている年代です · 別の年代を選んでください"
@@ -983,13 +1045,15 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         {availableSelfDecades.map((d) => (
           <button key={d} type="button" role="radio" aria-checked={selfDecade === d}
             disabled={!ageExpanded || ageBusy}
-            onClick={() => setSelfDecade(d)}
+            onClick={() => handleSelfDecadeSelect(d)}
             className={selfDecade === d
               ? "rounded-xl border-2 border-violet-300 bg-violet-500/45 px-1 py-2 text-[12.5px] font-extrabold text-white disabled:opacity-90"
               : "rounded-xl border border-white/20 bg-black/20 px-1 py-2 text-[12.5px] font-bold text-white/70 disabled:opacity-60"}>
             {L.decade(d)}
             {d === recognizedDecade ? (
               <span className="block text-[9px] font-extrabold text-violet-200">{L.ageNow}</span>
+            ) : savedSelfDecades.includes(d) ? (
+              <span className="block text-[9px] font-extrabold text-violet-200">✓ {L.ageSavedMark}</span>
             ) : null}
           </button>
         ))}
@@ -1045,7 +1109,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         </button>
       )}
       <p className="mt-1.5 text-center text-[11px] font-bold text-white/60">
-        {isCurrentDecade ? L.ageCurrentFreeHint : ageSameDecadeShown ? L.ageSameHint : pendingPartner?.entitlement === "free" || freeRegenAvailable ? L.ageFreeHint : pendingPartner?.entitlement === "paid" || ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
+        {isCurrentDecade ? L.ageCurrentFreeHint : ageSameDecadeShown && savedSelfDecades.includes(selfDecade) ? L.ageSavedHint : ageSameDecadeShown ? L.ageSameHint : pendingPartner?.entitlement === "free" || freeRegenAvailable ? L.ageFreeHint : pendingPartner?.entitlement === "paid" || ageCredits > 0 ? L.agePaidHint : L.agePriceHint}
       </p>
       <p className="mt-1 text-[10px] leading-relaxed text-white/40">{L.agePrivacy}</p>
     </div>
@@ -1107,14 +1171,20 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           <div className="mt-1.5 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={L.ageDecadeLabel}>
             {AGE_DECADES.map((d) => (
               <button key={d} type="button" role="radio" aria-checked={ageDecade === d}
-                onClick={() => setAgeDecade(d)}
+                onClick={() => handlePartnerDecadeSelect(d)}
                 className={ageDecade === d
                   ? "rounded-xl border-2 border-pink-300 bg-pink-500/45 px-2 py-2.5 text-[13px] font-extrabold text-white"
                   : "rounded-xl border border-white/20 bg-black/20 px-2 py-2.5 text-[13px] font-bold text-white/70"}>
                 {L.decade(d)}
+                {savedPartnerDecades.includes(d) ? (
+                  <span className="block text-[9px] font-extrabold text-pink-200">✓ {L.ageSavedMark}</span>
+                ) : null}
               </button>
             ))}
           </div>
+          {savedPartnerDecades.includes(ageDecade) ? (
+            <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-pink-100/85">{L.partnerSavedHint}</p>
+          ) : null}
           {regenFailed ? (
             <p className="mt-2 text-[11.5px] font-bold leading-relaxed text-pink-100/85">{L.regenFailNote}</p>
           ) : null}

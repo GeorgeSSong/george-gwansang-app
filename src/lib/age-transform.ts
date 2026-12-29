@@ -59,6 +59,8 @@ export function consumeAgeTransformCredit(): number {
  * 새 촬영 시 clearAgeTransformImage()로 지운다 (이전 사람 모습이 뜨면 안 된다).
  */
 const IMAGE_KEY = "gwansang:age-transform-image:v1";
+/** 나이대별 보관 v2 — 한 번 그린 나이대는 다시 결제하지 않고 저장 이미지를 그대로 본다. */
+const IMAGES_KEY = "gwansang:age-transform-images:v2";
 const IMAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export interface AgeTransformImage {
   resultKey: string;
@@ -73,53 +75,109 @@ export interface AgeTransformImage {
    */
   pendingPartner?: { decade: number; entitlement: "paid" | "free" } | null;
 }
-export function saveAgeTransformImage(
-  record: Omit<AgeTransformImage, "savedAt">,
-): boolean {
-  try {
-    const full: AgeTransformImage = { ...record, savedAt: Date.now() };
-    window.localStorage.setItem(IMAGE_KEY, JSON.stringify(full));
-    return loadAgeTransformImage(record.resultKey)?.image === record.image;
-  } catch {
-    return false;
-  }
+interface AgeImagesRecord {
+  resultKey: string;
+  lastDecade: number;
+  images: Record<string, AgeTransformImage>;
 }
-export function loadAgeTransformImage(resultKey: string): AgeTransformImage | null {
+function readImagesRecord(): AgeImagesRecord | null {
   try {
-    const raw = window.localStorage.getItem(IMAGE_KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw) as Partial<AgeTransformImage>;
-    if (
-      typeof p.image !== "string" ||
-      !p.image.startsWith("data:image/") ||
-      typeof p.decade !== "number" ||
-      typeof p.savedAt !== "number" ||
-      Date.now() - p.savedAt > IMAGE_TTL_MS
-    ) {
-      clearAgeTransformImage();
+    const raw = window.localStorage.getItem(IMAGES_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<AgeImagesRecord>;
+      if (typeof p.resultKey === "string" && p.images && typeof p.images === "object") {
+        const images: Record<string, AgeTransformImage> = {};
+        for (const [k, v] of Object.entries(p.images)) {
+          const e = v as Partial<AgeTransformImage>;
+          if (
+            typeof e.image === "string" && e.image.startsWith("data:image/") &&
+            typeof e.decade === "number" && typeof e.savedAt === "number" &&
+            Date.now() - e.savedAt <= IMAGE_TTL_MS
+          ) images[k] = { ...(e as AgeTransformImage), resultKey: p.resultKey };
+        }
+        const decades = Object.values(images).map((e) => e.decade);
+        if (decades.length) {
+          const last = typeof p.lastDecade === "number" && images[String(p.lastDecade)]
+            ? p.lastDecade : Math.max(...decades);
+          return { resultKey: p.resultKey, lastDecade: last, images };
+        }
+      }
+      window.localStorage.removeItem(IMAGES_KEY);
       return null;
     }
-    if (p.resultKey !== resultKey) return null;
-    return p as AgeTransformImage;
+    // v1(최신 1장만 보관) 기록을 나이대별 보관으로 이전한다.
+    const legacyRaw = window.localStorage.getItem(IMAGE_KEY);
+    if (!legacyRaw) return null;
+    const p = JSON.parse(legacyRaw) as Partial<AgeTransformImage>;
+    if (
+      typeof p.resultKey !== "string" || typeof p.image !== "string" ||
+      !p.image.startsWith("data:image/") || typeof p.decade !== "number" ||
+      typeof p.savedAt !== "number" || Date.now() - p.savedAt > IMAGE_TTL_MS
+    ) {
+      window.localStorage.removeItem(IMAGE_KEY);
+      return null;
+    }
+    const record: AgeImagesRecord = {
+      resultKey: p.resultKey,
+      lastDecade: p.decade,
+      images: { [String(p.decade)]: p as AgeTransformImage },
+    };
+    try { window.localStorage.setItem(IMAGES_KEY, JSON.stringify(record)); } catch {}
+    return record;
   } catch {
     return null;
   }
 }
+function writeImagesRecord(record: AgeImagesRecord): boolean {
+  // 용량 초과 시 방금 저장한 나이대를 제외하고 오래된 나이대부터 비우며 재시도한다.
+  const entries = Object.values(record.images).sort((a, b) => b.savedAt - a.savedAt);
+  for (let keep = entries.length; keep >= 1; keep--) {
+    const kept = entries.slice(0, keep);
+    if (!kept.some((e) => e.decade === record.lastDecade)) continue;
+    const images: Record<string, AgeTransformImage> = {};
+    for (const e of kept) images[String(e.decade)] = e;
+    try {
+      window.localStorage.setItem(IMAGES_KEY, JSON.stringify({ ...record, images }));
+      return true;
+    } catch { /* 오래된 것부터 줄여 재시도 */ }
+  }
+  return false;
+}
+export function saveAgeTransformImage(
+  record: Omit<AgeTransformImage, "savedAt">,
+): boolean {
+  const existing = readImagesRecord();
+  const images = existing && existing.resultKey === record.resultKey ? { ...existing.images } : {};
+  images[String(record.decade)] = { ...record, savedAt: Date.now() };
+  const ok = writeImagesRecord({ resultKey: record.resultKey, lastDecade: record.decade, images });
+  return ok && loadAgeTransformImage(record.resultKey, record.decade)?.image === record.image;
+}
+/** decade 를 주면 그 나이대 저장본, 없으면 마지막으로 그린 나이대 저장본. */
+export function loadAgeTransformImage(resultKey: string, decade?: number): AgeTransformImage | null {
+  const record = readImagesRecord();
+  if (!record || record.resultKey !== resultKey) return null;
+  return record.images[String(decade ?? record.lastDecade)] ?? null;
+}
+/** 이미 그려 저장된 본인 나이대 목록 — 재결제 없이 바로 볼 수 있는 나이대. */
+export function savedAgeTransformDecades(resultKey: string): number[] {
+  const record = readImagesRecord();
+  if (!record || record.resultKey !== resultKey) return [];
+  return Object.values(record.images).map((e) => e.decade).sort((a, b) => a - b);
+}
 export function clearAgeTransformImage(): void {
-  try { window.localStorage.removeItem(IMAGE_KEY); } catch {}
+  try {
+    window.localStorage.removeItem(IMAGES_KEY);
+    window.localStorage.removeItem(IMAGE_KEY);
+  } catch {}
 }
 /** 같은 사진으로 사주만 보완 재분석해 결과 식별자가 바뀔 때 이미지를 이어준다. */
 export function migrateAgeTransformImage(fromKey: string, toKey: string): void {
   if (fromKey === toKey) return;
-  const saved = loadAgeTransformImage(fromKey);
-  if (saved) {
-    saveAgeTransformImage({
-      resultKey: toKey,
-      image: saved.image,
-      decade: saved.decade,
-      pendingPartner: saved.pendingPartner ?? null,
-    });
-  }
+  const record = readImagesRecord();
+  if (!record || record.resultKey !== fromKey) return;
+  const images: Record<string, AgeTransformImage> = {};
+  for (const [k, e] of Object.entries(record.images)) images[k] = { ...e, resultKey: toKey };
+  writeImagesRecord({ resultKey: toKey, lastDecade: record.lastDecade, images });
 }
 
 /**
