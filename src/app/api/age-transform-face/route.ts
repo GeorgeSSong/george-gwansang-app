@@ -132,8 +132,8 @@ export async function POST(request: Request) {
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
     : decade === 60
-      ? "mostly dark scalp hair with clearly visible natural gray strands in the scalp hair at the temples, about 20-30% of the scalp hair gray, clean-shaven with no beard or facial hair added, hair volume only slightly reduced"
-      : "noticeably more gray in the scalp hair than in the sixties, about 40-50% natural gray strands mixed throughout the still-dark scalp hair, substantial black scalp hair remaining, never fully white or silver, clean-shaven with no beard or facial hair added, hair volume a little more reduced but still a full head of hair";
+      ? "salt-and-pepper scalp hair recolored from the original: black scalp hair with many clearly visible white-gray strands woven through the top and temples, about 30% of the scalp hair strands gray, face clean-shaven exactly as in the original with no beard, no mustache and no stubble, hair volume only slightly reduced"
+      : "salt-and-pepper scalp hair recolored from the original, noticeably grayer than in the sixties: black scalp hair with many clearly visible white-gray strands woven throughout the top, sides and temples, about 50% of the scalp hair strands gray with substantial black remaining, never fully white or silver, face clean-shaven exactly as in the original with no beard, no mustache and no stubble, hair volume a little more reduced but still a full head of hair";
   const agingCues = delta <= 6
     ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
     : delta <= 12
