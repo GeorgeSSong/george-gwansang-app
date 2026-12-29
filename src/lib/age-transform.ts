@@ -164,6 +164,20 @@ export function savedAgeTransformDecades(resultKey: string): number[] {
   if (!record || record.resultKey !== resultKey) return [];
   return Object.values(record.images).map((e) => e.decade).sort((a, b) => a - b);
 }
+/** 손상(검은 화면 등)된 나이대 저장본만 제거 — 다른 나이대는 유지한다. */
+export function removeAgeTransformImageDecade(resultKey: string, decade: number): boolean {
+  const record = readImagesRecord();
+  if (!record || record.resultKey !== resultKey || !record.images[String(decade)]) return false;
+  const images = { ...record.images };
+  delete images[String(decade)];
+  const decades = Object.values(images).map((e) => e.decade);
+  if (!decades.length) {
+    try { window.localStorage.removeItem(IMAGES_KEY); } catch {}
+    return true;
+  }
+  const lastDecade = record.lastDecade === decade ? Math.max(...decades) : record.lastDecade;
+  return writeImagesRecord({ resultKey, images, lastDecade });
+}
 export function clearAgeTransformImage(): void {
   try {
     window.localStorage.removeItem(IMAGES_KEY);

@@ -163,6 +163,20 @@ export function savedSoulmateDecades(resultKey: string): number[] {
   if (!record || record.resultKey !== resultKey) return [];
   return Object.keys(record.images).map(Number).sort((a, b) => a - b);
 }
+/** 손상(검은 화면 등)된 나이대 저장본만 제거 — 다른 나이대는 유지한다. */
+export function removePaidSoulmateImageDecade(resultKey: string, decade: number): boolean {
+  const record = readImagesRecord();
+  if (!record || record.resultKey !== resultKey || !record.images[String(decade)]) return false;
+  const images = { ...record.images };
+  delete images[String(decade)];
+  const decades = Object.keys(images).map(Number);
+  if (!decades.length) {
+    try { window.localStorage.removeItem(IMAGES_KEY); } catch {}
+    return true;
+  }
+  const lastDecade = record.lastDecade === decade ? Math.max(...decades) : record.lastDecade;
+  return writeImagesRecord({ ...record, images, lastDecade });
+}
 export function clearPaidSoulmateImage(): void {
   try {
     window.localStorage.removeItem(IMAGES_KEY);

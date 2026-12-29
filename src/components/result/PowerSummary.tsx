@@ -33,6 +33,7 @@ import {
   consumeSoulmateCredit,
   grantSoulmateCredit,
   loadPaidSoulmateImage,
+  removePaidSoulmateImageDecade,
   savedSoulmateDecades,
   loadPendingSoulmateDraw,
   savePaidSoulmateImage,
@@ -59,6 +60,7 @@ import {
   consumeAgeTransformCredit,
   grantAgeTransformCredit,
   loadAgeTransformImage,
+  removeAgeTransformImageDecade,
   savedAgeTransformDecades,
   loadPendingAgeTransformDraw,
   saveAgeTransformImage,
@@ -349,6 +351,40 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
  * 결과·사진과 합쳐 localStorage 용량을 넘길 수 있어 최대 변 900px JPEG로 줄여 저장한다.
  * 화면에는 방금 그린 원본을 그대로 보여주고, 재접속 시에는 이 보관본을 보여준다.
  */
+/** 거의 균일한 검은 화면인지 — 손상된 저장본 판정용. 판정 불가면 false(정상 취급). */
+async function isBlackImage(dataUrl: string): Promise<boolean> {
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.src = dataUrl;
+    });
+    await img.decode().catch(() => {});
+    if (!img.naturalWidth || !img.naturalHeight) return true;
+    const canvas = document.createElement("canvas");
+    canvas.width = 48;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, 48, 48);
+    const px = ctx.getImageData(0, 0, 48, 48).data;
+    let sum = 0;
+    let sumSq = 0;
+    const n = px.length / 4;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+      sum += lum;
+      sumSq += lum * lum;
+    }
+    const mean = sum / n;
+    const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+    return mean < 12 && std < 10;
+  } catch {
+    return false;
+  }
+}
+
 async function shrinkForStorage(dataUrl: string): Promise<string> {
   try {
     const img = new Image();
@@ -357,6 +393,9 @@ async function shrinkForStorage(dataUrl: string): Promise<string> {
       img.onerror = () => reject(new Error("image load failed"));
       img.src = dataUrl;
     });
+    // iOS Safari는 onload 직후 디코딩이 끝나지 않아 캔버스에 검게 그려질 수 있다.
+    await img.decode().catch(() => {});
+    if (!img.naturalWidth || !img.naturalHeight) return dataUrl;
     const scale = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
     if (scale >= 1 && dataUrl.length < 500_000) return dataUrl;
     const canvas = document.createElement("canvas");
@@ -364,8 +403,13 @@ async function shrinkForStorage(dataUrl: string): Promise<string> {
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return dataUrl;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.85);
+    const out = canvas.toDataURL("image/jpeg", 0.85);
+    // 축소본이 검은 화면이면 저장하지 말고 원본을 쓴다 (검은 저장본 재발 방지).
+    if (await isBlackImage(out)) return dataUrl;
+    return out;
   } catch {
     return dataUrl;
   }
@@ -453,6 +497,12 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   // 이미 그려 저장된 나이대 — 다시 결제/차감하지 않고 저장 이미지를 그대로 본다.
   const [savedSelfDecades, setSavedSelfDecades] = useState<number[]>([]);
   const [savedPartnerDecades, setSavedPartnerDecades] = useState<number[]>([]);
+  // 검은 화면으로 손상된 저장본을 지우고 무료로 다시 그릴 권리를 복구했는지
+  const [corruptRecovered, setCorruptRecovered] = useState(false);
+  // 여러 번 눌러도 생성은 한 번만 — state(ageBusy)는 리렌더 전 더블탭을 못 막아
+  // 동기 ref로 잠근다. 중복 생성은 크레딧 이중 차감·저장본 경합의 원인이 된다.
+  const soulmateGenRef = useRef(false);
+  const ageGenRef = useRef(false);
   const profile = partnerProfile(result.animal?.name);
   const partnerBase = profile.animal.replace(/상$/, "");
   const sampleSrc = soulmateSampleSrc(partnerBase, partner);
@@ -460,36 +510,64 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const resultKey = resultIdentity(result);
 
   // 재접속 복원 — 이 결과로 이미 그린 유료 이미지가 있으면 샘플 대신 그걸 보여준다.
+  // 검은 화면으로 손상된 저장본은 보여주지 않고 지운 뒤, 무료로 다시 그릴
+  // 권리를 복구한다 (결제한 이미지를 검게 보여주고 재결제시키는 일 방지).
   useEffect(() => {
-    setSavedSelfDecades(savedAgeTransformDecades(resultKey));
-    setSavedPartnerDecades(savedSoulmateDecades(resultKey));
-    const saved = loadPaidSoulmateImage(resultKey);
-    if (saved) {
-      setPartner(saved.partner);
-      setImage(saved.image);
-      setFreeRegenUsed(saved.freeRegenUsed ?? false);
-      const savedDecade = sanitizeAgeDecade(saved.ageDecade);
-      if (savedDecade) setAgeDecade(savedDecade);
-      setState("done");
-    }
-    const savedAge = loadAgeTransformImage(resultKey);
-    if (savedAge) {
-      const decade = sanitizeSelfAgeDecade(savedAge.decade);
-      // 과거 나이대로 그린 옛 이미지는 더 이상 보여주지 않는다
-      if (decade && decade >= recognizedDecade) {
-        setSelfImage(savedAge.image);
-        setSelfImageDecade(decade);
-        setSelfDecade(decade);
-        setAgeExpanded(true);
-        const pendingDecade = sanitizeAgeDecade(savedAge.pendingPartner?.decade);
-        if (savedAge.pendingPartner && pendingDecade) {
-          setPendingPartner({
-            decade: pendingDecade,
-            entitlement: savedAge.pendingPartner.entitlement,
-          });
+    let cancelled = false;
+    void (async () => {
+      // 저장된 모든 나이대를 검사해 검은 저장본을 먼저 정리한다.
+      for (const d of savedSoulmateDecades(resultKey)) {
+        const entry = loadPaidSoulmateImage(resultKey, d);
+        if (entry && (await isBlackImage(entry.image))) {
+          if (removePaidSoulmateImageDecade(resultKey, d)) {
+            grantSoulmateCredit(`black-recovery-${resultKey}-${d}-${entry.savedAt}`);
+            if (!cancelled) setCorruptRecovered(true);
+          }
         }
       }
-    }
+      for (const d of savedAgeTransformDecades(resultKey)) {
+        const entry = loadAgeTransformImage(resultKey, d);
+        if (entry && (await isBlackImage(entry.image))) {
+          if (removeAgeTransformImageDecade(resultKey, d)) {
+            grantAgeTransformCredit(`black-recovery-${resultKey}-${d}-${entry.savedAt}`);
+            if (!cancelled) setCorruptRecovered(true);
+          }
+        }
+      }
+      if (cancelled) return;
+      setSavedSelfDecades(savedAgeTransformDecades(resultKey));
+      setSavedPartnerDecades(savedSoulmateDecades(resultKey));
+      setCredits(soulmateCreditsLeft());
+      setAgeCredits(ageTransformCreditsLeft());
+      const saved = loadPaidSoulmateImage(resultKey);
+      if (saved) {
+        setPartner(saved.partner);
+        setImage(saved.image);
+        setFreeRegenUsed(saved.freeRegenUsed ?? false);
+        const savedDecade = sanitizeAgeDecade(saved.ageDecade);
+        if (savedDecade) setAgeDecade(savedDecade);
+        setState("done");
+      }
+      const savedAge = loadAgeTransformImage(resultKey);
+      if (savedAge) {
+        const decade = sanitizeSelfAgeDecade(savedAge.decade);
+        // 과거 나이대로 그린 옛 이미지는 더 이상 보여주지 않는다
+        if (decade && decade >= recognizedDecade) {
+          setSelfImage(savedAge.image);
+          setSelfImageDecade(decade);
+          setSelfDecade(decade);
+          setAgeExpanded(true);
+          const pendingDecade = sanitizeAgeDecade(savedAge.pendingPartner?.decade);
+          if (savedAge.pendingPartner && pendingDecade) {
+            setPendingPartner({
+              decade: pendingDecade,
+              entitlement: savedAge.pendingPartner.entitlement,
+            });
+          }
+        }
+      }
+    })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resultKey]);
 
@@ -550,6 +628,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       partnerGender: "female" | "male",
       opts?: { freeRegen?: boolean; ageDecade?: AgeDecade; consumeSoulmateCredit?: boolean; scrollY?: number },
     ): Promise<boolean> => {
+      if (soulmateGenRef.current) return false;
+      soulmateGenRef.current = true;
+      try {
       const freeRegen = opts?.freeRegen ?? false;
       // 재생성 실패 시 기존 유료 이미지를 그대로 다시 보여주기 위해 보관한다.
       const savedScrollY = opts?.scrollY ?? (typeof window !== "undefined" ? window.scrollY : 0);
@@ -625,6 +706,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         restoreScrollIfJumpedToTop(savedScrollY);
         return false;
       }
+      } finally {
+        soulmateGenRef.current = false;
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [result, loveScore],
@@ -681,8 +765,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       partnerGender: "female" | "male",
       opts?: { scrollY?: number },
     ): Promise<boolean> => {
-      if (!photo || ageBusy) return false;
+      if (!photo || ageBusy || ageGenRef.current || soulmateGenRef.current) return false;
       if (decade < recognizedDecade) return false; // 과거 나이대 제거
+      ageGenRef.current = true;
       const savedScrollY = opts?.scrollY ?? (typeof window !== "undefined" ? window.scrollY : 0);
       const partnerDecade = partnerDecadeForSelfDecade(decade);
       setAgeBusy(true);
@@ -732,6 +817,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         setAgeFailed(true);
         return false;
       } finally {
+        ageGenRef.current = false;
         setAgeBusy(false);
         restoreScrollIfJumpedToTop(savedScrollY);
       }
@@ -742,7 +828,8 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
 
   /** 내 모습은 있고 인연 재생성만 실패한 경우 — 추가 결제 없이 이어서 그리기 */
   const retryPendingPartner = useCallback(async () => {
-    if (!pendingPartner || ageBusy) return;
+    if (!pendingPartner || ageBusy || ageGenRef.current || soulmateGenRef.current) return;
+    ageGenRef.current = true;
     setAgeBusy(true);
     try {
       const partnerOk = await generate(partner, {
@@ -765,6 +852,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
         });
       }
     } finally {
+      ageGenRef.current = false;
       setAgeBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -827,25 +915,54 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     }
     const saved = loadAgeTransformImage(resultKey, d);
     if (saved) {
-      setSelfImage(saved.image);
-      setSelfImageDecade(d);
-      const partnerDecade = partnerDecadeForSelfDecade(d);
-      const savedPartner = loadPaidSoulmateImage(resultKey, partnerDecade);
-      if (savedPartner) {
-        setPartner(savedPartner.partner);
-        setImage(savedPartner.image);
-        setAgeDecade(partnerDecade);
-        setState("done");
-      }
+      void (async () => {
+        if (await isBlackImage(saved.image)) {
+          if (removeAgeTransformImageDecade(resultKey, d)) {
+            grantAgeTransformCredit(`black-recovery-${resultKey}-${d}-${saved.savedAt}`);
+            setAgeCredits(ageTransformCreditsLeft());
+            setSavedSelfDecades(savedAgeTransformDecades(resultKey));
+            setCorruptRecovered(true);
+          }
+          return;
+        }
+        setSelfImage(saved.image);
+        setSelfImageDecade(d);
+        const partnerDecade = partnerDecadeForSelfDecade(d);
+        const savedPartner = loadPaidSoulmateImage(resultKey, partnerDecade);
+        if (savedPartner && !(await isBlackImage(savedPartner.image))) {
+          setPartner(savedPartner.partner);
+          setImage(savedPartner.image);
+          setAgeDecade(partnerDecade);
+          setState("done");
+        } else if (savedPartner) {
+          if (removePaidSoulmateImageDecade(resultKey, partnerDecade)) {
+            grantSoulmateCredit(`black-recovery-${resultKey}-${partnerDecade}-${savedPartner.savedAt}`);
+            setCredits(soulmateCreditsLeft());
+            setSavedPartnerDecades(savedSoulmateDecades(resultKey));
+            setCorruptRecovered(true);
+          }
+        }
+      })();
     }
   }
   function handlePartnerDecadeSelect(d: AgeDecade) {
     setAgeDecade(d);
     const saved = loadPaidSoulmateImage(resultKey, d);
     if (saved) {
-      setPartner(saved.partner);
-      setImage(saved.image);
-      setState("done");
+      void (async () => {
+        if (await isBlackImage(saved.image)) {
+          if (removePaidSoulmateImageDecade(resultKey, d)) {
+            grantSoulmateCredit(`black-recovery-${resultKey}-${d}-${saved.savedAt}`);
+            setCredits(soulmateCreditsLeft());
+            setSavedPartnerDecades(savedSoulmateDecades(resultKey));
+            setCorruptRecovered(true);
+          }
+          return;
+        }
+        setPartner(saved.partner);
+        setImage(saved.image);
+        setState("done");
+      })();
     }
   }
 
@@ -1136,6 +1253,14 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           {partner === "female" ? t("toMale") : t("toFemale")}
         </button>
       ) : null}
+      {corruptRecovered ? (
+        <p className="mt-2 rounded-xl border border-gold/50 bg-gold/10 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-gold-soft">
+          {locale === "ko" ? "저장된 이미지가 검게 손상돼 있어 지웠어요. 결제 없이 무료로 다시 그릴 수 있게 복구했으니 아래 그리기 버튼을 눌러주세요."
+            : locale === "en" ? "A saved image was corrupted (black), so we removed it and restored a free redraw — use the draw button below."
+            : locale === "ja" ? "保存画像が黒く破損していたため削除し、無料で描き直せるよう復旧しました。下のボタンからどうぞ。"
+            : "保存的图片已损坏（黑屏），已删除并恢复免费重绘，请点击下方按钮。"}
+        </p>
+      ) : null}
       <p className="mt-2 rounded-xl border border-pink-300/25 bg-black/20 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-pink-100/90">
         {t("partnerIs")} {localizedAnimalBase(partnerBase, locale)} · {locale === "ko" ? profile.traitsKo : profile.traitsEn}
         {locale === "ko" ? <span className="mt-0.5 block font-semibold text-white/65">{profile.reason}</span> : null}
@@ -1171,6 +1296,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
           <div className="mt-1.5 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={L.ageDecadeLabel}>
             {AGE_DECADES.map((d) => (
               <button key={d} type="button" role="radio" aria-checked={ageDecade === d}
+                disabled={ageBusy}
                 onClick={() => handlePartnerDecadeSelect(d)}
                 className={ageDecade === d
                   ? "rounded-xl border-2 border-pink-300 bg-pink-500/45 px-2 py-2.5 text-[13px] font-extrabold text-white"
@@ -1274,7 +1400,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
             <p className="mt-2 text-[12.5px] leading-relaxed text-white/70">
               {ageConfirm === "free" ? L.ageConfirmFreeDesc(selfDecade) : L.ageConfirmPaidDesc(selfDecade)}
             </p>
-            <button type="button"
+            <button type="button" disabled={ageBusy}
               onClick={() => {
                 const kind = ageConfirm;
                 setAgeConfirm(null);
