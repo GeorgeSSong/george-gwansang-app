@@ -130,12 +130,12 @@ export async function POST(request: Request) {
   const hair =
     decade === 20
       ? female
-        ? "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean style: soft layered volume with gentle natural waves, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
-        : "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean men's style: textured two-block cut with soft natural volume on top and neatly tapered sides, forehead mostly exposed like in the photo with no straight fringe or bangs covering the forehead, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
+        ? "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean style: soft layered volume with gentle natural waves and a fresh youthful silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
+        : "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean men's comma / soft garma style: high soft textured volume on top sweeping naturally to the side, clean tapered two-block sides, a few natural strands falling at the forehead edge but no straight fringe or bangs covering the forehead, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
       : decade === 30
         ? female
-          ? "hair somewhat fuller and thicker than in the photo with a slightly fuller hairline and healthy shine, restyled only slightly into a neat trendy Korean style in her thirties: polished soft layers with gentle volume, similar length and part direction as the photo, natural dark color, no gray hair, not a wig"
-          : "hair somewhat fuller and thicker than in the photo with a slightly fuller hairline and healthy shine, restyled only slightly into a neat trendy Korean men's style in his thirties: clean two-block or soft parted perm with natural top volume and tidy sides, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig"
+          ? "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean style in her early thirties: polished soft layers with lively volume and a fresh silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig"
+          : "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean men's style in his early thirties: clean two-block soft parted perm with lively natural top volume and tidy tapered sides, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig"
         : decade <= 50
           ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
           : decade === 60
@@ -144,8 +144,8 @@ export async function POST(request: Request) {
   const ageCues =
     delta < 0
       ? decade === 20
-        ? "skin smooth, firm and fresh with almost no expression lines, under-eye area bright and full, cheeks naturally fuller with the same face width and jawline clean, clearly in the twenties but still the same adult face, not a teenager and not a young model"
-        : "skin smoother and firmer, expression lines and under-eye shadows clearly shallower, cheeks a bit fuller, visibly younger than the photo while remaining unmistakably the same adult face"
+        ? "visibly much younger than the photo, clearly early twenties: completely smooth firm fresh skin with no forehead lines, no crow's feet, no nasolabial folds, no under-eye bags or dark shadows, no age spots, fine pores, bright clear eyes with tight youthful upper eyelids keeping the original eyelid type exactly, cheeks lifted and firm, lower face and jawline noticeably tighter and a little leaner, neck firm, clean-shaven with no stubble or facial-hair shadow, same bone structure and same adult face, not a teenager and not a young model"
+        : "visibly younger than the photo, clearly early thirties and clearly younger than a person in their forties: smooth firm fresh skin, forehead lines and crow's feet almost gone, nasolabial folds very shallow, under-eye area bright and full with no bags, age spots removed, bright clear eyes with firm upper eyelids keeping the original eyelid type exactly, cheeks lifted, jawline and neck tighter and a little leaner, clean-shaven with no stubble or facial-hair shadow, remaining unmistakably the same adult face"
       : delta <= 6
         ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
         : delta <= 12
@@ -153,11 +153,17 @@ export async function POST(request: Request) {
           : decade >= 70
             ? "deep forehead lines, crow's feet, nasolabial and marionette lines, under-eye softness, upper eyelids drooping slightly while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks slightly hollowed and jawline softer from age-related facial fat loss and sagging, thinner less elastic skin with a few faint age spots"
             : "deeper forehead lines, crow's feet and nasolabial folds, under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin, a few faint age spots";
+  // 젊은 나이대만 목표를 초반으로 당기고(20대 24세·30대 32세 상한),
+  // "subtle" 지시를 빼서 40대와 한눈에 구분되게 한다. 얼굴 정체성은 유지.
+  const promptAge = delta < 0 && decade === 20 ? Math.min(targetAge, 24) : delta < 0 && decade === 30 ? Math.min(targetAge, 32) : targetAge;
+  const youngBand = delta < 0 && decade <= 30;
   const prompt =
-    `Edit @image1 into a realistic photo of the exact same person at age ${targetAge} (the person in @image1 is ${currentAge}). ` +
-    `Keep the identical identity and face structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
+    `Edit @image1 into a realistic photo of the exact same person at age ${promptAge} (the person in @image1 is ${currentAge}). ` +
+    `Keep the identical identity and bone structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
     `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
-    `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
+    (youngBand
+      ? `The age difference from @image1 must be obvious at a glance: this must clearly read as age ${promptAge}, never as a person in their forties and never almost identical to @image1. Healthy and fresh, photorealistic, natural skin texture, sharp focus on eyes.`
+      : `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`);
   const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -232,3 +238,4 @@ export async function POST(request: Request) {
     { status: 502, headers: NO_STORE },
   );
 }
+
