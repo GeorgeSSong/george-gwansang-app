@@ -352,8 +352,13 @@ function partnerProfile(myAnimal?: string): PartnerProfile {
  * 결과·사진과 합쳐 localStorage 용량을 넘길 수 있어 최대 변 900px JPEG로 줄여 저장한다.
  * 화면에는 방금 그린 원본을 그대로 보여주고, 재접속 시에는 이 보관본을 보여준다.
  */
-/** 거의 균일한 검은 화면인지 — 손상된 저장본 판정용. 판정 불가면 false(정상 취급). */
-async function isBlackImage(dataUrl: string): Promise<boolean> {
+/**
+ * 거의 균일한 빈 화면(검은색·하얀색 모두)인지 — 손상된 저장본 판정용.
+ * 저장 축소본은 흰 배경 위에 그리는데 iOS에서 drawImage가 조용히 실패하면
+ * 하얀 화면이 그대로 저장된다. 예전 검사는 검은색만 봐서 하얀 저장본이
+ * "저장됨"으로 남아 랜덤하게 하얀 화면이 떴다. 판정 불가면 false(정상 취급).
+ */
+async function isBlankImage(dataUrl: string): Promise<boolean> {
   try {
     const img = new Image();
     await new Promise<void>((resolve, reject) => {
@@ -380,7 +385,9 @@ async function isBlackImage(dataUrl: string): Promise<boolean> {
     }
     const mean = sum / n;
     const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
-    return mean < 12 && std < 10;
+    // 검은 빈 화면, 하얀 빈 화면, 그 외 사실상 단색인 화면 모두 손상으로 본다.
+    // 실제 인물 사진은 배경이 밝아도 머리카락·얼굴 때문에 std가 이보다 훨씬 크다.
+    return std < 3 || (mean < 12 && std < 10) || (mean > 243 && std < 10);
   } catch {
     return false;
   }
@@ -408,8 +415,8 @@ async function shrinkForStorage(dataUrl: string): Promise<string> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const out = canvas.toDataURL("image/jpeg", 0.85);
-    // 축소본이 검은 화면이면 저장하지 말고 원본을 쓴다 (검은 저장본 재발 방지).
-    if (await isBlackImage(out)) return dataUrl;
+    // 축소본이 빈 화면(검은색·하얀색)이면 저장하지 말고 원본을 쓴다 (빈 저장본 재발 방지).
+    if (await isBlankImage(out)) return dataUrl;
     return out;
   } catch {
     return dataUrl;
@@ -504,14 +511,14 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
   // 이미 그려 저장된 나이대 — 다시 결제/차감하지 않고 저장 이미지를 그대로 본다.
   const [savedSelfDecades, setSavedSelfDecades] = useState<number[]>([]);
   const [savedPartnerDecades, setSavedPartnerDecades] = useState<number[]>([]);
-  // 검은 화면으로 손상된 저장본을 지우고 무료로 다시 그릴 권리를 복구했는지
+  // 빈 화면(검은색·하얀색)으로 손상된 저장본을 지우고 무료로 다시 그릴 권리를 복구했는지
   const [corruptRecovered, setCorruptRecovered] = useState(false);
   // 여러 번 눌러도 생성은 한 번만 — state(ageBusy)는 리렌더 전 더블탭을 못 막아
   // 동기 ref로 잠근다. 중복 생성은 크레딧 이중 차감·저장본 경합의 원인이 된다.
   const soulmateGenRef = useRef(false);
   const ageGenRef = useRef(false);
   // 나이대를 빠르게 여러 번 눌렀을 때 늦게 끝난 이전 선택의 비동기
-  // 검은화면 검사가 최신 선택을 덮지 않게 하는 순번.
+  // 빈화면 검사가 최신 선택을 덮지 않게 하는 순번.
   const decadeSelectSeqRef = useRef(0);
   const profile = partnerProfile(result.animal?.name);
   const partnerBase = profile.animal.replace(/상$/, "");
@@ -562,26 +569,26 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
         : null;
 
   // 재접속 복원 — 이 결과로 이미 그린 유료 이미지가 있으면 샘플 대신 그걸 보여준다.
-  // 검은 화면으로 손상된 저장본은 보여주지 않고 지운 뒤, 무료로 다시 그릴
-  // 권리를 복구한다 (결제한 이미지를 검게 보여주고 재결제시키는 일 방지).
+  // 빈 화면(검은색·하얀색)으로 손상된 저장본은 보여주지 않고 지운 뒤, 무료로 다시 그릴
+  // 권리를 복구한다 (결제한 이미지를 빈 화면으로 보여주고 재결제시키는 일 방지).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      // 저장된 모든 나이대를 검사해 검은 저장본을 먼저 정리한다.
+      // 저장된 모든 나이대를 검사해 빈 화면 저장본을 먼저 정리한다.
       for (const d of savedSoulmateDecades(resultKey)) {
         const entry = loadPaidSoulmateImage(resultKey, d);
-        if (entry && (await isBlackImage(entry.image))) {
+        if (entry && (await isBlankImage(entry.image))) {
           if (removePaidSoulmateImageDecade(resultKey, d)) {
-            grantSoulmateCredit(`black-recovery-${resultKey}-${d}-${entry.savedAt}`);
+            grantSoulmateCredit(`blank-recovery-${resultKey}-${d}-${entry.savedAt}`);
             if (!cancelled) setCorruptRecovered(true);
           }
         }
       }
       for (const d of savedAgeTransformDecades(resultKey)) {
         const entry = loadAgeTransformImage(resultKey, d);
-        if (entry && (await isBlackImage(entry.image))) {
+        if (entry && (await isBlankImage(entry.image))) {
           if (removeAgeTransformImageDecade(resultKey, d)) {
-            grantAgeTransformCredit(`black-recovery-${resultKey}-${d}-${entry.savedAt}`);
+            grantAgeTransformCredit(`blank-recovery-${resultKey}-${d}-${entry.savedAt}`);
             if (!cancelled) setCorruptRecovered(true);
           }
         }
@@ -729,7 +736,8 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
         };
         // 유료 생성은 서버의 fal.ai 유료 모델로만 그린다. 무료 모델 폴백 없음.
         // 실패하면 상담권을 차감하지 않고 다시 시도할 수 있게 한다.
-        if (data.image) {
+        // 생성 결과가 빈 화면(하얀색·검은색)이면 실패로 취급 — 차감·저장하지 않는다.
+        if (data.image && !(await isBlankImage(data.image))) {
           setAgeDecade(targetDecade);
           setImage(data.image);
           setState("done");
@@ -850,7 +858,7 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
           body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender, resultKey, currentAge: myAge }),
         });
         const data = (await res.json().catch(() => ({}))) as { image?: string | null };
-        if (!data.image) {
+        if (!data.image || (await isBlankImage(data.image))) {
           // 실패: 유료 크레딧·무료 재생성 모두 차감하지 않는다.
           setAgeFailed(true);
           return false;
@@ -974,7 +982,7 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
    */
   /**
    * 인연을 지정 나이대로 연동한다 — 선택 표시(ageDecade)를 항상 그
-   * 나이대로 옮기고, 저장본이 있으면 그 이미지를, 없거나 검게 손상됐으면
+   * 나이대로 옮기고, 저장본이 있으면 그 이미지를, 없거나 빈 화면으로 손상됐으면
    * 이전 나이대 이미지를 남기지 않고 샘플+미생성 안내로 바꾼다.
    * (예전에는 저장본이 없으면 아무것도 안 해 인연이 안 움직이는 것처럼 보였다.)
    */
@@ -987,11 +995,11 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
       return;
     }
     void (async () => {
-      const black = await isBlackImage(savedPartner.image);
+      const blank = await isBlankImage(savedPartner.image);
       if (seq !== decadeSelectSeqRef.current) return;
-      if (black) {
+      if (blank) {
         if (removePaidSoulmateImageDecade(resultKey, partnerDecade)) {
-          grantSoulmateCredit(`black-recovery-${resultKey}-${partnerDecade}-${savedPartner.savedAt}`);
+          grantSoulmateCredit(`blank-recovery-${resultKey}-${partnerDecade}-${savedPartner.savedAt}`);
           setCredits(soulmateCreditsLeft());
           setSavedPartnerDecades(savedSoulmateDecades(resultKey));
           setCorruptRecovered(true);
@@ -1023,11 +1031,11 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
     const saved = loadAgeTransformImage(resultKey, d);
     if (saved) {
       void (async () => {
-        const black = await isBlackImage(saved.image);
+        const blank = await isBlankImage(saved.image);
         if (seq !== decadeSelectSeqRef.current) return;
-        if (black) {
+        if (blank) {
           if (removeAgeTransformImageDecade(resultKey, d)) {
-            grantAgeTransformCredit(`black-recovery-${resultKey}-${d}-${saved.savedAt}`);
+            grantAgeTransformCredit(`blank-recovery-${resultKey}-${d}-${saved.savedAt}`);
             setAgeCredits(ageTransformCreditsLeft());
             setSavedSelfDecades(savedAgeTransformDecades(resultKey));
             setCorruptRecovered(true);
@@ -1045,11 +1053,11 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
     const saved = loadPaidSoulmateImage(resultKey, d);
     if (saved) {
       void (async () => {
-        const black = await isBlackImage(saved.image);
+        const blank = await isBlankImage(saved.image);
         if (seq !== decadeSelectSeqRef.current) return;
-        if (black) {
+        if (blank) {
           if (removePaidSoulmateImageDecade(resultKey, d)) {
-            grantSoulmateCredit(`black-recovery-${resultKey}-${d}-${saved.savedAt}`);
+            grantSoulmateCredit(`blank-recovery-${resultKey}-${d}-${saved.savedAt}`);
             setCredits(soulmateCreditsLeft());
             setSavedPartnerDecades(savedSoulmateDecades(resultKey));
             setCorruptRecovered(true);
@@ -1384,8 +1392,8 @@ function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: Analys
       ) : null}
       {corruptRecovered ? (
         <p className="mt-2 rounded-xl border border-gold/50 bg-gold/10 px-3 py-2 text-[11.5px] font-bold leading-relaxed text-gold-soft">
-          {locale === "ko" ? "저장된 이미지가 검게 손상돼 있어 지웠어요. 결제 없이 무료로 다시 그릴 수 있게 복구했으니 아래 그리기 버튼을 눌러주세요."
-            : locale === "en" ? "A saved image was corrupted (black), so we removed it and restored a free redraw — use the draw button below."
+          {locale === "ko" ? "저장된 이미지가 빈 화면으로 손상돼 있어 지웠어요. 결제 없이 무료로 다시 그릴 수 있게 복구했으니 아래 그리기 버튼을 눌러주세요."
+            : locale === "en" ? "A saved image was corrupted (blank), so we removed it and restored a free redraw — use the draw button below."
             : locale === "ja" ? "保存画像が黒く破損していたため削除し、無料で描き直せるよう復旧しました。下のボタンからどうぞ。"
             : "保存的图片已损坏（黑屏），已删除并恢复免费重绘，请点击下方按钮。"}
         </p>
