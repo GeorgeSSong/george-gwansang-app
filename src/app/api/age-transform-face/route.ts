@@ -34,7 +34,9 @@ function clientIp(request: Request): string {
  *   무작위 흔들림이 아니라 나이 지시 차이만으로 이뤄지게 한다.
  * - 정체성 지시는 한 번만, 모순 없이: 얼굴 구조·표정·안경·배경 유지,
  *   나이 단서(피부·표정선·머리색/숱)만 목표 나이에 맞게 단계적으로.
- *   40대까지 흰머리 금지, 50대는 흰머리 브릿지 조금(40대와 구분), 60대 듬성듬성 회색, 70대 전체 흰회색.
+ *   남성은 40대까지 흰머리 금지, 50대는 흰머리 브릿지 조금(40대와 구분),
+ *   60대 듬성듬성 회색, 70대 전체 흰회색. 여성은 50대까지 흰머리 금지,
+ *   40대까지 30대와 크게 다르지 않게, 50대도 주름을 아주 적게 유지한다.
  *
  * 유료 결제(또는 1회 무료 재생성) 후에만 클라이언트가 호출한다.
  * 사진은 변환 요청 시에만 fal.ai로 전송되고, 이 서버에는 저장하지 않는다.
@@ -122,15 +124,30 @@ export async function POST(request: Request) {
   const targetAge = selfAgeForDecade(decade, currentAge);
   const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
   const delta = targetAge - currentAge;
+  const isFemale = body.gender === "female";
+  // 여성은 관리 상태가 좋아 40대까지 30대와 크게 다르지 않고, 50대도
+  // 주름이 적다는 피드백(2026-12-29). 선택 나이대 자체는 유지하되
+  // 모델에 지시하는 "보이는 나이"만 젊게 잡아, 목표 나이 숫자와
+  // "주름 적게" 지시가 서로 충돌하지 않게 한다. 현재 나이보다 젊게
+  // 지시해 순서가 뒤집히지는 않게 현재+2세를 하한으로 둔다.
+  const promptAge =
+    isFemale && decade === 40
+      ? Math.min(targetAge, Math.max(38, currentAge + 2))
+      : isFemale && decade === 50
+        ? Math.min(targetAge, Math.max(46, currentAge + 2))
+        : targetAge;
   // 2026-12-29: 과거 나이대는 제거하고 미래만 남긴다. 단일 패스 —
   // 얼굴을 얼리고 머리만 따로 바꾸는 2차 패스/로컬 색칠/얼굴 합성 금지
   // (쌍꺼풀 변형·가발·색칠 번짐의 원인). 한 번의 편집 호출 안에서
   // 정체성을 지키며 주름·눈꺼풀·얼굴살·머리숱·흰머리를 함께 바꾼다.
-  // 40대까지 흰머리 없음. 50대는 40대와 구분되게 흰머리 브릿지만 조금
-  // (관자놀이·앞머리 라인 중심의 가는 은회색 가닥, 전체 회색 금지),
+  // 남성: 40대까지 흰머리 없음. 50대는 40대와 구분되게 흰머리 브릿지만
+  // 조금(관자놀이·앞머리 라인 중심의 가는 은회색 가닥, 전체 회색 금지),
   // 60대 듬성듬성 회색, 70대 전체 자연스러운 흰회색.
+  // 여성: 50대까지 흰머리·회색 가닥을 전혀 그리지 않는다(너무 늙어 보임).
   const hair =
-    decade < 50
+    isFemale && decade <= 50
+      ? "hair color exactly as in the photo with absolutely no gray, silver or white strands anywhere, same hairstyle, part, length and hair volume as the photo, healthy glossy well-kept hair, not a wig"
+      : decade < 50
       ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
       : decade === 50
         ? "same hairstyle, part and hair volume as the photo, hair still mostly dark but clearly distinguishable from the forties by subtle natural silver bridge highlights: a few fine individual gray-white strands concentrated at the temples, sideburns and front hairline, realistic strand texture and shadows, not overall gray, not salt-and-pepper all over, not painted, not a wig, no white beard"
@@ -138,7 +155,11 @@ export async function POST(request: Request) {
         ? "same hairstyle and part, hair slightly thinner with a slightly higher hairline, naturally salt-and-pepper: individual gray and white strands mixed sparsely through still mostly dark hair, more at the temples, realistic strand texture and shadows, not painted, not a wig, no white beard"
         : "same hairstyle and part, hair noticeably thinner with a higher hairline and mostly natural white-gray individual strands with some darker strands remaining, realistic strand texture, slight scalp show-through and shadows, not painted, not a wig, no white beard";
   const ageCues =
-    delta <= 6
+    isFemale && decade <= 40
+      ? "almost unchanged from her thirties, only the faintest hint of maturity, beautiful and youthful-looking: smooth firm radiant well-kept skin with a healthy glow, virtually no visible wrinkles, no crow's feet, no deep smile lines, no sagging, no age spots, youthful facial fullness and a defined jawline, bright clear eyes with the original eye shape and eyelid type exactly (never add or remove an eyelid crease), refined well-groomed appearance with tasteful natural makeup that enhances her own features"
+      : isFemale && decade === 50
+        ? "a beautiful, youthful-looking and very well-maintained woman in her fifties with remarkably few wrinkles: smooth firm luminous skin with a healthy radiant glow, only the faintest fine expression lines, no deep forehead lines, no crow's feet, no deep nasolabial folds, no sagging cheeks or jawline, no age spots, soft youthful facial fullness, bright clear eyes with the original eye shape and eyelid type exactly (never add or remove an eyelid crease), refined well-groomed appearance with tasteful natural makeup that enhances her own features"
+        : delta <= 6
       ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
       : delta <= 12
         ? "clearly deeper forehead lines, crow's feet and nasolabial folds, slight under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin"
@@ -146,14 +167,17 @@ export async function POST(request: Request) {
           ? "deep forehead lines, crow's feet, nasolabial and marionette lines, under-eye softness, upper eyelids drooping slightly while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks slightly hollowed and jawline softer from age-related facial fat loss and sagging, thinner less elastic skin with a few faint age spots"
           : "deeper forehead lines, crow's feet and nasolabial folds, under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin, a few faint age spots";
   const prompt =
-    `Edit @image1 into a realistic photo of the exact same person at age ${targetAge} (the person in @image1 is ${currentAge}). ` +
+    `Edit @image1 into a realistic photo of the exact same person at age ${promptAge} (the person in @image1 is ${currentAge}). ` +
     `TOP PRIORITY: never a different person. Keep the identical identity and bone structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
     `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
-    `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
+    (isFemale
+      ? `Make her look beautiful, radiant and youthful for her age, elegantly well-groomed, without changing her identity or making her look like a different or plastic-filtered person. `
+      : ``) +
+    `Healthy and well-kept for age ${promptAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${promptAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
   // 미래 나이대는 본인 얼굴 유지가 확인된 fal-ai/nano-banana-pro/edit
   // 단일 패스만 쓴다. 로컬 색칠·얼굴 합성·흰머리 2차 패스 재도입 금지.
   const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
-  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
+  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 보이는나이 ${promptAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const payload: Record<string, unknown> = {
