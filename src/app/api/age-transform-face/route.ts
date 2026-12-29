@@ -27,12 +27,9 @@ function clientIp(request: Request): string {
  * 2026-12-29 알고리즘 수정 (인연 얼굴 방식에 맞춤):
  * - 인연 얼굴이 나이대대로 자연스러웠던 이유는 FLUX.2 Pro 텍스트 생성 +
  *   나이대보다 젊게 잡은 고른 간격의 목표(27/32/38/45/54세) + ageLookEn
- *   프롬프트였다. 본인 변환은 프롬프트를 못 받는 age-modify 전용 모델이
- *   1순위라 머리·주름 규칙이 전부 무시됐고, 목표도 35→57세 점프 뒤
- *   57/60/64세로 몰려 순서가 뒤집혔다.
- * - 그래서 1순위를 인연과 같은 계열인 FLUX.2 Pro Edit로 바꾸고, 목표를
- *   인연과 같은 27/32/38/45/54세 + 70대 63세로, 프롬프트도 ageLookEn을
- *   재사용한다. age-modify는 FLUX 실패 시 폴백으로만 쓴다.
+ *   프롬프트였다. 본인 변환은 전 나이대 동일 모델
+ *   fal-ai/nano-banana-pro/edit 단일 패스로 처리한다(젊은 나이대만
+ *   다른 모델로 바꾸면 다른 사람이 되는 것이 확인됨).
  * - 같은 사진은 나이대가 달라도 같은 seed를 써서, 나이대 간 비교가
  *   무작위 흔들림이 아니라 나이 지시 차이만으로 이뤄지게 한다.
  * - 정체성 지시는 한 번만, 모순 없이: 얼굴 구조·표정·안경·배경 유지,
@@ -125,16 +122,15 @@ export async function POST(request: Request) {
   // 30대 숱이 조금 많고 단정하게 트렌디한 스타일, 40대부터는 기존 유지.
   // 스타일이 확 틀어지면 다른 사람이 되므로 같은 가르마 방향·길이 범위
   // 안에서 볼륨과 질감만 젊게 바꾼다.
-  const visualAge = targetAge;
   const female = body.gender === "female";
   const hair =
     decade === 20
       ? female
-        ? "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean style: soft layered volume with gentle natural waves and a fresh youthful silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob with see-through bangs; medium: hush cut, C/S-curl layers with curtain bangs; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
+        ? "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean style: soft layered volume with gentle natural waves and a fresh youthful silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob keeping similar forehead exposure, do not add new bangs covering the forehead; medium: hush cut, C/S-curl layers with a soft curtain part, do not add new bangs covering the forehead; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
         : "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean men's comma / soft garma style: high soft textured volume on top sweeping naturally to the side, clean tapered two-block sides, a few natural strands falling at the forehead edge but no straight fringe or bangs covering the forehead, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: two-block/textured crop; medium: comma hair, garma/curtain parted perm, dandy cut, shadow perm; long: leaf/flow cut, layered curtain) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
       : decade === 30
         ? female
-          ? "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean style in her early thirties: polished soft layers with lively volume and a fresh silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob with see-through bangs; medium: hush cut, C/S-curl layers with curtain bangs; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
+          ? "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean style in her early thirties: polished soft layers with lively volume and a fresh silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob keeping similar forehead exposure, do not add new bangs covering the forehead; medium: hush cut, C/S-curl layers with a soft curtain part, do not add new bangs covering the forehead; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
           : "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean men's style in his early thirties: clean two-block soft parted perm with lively natural top volume and tidy tapered sides, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: two-block/textured crop; medium: comma hair, garma/curtain parted perm, dandy cut, shadow perm; long: leaf/flow cut, layered curtain) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
         : decade <= 50
           ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
@@ -178,35 +174,24 @@ export async function POST(request: Request) {
     (youngBand
       ? `The age difference from @image1 must be obvious at a glance: this must clearly read as age ${promptAge}, never as a person in their forties and never almost identical to @image1. Healthy and fresh, photorealistic, natural skin texture, sharp focus on eyes.`
       : `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`);
-  // nano-banana-pro는 늙히는 건 강하지만 젊히는 변화가 거의 없어
-  // 젊은 나이대만 kontext로 바꾼다(정체성 지시 최우선, guidance는 중간).
-  const model = youngBand
-    ? process.env.FAL_AGE_YOUNG_MODEL || "fal-ai/flux-pro/kontext"
-    : process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
-  const modelPrompt = youngBand ? prompt.replaceAll("@image1", "the input photo") : prompt;
+  // 2026-12-29: 젊은 나이대만 flux-pro/kontext로 바꿨더니 20/30대가
+  // 완전 다른 사람이 돼 거부됨. 전 나이대 동일 모델
+  // fal-ai/nano-banana-pro/edit 단일 패스로 되돌린다(본인 얼굴 유지가
+  // 확인된 v22/v23 방식). 로컬 색칠·얼굴 합성·2차 패스 재도입 금지.
+  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = youngBand
-        ? {
-            prompt: modelPrompt,
-            image_url: photo,
-            seed,
-            guidance_scale: 3,
-            num_images: 1,
-            output_format: "jpeg",
-            safety_tolerance: "5",
-          }
-        : {
-            prompt,
-            image_urls: [photo],
-            seed,
-            aspect_ratio: "auto",
-            resolution: "1K",
-            num_images: 1,
-            output_format: "jpeg",
-            safety_tolerance: "5",
-          };
+      const payload: Record<string, unknown> = {
+        prompt,
+        image_urls: [photo],
+        seed,
+        aspect_ratio: "auto",
+        resolution: "1K",
+        num_images: 1,
+        output_format: "jpeg",
+        safety_tolerance: "5",
+      };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
@@ -224,42 +209,6 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
     }
-  }
-
-  // 폴백: 전용 나이 변환 모델 (프롬프트 없음 — FLUX가 전부 실패했을 때만)
-  try {
-    const ageModel = process.env.FAL_AGE_MODIFY_MODEL || "fal-ai/image-apps-v2/age-modify";
-    const res = await fetch(`https://fal.run/${ageModel}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-      body: JSON.stringify({ image_url: photo, target_age: visualAge, preserve_identity: true }),
-      signal: AbortSignal.timeout(28_000),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      images?: Array<{ url?: string }>;
-      image?: { url?: string };
-      detail?: unknown;
-    };
-    const url = data.images?.[0]?.url || data.image?.url;
-    if (res.ok && url) {
-      const image = await fetchImageDataUrl(url);
-      if (image) {
-        console.log(`[api/age-transform-face] 성공(폴백): fal ${ageModel} target_age=${targetAge}`);
-        return NextResponse.json(
-          { image, fallback: true, model: `fal:${ageModel}`, decade, targetAge, currentAge },
-          { headers: NO_STORE },
-        );
-      }
-    }
-    console.error(
-      `[api/age-transform-face] age-modify 폴백 실패 ${res.status}`,
-      JSON.stringify(data.detail ?? "").slice(0, 200),
-    );
-  } catch (error) {
-    console.error(
-      "[api/age-transform-face] age-modify 폴백 오류",
-      error instanceof Error ? error.message.slice(0, 200) : "unknown",
-    );
   }
 
   return NextResponse.json(
