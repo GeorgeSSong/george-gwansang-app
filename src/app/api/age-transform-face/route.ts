@@ -168,14 +168,14 @@ export async function POST(request: Request) {
       // 결과 위에 머리색만 바꾸는 짧은 프롬프트로 한 번 더 돌린다.
       if (decade >= 60) {
         const hairPrompt = decade === 60
-          ? "Change only the color of the scalp hair: make it salt-and-pepper: roughly half black strands and half white strands mixed together on top of the head and temples, clearly not all white, plenty of black hair still visible. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw."
-          : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw.";
+          ? "Recolor only the existing scalp hair strands to salt-and-pepper, half black and half white mixed naturally. Do not redraw the person. The face must stay pixel-identical: same face shape, skin, wrinkles, eyes, nose, mouth, glasses and expression. Keep the exact same hair volume, silhouette, length, parting, density and hairline; do not add volume or change the hairstyle. Same clothes and background, clean-shaven smooth jaw."
+          : "Recolor only the existing scalp hair strands to natural white, strand by strand, keeping natural texture and shadows so it does not look like a wig. Do not redraw the person. The face must stay pixel-identical: same face shape, skin, wrinkles, eyes, nose, mouth, glasses and expression. Keep the exact same hair volume, silhouette, length, parting, density and hairline; do not add volume or change the hairstyle. Same clothes and background, clean-shaven smooth jaw.";
         for (let hairAttempt = 0; hairAttempt < 2; hairAttempt += 1) {
           try {
             const hairRes = await fetch("https://fal.run/fal-ai/flux-pro/kontext", {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-              body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: decade === 60 ? 2.5 : 3.5, seed: seed + 1, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
+              body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: decade === 60 ? 1.8 : 2.5, seed: seed + 1, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
               signal: AbortSignal.timeout(45_000),
             });
             const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
