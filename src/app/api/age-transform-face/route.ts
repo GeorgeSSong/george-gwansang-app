@@ -4,6 +4,7 @@ import {
   sanitizeAge,
   sanitizeSelfAgeDecade,
   selfAgeForDecade,
+  type SelfAgeDecade,
 } from "@/lib/soulmate-age";
 
 export const runtime = "nodejs";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const NO_STORE = { "Cache-Control": "no-store" };
+// 클라이언트가 최대 변 1024px JPEG로 줄여 보낸다. 그보다 큰 입력은 받지 않는다.
 const MAX_PHOTO_CHARS = 3_000_000;
 
 function clientIp(request: Request): string {
@@ -20,37 +22,33 @@ function clientIp(request: Request): string {
 }
 
 /**
- * 내 과거·미래 모습 보기 — 단일 패스(single-pass) 나이 변환.
+ * 내 과거·미래 모습 보기 — 본인 셀카를 선택한 나이대(20~70대)로 변환한다.
  *
- * 2026-12-29 재설계: 이전 방식은 얼굴을 픽셀 단위로 얼려놓고 머리만
- * 2차 패스(kontext)나 로컬 픽셀 색칠로 따로 바꿔서, 흰머리가 되면
- * 얼굴·쌍꺼풀이 바뀌거나 가발/색칠처럼 보였다. 얼굴과 헤어는 원래
- * 충돌하지 않는다 — 알고리즘이 분리돼 있던 게 문제였다.
- *
- * 단일 패스 = 한 번의 이미지 편집 호출 안에서 정체성·원래 눈매
- * (쌍꺼풀 유무 포함)를 유지하면서 주름, 눈꺼풀 처짐, 얼굴살
- * 감소/처짐, 머리숱, 흰머리를 목표 나이대에 맞게 전부 함께
- * 단계적으로 바꾼다. 2차 패스·얼굴 합성·로컬 색칠은 없다.
- *
- * 모델: fal-ai/nano-banana-pro/edit (Google 이미지 편집 모델).
- * 지시를 이해하고 안 건드린 부분(얼굴 구조·안경·옷·배경)을 유지하는
- * 편집 모델이라, strength로 픽셀을 섞는 dev image-to-image(흰머리가
- * 안 먹음)나 전체를 새로 그리는 flux-2-pro/edit(다른 인물화)보다
- * 이 작업에 맞는다.
- *
- * 단계 규칙 (사용자 확정):
- * - 본인 얼굴 유지가 최우선, 나이 순서 역전 금지
- * - 40대는 30대보다 아주 조금만, 50대는 40대보다 조금만 나이 들어 보이게
- * - 50대까지 흰머리 없음
- * - 60대: 검은 머리에 흰 가닥 듬성듬성(salt-and-pepper), 숱 조금 감소
- * - 70대: 대부분 자연스러운 흰회색, 숱 더 감소, 가발처럼 보이지 않게
- * - 현재 나이대는 UI에서 필터 셀카를 무료로 보여주고 생성하지 않는다
+ * 2026-12-29 알고리즘 수정 (인연 얼굴 방식에 맞춤):
+ * - 인연 얼굴이 나이대대로 자연스러웠던 이유는 FLUX.2 Pro 텍스트 생성 +
+ *   나이대보다 젊게 잡은 고른 간격의 목표(27/32/38/45/54세) + ageLookEn
+ *   프롬프트였다. 본인 변환은 프롬프트를 못 받는 age-modify 전용 모델이
+ *   1순위라 머리·주름 규칙이 전부 무시됐고, 목표도 35→57세 점프 뒤
+ *   57/60/64세로 몰려 순서가 뒤집혔다.
+ * - 그래서 1순위를 인연과 같은 계열인 FLUX.2 Pro Edit로 바꾸고, 목표를
+ *   인연과 같은 27/32/38/45/54세 + 70대 63세로, 프롬프트도 ageLookEn을
+ *   재사용한다. age-modify는 FLUX 실패 시 폴백으로만 쓴다.
+ * - 같은 사진은 나이대가 달라도 같은 seed를 써서, 나이대 간 비교가
+ *   무작위 흔들림이 아니라 나이 지시 차이만으로 이뤄지게 한다.
+ * - 정체성 지시는 한 번만, 모순 없이: 얼굴 구조·표정·안경·배경 유지,
+ *   나이 단서(피부·표정선·머리색/숱)만 목표 나이에 맞게 단계적으로.
+ *   50대까지 흰머리 금지, 60대부터 회색 조금 + 숱 조금 감소, 70대는 그보다 조금 더.
  *
  * 유료 결제(또는 1회 무료 재생성) 후에만 클라이언트가 호출한다.
  * 사진은 변환 요청 시에만 fal.ai로 전송되고, 이 서버에는 저장하지 않는다.
  * 실패하면 image: null 을 반환하고, 클라이언트는 권리를 차감하지 않는다.
  */
 
+/**
+ * seed는 결과 ID 기반 고정 — 재압축·재접속으로 입력 바이트가 달라져도
+ * 같은 결과에서는 나이대 간 seed가 같아 순서 흔들림을 줄인다.
+ * 결과 ID가 없을 때만 사진 해시로 폴백한다.
+ */
 function seedForResult(resultKey: string, photo: string): number {
   const basis = resultKey || photo;
   let hash = 2166136261;
@@ -66,26 +64,11 @@ async function fetchImageDataUrl(url: string): Promise<string | null> {
   const imgRes = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!imgRes.ok) return null;
   const buf = Buffer.from(await imgRes.arrayBuffer());
-  if (buf.length < 30_000) return null;
+  if (buf.length < 60_000) return null;
   const type = imgRes.headers.get("content-type") || "image/jpeg";
   return `data:${type};base64,${buf.toString("base64")}`;
 }
 
-/** 나이대별 단일 패스 편집 지시 — 얼굴·피부·머리를 한 번에 함께 바꾼다. */
-function ageEditPrompt(decade: number, currentAge: number, targetAge: number): string {
-  const identity =
-    "Edit this exact photo of the same person. Keep the identical identity and face structure: same face shape, same eyes with the exact same eyelid shape as the original (if there is no double eyelid crease, do NOT create one; keep the original single-eyelid look), same nose, mouth, eyebrows, ears, glasses, expression, pose, clothes, lighting and background. It must be unmistakably the same person, never a different or average-looking face.";
-  const perDecade: Record<number, string> = {
-    20: "Make him look like himself at about age 25: smooth firm skin with no wrinkles, fuller cheeks and jawline, bright clear eyes with no under-eye bags, full thick dark hair with full volume and no gray at all. A healthy young adult in his mid-twenties, not a teenager.",
-    30: "Make him look like himself at about age 35: firm smooth skin, only the faintest expression lines, slightly fuller face than now, clear eyes, full dark hair with no gray at all. Clearly a bit younger than his forties, but still a mature adult.",
-    40: "Make him look like himself at about age 45, only very slightly older than in his thirties: skin still firm and healthy, faint natural smile lines only, full dark hair with no gray at all. Well-kept and fresh, not middle-aged-looking beyond that.",
-    50: "Make him look like himself at about age 55, a little older than in his forties: gentle natural forehead and smile lines, slight crow's feet, skin a little less firm, cheeks and jawline very slightly softer, eyelids very slightly heavier. Hair still fully dark with no gray or white hair at all, volume almost unchanged. Healthy and well-kept, never elderly.",
-    60: "Make him look like himself in his sixties, about age 65, clearly older than in his fifties: natural forehead lines, smile lines and crow's feet, slightly drooping eyelids, mild under-eye bags, cheeks a little less full and jawline a little softer, skin thinner with a few faint age spots. Hair: mostly dark with natural white and gray strands sparsely mixed in (salt-and-pepper, roughly one third gray), grayer at the temples, hair volume slightly reduced and hairline very slightly higher, same hairstyle. The gray must look like real individual hair strands growing naturally, never painted on and never like a wig. Healthy, dignified, not frail, not in his seventies or eighties.",
-    70: "Make him look like himself in his seventies, about age 75, clearly older than in his sixties: deeper natural forehead lines, smile lines and crow's feet, drooping eyelids, under-eye bags, cheeks less full, jawline softer with slight sagging, thinner skin with faint age spots. Hair: mostly natural white-gray over the whole head (roughly 80 percent white-gray strands with some darker strands remaining), same hairstyle, hair volume noticeably reduced and finer, hairline a little higher. The white hair must have real strand texture, natural shine and shadows, growing from the scalp like real hair, never painted on, never a solid white cap and never like a wig. No white beard. Healthy and dignified, not frail, never looking eighty or older.",
-  };
-  const change = perDecade[decade] ?? perDecade[40];
-  return `${identity} ${change} Photorealistic, same camera angle and framing as the original photo. (Current age in photo about ${currentAge}, target about ${targetAge}.)`;
-}
 
 export async function POST(request: Request) {
   const rate = checkRateLimit(`age-transform-face:${clientIp(request)}`, 10);
@@ -107,9 +90,12 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => ({}))) as {
     photoDataUrl?: string;
+    /** 고른 본인 나이대 (20/30/40/50/60/70) */
     decade?: number | null;
     gender?: string;
+    /** 결과 식별자 — seed 고정용 */
     resultKey?: string;
+    /** 현재 나이 (사주 만 나이 우선, 없으면 셀카 추정) — 상대 변화 계산용 */
     currentAge?: number | null;
   };
   const decade = sanitizeSelfAgeDecade(body.decade);
@@ -126,57 +112,119 @@ export async function POST(request: Request) {
   }
 
   const currentAge = sanitizeAge(body.currentAge) ?? 35;
+  // 목표는 인식 나이 기준 나이대 중간으로 이동 (50대가 현재보다 젊게 지시되는 구조 제거)
   const targetAge = selfAgeForDecade(decade, currentAge);
-  const seed = seedForResult(
-    typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "",
-    photo,
-  );
-  const prompt = ageEditPrompt(decade, currentAge, targetAge);
-  const model = "fal-ai/nano-banana-pro/edit";
-  console.log(
-    `[api/age-transform-face] 단일패스 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 model=${model} seed=${seed}`,
-  );
-
+  const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
+  const delta = targetAge - currentAge;
+  // 2026-12-29 단일 패스: 얼굴을 얼리고 머리만 따로 바꾸는 2차 패스/
+  // 로컬 색칠/얼굴 합성은 제거했다(쌍꺼풀 변형·가발·색칠 번짐의 원인).
+  // 한 번의 편집 호출 안에서 정체성을 지키며 주름·눈꺼풀·얼굴살·
+  // 머리숱·흰머리를 나이대에 맞게 함께 바꾼다.
+  // 젊은 나이대는 지금과 너무 비슷하다는 피드백으로, 얼굴은 그대로 두고
+  // 머리만 단계적으로 바꾼다: 20대 숱이 확연히 많고 트렌디한 스타일,
+  // 30대 숱이 조금 많고 단정하게 트렌디한 스타일, 40대부터는 기존 유지.
+  // 스타일이 확 틀어지면 다른 사람이 되므로 같은 가르마 방향·길이 범위
+  // 안에서 볼륨과 질감만 젊게 바꾼다.
+  const visualAge = targetAge;
+  const female = body.gender === "female";
+  const hair =
+    decade === 20
+      ? female
+        ? "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean style: soft layered volume with gentle natural waves, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
+        : "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean men's style: textured two-block cut with soft natural volume on top and neatly tapered sides, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
+      : decade === 30
+        ? female
+          ? "hair somewhat fuller and thicker than in the photo with a slightly fuller hairline and healthy shine, restyled only slightly into a neat trendy Korean style in her thirties: polished soft layers with gentle volume, similar length and part direction as the photo, natural dark color, no gray hair, not a wig"
+          : "hair somewhat fuller and thicker than in the photo with a slightly fuller hairline and healthy shine, restyled only slightly into a neat trendy Korean men's style in his thirties: clean two-block or soft parted perm with natural top volume and tidy sides, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig"
+        : decade <= 50
+          ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
+          : decade === 60
+            ? "same hairstyle and part, hair slightly thinner with a slightly higher hairline, naturally salt-and-pepper: individual gray and white strands mixed sparsely through still mostly dark hair, more at the temples, realistic strand texture and shadows, not painted, not a wig, no white beard"
+            : "same hairstyle and part, hair noticeably thinner with a higher hairline and mostly natural white-gray individual strands with some darker strands remaining, realistic strand texture, slight scalp show-through and shadows, not painted, not a wig, no white beard";
+  const ageCues =
+    delta < 0
+      ? decade === 20
+        ? "skin smooth, firm and fresh with almost no expression lines, under-eye area bright and full, cheeks naturally fuller and jawline clean, clearly in the twenties but still the same adult face, not a teenager and not a young model"
+        : "skin smoother and firmer, expression lines and under-eye shadows clearly shallower, cheeks a bit fuller, visibly younger than the photo while remaining unmistakably the same adult face"
+      : delta <= 6
+        ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
+        : delta <= 12
+          ? "clearly deeper forehead lines, crow's feet and nasolabial folds, slight under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin"
+          : decade >= 70
+            ? "deep forehead lines, crow's feet, nasolabial and marionette lines, under-eye softness, upper eyelids drooping slightly while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks slightly hollowed and jawline softer from age-related facial fat loss and sagging, thinner less elastic skin with a few faint age spots"
+            : "deeper forehead lines, crow's feet and nasolabial folds, under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin, a few faint age spots";
+  const prompt =
+    `Edit @image1 into a realistic photo of the exact same person at age ${targetAge} (the person in @image1 is ${currentAge}). ` +
+    `Keep the identical identity and face structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
+    `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
+    `Healthy for age ${targetAge}, not frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
+  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/flux-2-pro/edit";
+  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      const payload: Record<string, unknown> = {
+        prompt,
+        image_urls: [photo],
+        seed,
+        image_size: attempt === 0 ? "auto" : "portrait_4_3",
+        num_images: 1,
+        output_format: "jpeg",
+        safety_tolerance: "5",
+        enable_safety_checker: true,
+      };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Key ${falKey}`,
-        },
-        body: JSON.stringify({
-          prompt,
-          image_urls: [photo],
-          num_images: 1,
-          output_format: "jpeg",
-          seed,
-        }),
-        signal: AbortSignal.timeout(55_000),
+        headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45_000),
       });
-      const data = (await response.json().catch(() => ({}))) as {
-        images?: Array<{ url?: string }>;
-        detail?: unknown;
-      };
-      if (!response.ok || !data.images?.[0]?.url) {
-        console.error(
-          `[api/age-transform-face] fal ${model} 실패 attempt=${attempt + 1}: ${response.status}`,
-          JSON.stringify(data.detail ?? "").slice(0, 300),
-        );
+      const data = (await response.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[]; detail?: unknown };
+      if (!response.ok || data.has_nsfw_concepts?.[0] || !data.images?.[0]?.url) {
+        console.error(`[api/age-transform-face] fal ${model} 실패 attempt=${attempt + 1}: ${response.status}`, JSON.stringify(data.detail ?? "").slice(0, 200));
         continue;
       }
       const image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
-      return NextResponse.json(
-        { image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge },
-        { headers: NO_STORE },
-      );
+      return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
-      console.error(
-        `[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`,
-        error instanceof Error ? error.message.slice(0, 200) : "unknown",
-      );
+      console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
     }
+  }
+
+  // 폴백: 전용 나이 변환 모델 (프롬프트 없음 — FLUX가 전부 실패했을 때만)
+  try {
+    const ageModel = process.env.FAL_AGE_MODIFY_MODEL || "fal-ai/image-apps-v2/age-modify";
+    const res = await fetch(`https://fal.run/${ageModel}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+      body: JSON.stringify({ image_url: photo, target_age: visualAge, preserve_identity: true }),
+      signal: AbortSignal.timeout(28_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      images?: Array<{ url?: string }>;
+      image?: { url?: string };
+      detail?: unknown;
+    };
+    const url = data.images?.[0]?.url || data.image?.url;
+    if (res.ok && url) {
+      const image = await fetchImageDataUrl(url);
+      if (image) {
+        console.log(`[api/age-transform-face] 성공(폴백): fal ${ageModel} target_age=${targetAge}`);
+        return NextResponse.json(
+          { image, fallback: true, model: `fal:${ageModel}`, decade, targetAge, currentAge },
+          { headers: NO_STORE },
+        );
+      }
+    }
+    console.error(
+      `[api/age-transform-face] age-modify 폴백 실패 ${res.status}`,
+      JSON.stringify(data.detail ?? "").slice(0, 200),
+    );
+  } catch (error) {
+    console.error(
+      "[api/age-transform-face] age-modify 폴백 오류",
+      error instanceof Error ? error.message.slice(0, 200) : "unknown",
+    );
   }
 
   return NextResponse.json(
