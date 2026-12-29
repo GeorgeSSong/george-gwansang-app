@@ -733,13 +733,14 @@ function roundedRectPath(
 export async function renderBeautifiedPreview(
   dataUrl: string,
   mode: BeautyMode,
-  options?: { maxSide?: number; quality?: number },
+  options?: { maxSide?: number; quality?: number; delayMs?: number },
 ): Promise<string> {
   if (mode === "original") return dataUrl;
   // 원본 미리보기가 화면에 먼저 그려진 뒤 백그라운드에서 보정을 시작합니다.
   // (작은 썸네일 연산은 가벼워 지연 없이 바로 처리)
-  if (!options?.maxSide || options.maxSide > 224) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 350));
+  const delayMs = options?.delayMs ?? ((!options?.maxSide || options.maxSide > 224) ? 350 : 0);
+  if (delayMs > 0) {
+    await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
   }
   const img = await loadPhotoForCanvas(dataUrl);
   const srcW = img.naturalWidth || img.width;

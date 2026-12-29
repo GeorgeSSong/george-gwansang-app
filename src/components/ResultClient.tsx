@@ -322,6 +322,8 @@ function ReportView({
   const [beautyMode, setBeautyMode] = useState<BeautyMode>("natural");
   const [selfieSaveBusy, setSelfieSaveBusy] = useState(false);
   const [zoomSrc, setZoomSrc] = useState<string | null>(null);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomBusy, setZoomBusy] = useState(false);
   // 확대용 고해상도 필터본 캐시 — 결과창이 뜨면 미리 만들어 두고, 누르면 바로 연다
   const zoomCacheRef = useRef<{ photo: string; outputs: Partial<Record<BeautyMode, string>> }>({
     photo: "",
@@ -329,6 +331,8 @@ function ReportView({
   });
   // 썸네일에 이미 적용된 필터본 (고해상도가 아직 없을 때 첫 화면용)
   const thumbSrcRef = useRef<string | null>(null);
+  const beautyModeRef = useRef<BeautyMode>(beautyMode);
+  beautyModeRef.current = beautyMode;
   const handleThumbSrc = useCallback((src: string) => {
     thumbSrcRef.current = src;
   }, []);
@@ -346,19 +350,30 @@ function ReportView({
 
   // 확대용 필터본을 백그라운드에서 미리 생성·디코드해 캐시 (클릭 시 원본이 먼저 뜨지 않게)
   useEffect(() => {
-    if (!photo || beautyMode === "original") return;
+    if (!photo) return;
     if (zoomCacheRef.current.photo !== photo) zoomCacheRef.current = { photo, outputs: {} };
-    if (zoomCacheRef.current.outputs[beautyMode]) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      renderBeautifiedPreview(photo, beautyMode, { maxSide: 1200, quality: 0.92 })
-        .then((out) => {
+      void (async () => {
+        // 현재 필터 먼저, 나머지도 차례로 미리 만들어 확대 화면에서 눌러 즉시 바뀌게 한다.
+        const modes = [beautyMode, ...BEAUTY_PRESETS.map((p) => p.id)].filter(
+          (mode, index, arr): mode is Exclude<BeautyMode, "original"> =>
+            mode !== "original" && arr.indexOf(mode) === index,
+        );
+        for (const mode of modes) {
           if (cancelled || zoomCacheRef.current.photo !== photo) return;
-          zoomCacheRef.current.outputs[beautyMode] = out;
-          const img = new Image();
-          img.src = out; // 디코드까지 미리 해 둬 클릭 즉시 표시
-        })
-        .catch(() => {});
+          if (zoomCacheRef.current.outputs[mode]) continue;
+          try {
+            const out = await renderBeautifiedPreview(photo, mode, { maxSide: 1200, quality: 0.92 });
+            if (cancelled || zoomCacheRef.current.photo !== photo) return;
+            zoomCacheRef.current.outputs[mode] = out;
+            const img = new Image();
+            img.src = out;
+            // 확대 화면이 열려 있고 이 필터가 선택됐으면 바로 교체
+            setZoomSrc((cur) => (cur && beautyModeRef.current === mode ? out : cur));
+          } catch { /* 원본 유지 */ }
+        }
+      })();
     }, 600);
     return () => {
       cancelled = true;
@@ -367,8 +382,32 @@ function ReportView({
   }, [photo, beautyMode]);
 
   function handleBeautyModeChange(mode: BeautyMode) {
+    beautyModeRef.current = mode;
     setBeautyMode(mode);
     saveLastBeautyMode(mode);
+    if (!zoomOpen || !photo) return;
+    if (mode === "original") {
+      setZoomBusy(false);
+      setZoomSrc(photo);
+      return;
+    }
+    const cached = zoomCacheRef.current.photo === photo ? zoomCacheRef.current.outputs[mode] : undefined;
+    if (cached) {
+      setZoomBusy(false);
+      setZoomSrc(cached);
+      return;
+    }
+    setZoomBusy(true);
+    void renderBeautifiedPreview(photo, mode, { maxSide: 1200, quality: 0.92, delayMs: 0 })
+      .then((out) => {
+        if (zoomCacheRef.current.photo !== photo) zoomCacheRef.current = { photo, outputs: {} };
+        zoomCacheRef.current.outputs[mode] = out;
+        if (beautyModeRef.current === mode) setZoomSrc(out);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (beautyModeRef.current === mode) setZoomBusy(false);
+      });
   }
 
   // 결과 화면에서도 현재 선택한 프리셋 보정본을 폰에 저장 (iOS 공유 시트 우선)
@@ -591,6 +630,7 @@ function ReportView({
                   aria-label="사진 크게 보기"
                   onClick={() => {
                     if (!photo) return;
+                    setZoomOpen(true);
                     if (beautyMode === "original") {
                       setZoomSrc(photo);
                       return;
@@ -622,7 +662,42 @@ function ReportView({
                 >
                   <BeautyThumb photo={photo} mode={beautyMode} onSrc={handleThumbSrc} />
                 </button>
-                {zoomSrc ? <Lightbox src={zoomSrc} alt="selfie" onClose={() => setZoomSrc(null)} /> : null}
+                {zoomOpen && zoomSrc ? (
+                  <Lightbox
+                    src={zoomSrc}
+                    alt="selfie"
+                    onClose={() => { setZoomOpen(false); setZoomSrc(null); setZoomBusy(false); }}
+                    footer={(
+                      <div className="rounded-2xl border border-white/15 bg-black/65 p-2 backdrop-blur">
+                        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="beauty preset">
+                          {BEAUTY_PRESETS.map((preset) => {
+                            const active = beautyMode === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => handleBeautyModeChange(preset.id)}
+                                className={`rounded-xl border px-1 py-2 text-[11px] font-extrabold transition active:scale-[0.97] ${
+                                  active
+                                    ? "border-gold/80 bg-gold/25 text-gold-soft"
+                                    : "border-white/15 bg-white/10 text-white/75"
+                                }`}
+                              >
+                                {beautyLabel(preset.id, locale).chip}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {zoomBusy ? (
+                          <p className="mt-1.5 text-center text-[10px] font-bold text-white/65">
+                            {locale === "ko" ? "필터 적용 중…" : locale === "en" ? "Applying filter…" : locale === "ja" ? "フィルター適用中…" : "正在应用滤镜…"}
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  />
+                ) : null}
                 <div className="min-w-0">
                   <p className="text-[11.5px] font-extrabold text-gold-soft">
                     {beautyLabel(beautyMode, locale).chip} {beautyLabel(beautyMode, locale).name} {t("filterApplied")}
@@ -720,7 +795,7 @@ function ReportView({
       <FaceReadingSection result={result} />
 
       {/* 강력 서머리 — 금전운 / 이성·인연운 + 인연 이미지 */}
-      <PowerSummary result={result} photo={photo} />
+      <PowerSummary result={result} photo={photo} beautyMode={beautyMode} />
 
       {/* 고민상담 — 인연 이미지 바로 밑, 유료 핵심 */}
       <CounselCard key={resultIdentity(result)} result={result} />

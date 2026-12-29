@@ -26,9 +26,9 @@ function clampView(v: View): View {
   };
 }
 
-export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export function Lightbox({ src, alt, onClose, footer }: { src: string; alt: string; onClose: () => void; footer?: ReactNode }) {
   return (
-    <ZoomLightbox label={alt} onClose={onClose}>
+    <ZoomLightbox label={alt} onClose={onClose} footer={footer}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={alt} draggable={false} className="max-h-[88dvh] w-auto max-w-full select-none rounded-2xl object-contain" />
     </ZoomLightbox>
@@ -36,7 +36,7 @@ export function Lightbox({ src, alt, onClose }: { src: string; alt: string; onCl
 }
 
 /** 글자 카드 등 임의 콘텐츠 전체화면 확대 — 핀치/더블탭/드래그/스와이프 닫기 동일 */
-export function ZoomLightbox({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function ZoomLightbox({ label, onClose, children, footer }: { label: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const [dragY, setDragY] = useState(0);
   const [gesturing, setGesturing] = useState(false);
@@ -244,6 +244,18 @@ export function ZoomLightbox({ label, onClose, children }: { label: string; onCl
       >
         {children}
       </div>
+      {footer ? (
+        <div
+          className="absolute inset-x-3 bottom-4 z-10 mx-auto max-w-md"
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {footer}
+        </div>
+      ) : null}
       <button type="button" onClick={requestClose} aria-label="닫기" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/60 text-[16px] font-bold text-white">✕</button>
     </div>,
     document.body,

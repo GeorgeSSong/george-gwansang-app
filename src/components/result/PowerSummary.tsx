@@ -41,6 +41,7 @@ import {
   soulmateCreditsLeft,
 } from "@/lib/soulmate";
 import { loadAgePhoto, resultIdentity } from "@/lib/storage";
+import { beautyLabel, renderBeautifiedPreview, type BeautyMode } from "@/lib/beautify";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 import {
   AGE_DECADES,
@@ -454,7 +455,7 @@ async function preparePhotoForAgeTransform(dataUrl: string): Promise<string> {
  * 유료는 관상 정밀분석으로 새로 그리는 나만의 인연 얼굴.
  * 유료 이미지는 결과와 함께 저장해 재접속해도 유지된다.
  */
-function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; loveScore: number; photo: string | null }) {
+function SoulmateFace({ result, loveScore, photo, beautyMode }: { result: AnalysisResult; loveScore: number; photo: string | null; beautyMode: BeautyMode }) {
   const { t, locale } = useLocale();
   const myGender: Gender =
     result.profile?.gender && result.profile.gender !== "unspecified"
@@ -483,6 +484,12 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const [selfDecade, setSelfDecade] = useState<SelfAgeDecade>(recognizedDecade);
   const [selfImage, setSelfImage] = useState<string | null>(null);
   const [selfImageDecade, setSelfImageDecade] = useState<SelfAgeDecade | null>(null);
+  // 미래모습 최종 표시본 — 저장/생성 원본(selfImage)은 그대로 두고,
+  // 결과창 맨 위에서 고른 필터를 표시 단계에서 똑같이 적용한다.
+  // 필터를 바꾸면 재결제·재생성 없이 즉시 다시 적용된다.
+  const [filteredSelf, setFilteredSelf] = useState<{ key: string; src: string } | null>(null);
+  const [selfFilterBusy, setSelfFilterBusy] = useState(false);
+  const selfFilterCacheRef = useRef<Map<string, string>>(new Map());
   const [ageZoom, setAgeZoom] = useState(false);
   const [ageBusy, setAgeBusy] = useState(false);
   const [ageFailed, setAgeFailed] = useState(false);
@@ -511,6 +518,48 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const sampleSrc = soulmateSampleSrc(partnerBase, partner);
 
   const resultKey = resultIdentity(result);
+
+  useEffect(() => {
+    if (!selfImage) {
+      setFilteredSelf(null);
+      setSelfFilterBusy(false);
+      return;
+    }
+    if (beautyMode === "original") {
+      setFilteredSelf({ key: `original:${selfImage.length}:${selfImage.slice(0, 64)}:${selfImage.slice(-64)}`, src: selfImage });
+      setSelfFilterBusy(false);
+      return;
+    }
+    const key = `${beautyMode}:${selfImage.length}:${selfImage.slice(0, 64)}:${selfImage.slice(-64)}`;
+    const cached = selfFilterCacheRef.current.get(key);
+    if (cached) {
+      setFilteredSelf({ key, src: cached });
+      setSelfFilterBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setSelfFilterBusy(true);
+    void renderBeautifiedPreview(selfImage, beautyMode, { maxSide: 1200, quality: 0.92, delayMs: 0 })
+      .then((out) => {
+        selfFilterCacheRef.current.set(key, out);
+        if (!cancelled) setFilteredSelf({ key, src: out });
+      })
+      .catch(() => {
+        if (!cancelled) setFilteredSelf({ key, src: selfImage });
+      })
+      .finally(() => {
+        if (!cancelled) setSelfFilterBusy(false);
+      });
+    return () => { cancelled = true; };
+  }, [selfImage, beautyMode]);
+
+  const filteredSelfImage =
+    selfImage && filteredSelf &&
+    filteredSelf.key === `${beautyMode}:${selfImage.length}:${selfImage.slice(0, 64)}:${selfImage.slice(-64)}`
+      ? filteredSelf.src
+      : beautyMode === "original"
+        ? selfImage
+        : null;
 
   // 재접속 복원 — 이 결과로 이미 그린 유료 이미지가 있으면 샘플 대신 그걸 보여준다.
   // 검은 화면으로 손상된 저장본은 보여주지 않고 지운 뒤, 무료로 다시 그릴
@@ -1254,13 +1303,18 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       {selfImage && selfImageDecade ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={selfImage} alt="my future self" onClick={() => setAgeZoom(true)}
+          <img src={filteredSelfImage ?? selfImage} alt="my future self" onClick={() => setAgeZoom(true)}
             className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
-          {ageZoom ? <Lightbox src={selfImage} alt="my future self" onClose={() => setAgeZoom(false)} /> : null}
+          {ageZoom ? <Lightbox src={filteredSelfImage ?? selfImage} alt="my future self" onClose={() => setAgeZoom(false)} /> : null}
           <p className="mt-1.5 text-center text-[11.5px] font-extrabold text-violet-100">
             {L.ageView(selfImageDecade)}
           </p>
-          <button type="button" onClick={() => void saveImageToPhone(selfImage, "gwansanglab-my-self")}
+          <p className="mt-0.5 text-center text-[10.5px] font-bold text-violet-100/70">
+            {selfFilterBusy
+              ? (locale === "ko" ? "필터 적용 중…" : locale === "en" ? "Applying filter…" : locale === "ja" ? "フィルター適用中…" : "正在应用滤镜…")
+              : `${beautyLabel(beautyMode, locale).chip} ${beautyLabel(beautyMode, locale).name} ${t("filterApplied")}`}
+          </p>
+          <button type="button" onClick={() => void saveImageToPhone(filteredSelfImage ?? selfImage, "gwansanglab-my-self")}
             className="mt-2 w-full rounded-xl border-2 border-violet-300/70 bg-violet-500/25 px-3 py-2.5 text-[13px] font-extrabold text-violet-50">
             {L.ageSave}
           </button>
@@ -1731,7 +1785,7 @@ function AgeTransformPayModal({ pendingDraw, onClose, onPaid }: {
   );
 }
 
-export function PowerSummary({ result, photo }: { result: AnalysisResult; photo: string | null }) {
+export function PowerSummary({ result, photo, beautyMode }: { result: AnalysisResult; photo: string | null; beautyMode: BeautyMode }) {
   const { t, locale } = useLocale();
   const [zoomKey, setZoomKey] = useState<string | null>(null);
   const wealthScore = clampScore(result.fortunes?.wealth?.score, result.score ?? 70);
@@ -1850,7 +1904,7 @@ export function PowerSummary({ result, photo }: { result: AnalysisResult; photo:
           {renderCard(zoomCard, true)}
         </ZoomLightbox>
       ) : null}
-      <SoulmateFace result={result} loveScore={loveScore} photo={photo} />
+      <SoulmateFace result={result} loveScore={loveScore} photo={photo} beautyMode={beautyMode} />
       <p className="mt-2 text-center text-[10px] text-white/35">
         {t("funNote")}
       </p>
