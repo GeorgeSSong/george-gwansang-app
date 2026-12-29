@@ -132,15 +132,15 @@ export async function POST(request: Request) {
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
     : decade === 60
-      ? "scalp hair on top of the head patchily white: scattered white patches mixed with the original dark hair across the top and temples, clearly visible white hair on the scalp only. No beard, no mustache, clean-shaven jaw and chin. The white turtleneck collar around the neck is clothing, keep it exactly as clothing, never turn it into facial hair"
-      : "scalp hair on top of the head fully white: all the hair on the scalp recolored white, top sides and temples entirely white hair. No beard, no mustache, clean-shaven jaw and chin. The white turtleneck collar around the neck is clothing, keep it exactly as clothing, never turn it into facial hair";
+      ? "the hair on his head is patchily white, white patches scattered through the dark hair on top of his head and temples. Clean-shaven face, smooth jaw and chin with no facial hair at all. Clothes unchanged"
+      : "the hair on his head is completely white, every strand of hair on top of his head and temples is white. Clean-shaven face, smooth jaw and chin with no facial hair at all. Clothes unchanged";
   const agingCues = delta <= 6
     ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
     : delta <= 12
       ? "clearly deeper smile lines and forehead lines, gentle crow's feet, slightly softer jawline, less firm skin"
       : "deeper forehead lines, smile lines and crow's feet, softer jawline and cheeks, thinner less elastic skin, a few age spots";
   const prompt = aging
-    ? `Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${hair}; ${agingCues}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
+    ? `${decade >= 60 ? `White hair on his head: ${hair}. ` : ""}Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${hair}; ${agingCues}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
     : delta < 0
       ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
       : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} visual=${visualDelta} model=${model} strength=${strength} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
+      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: decade >= 60 ? 7 : aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
