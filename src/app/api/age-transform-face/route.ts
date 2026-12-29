@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import sharp from "sharp";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   sanitizeAge,
@@ -160,8 +161,36 @@ export async function POST(request: Request) {
         console.error(`[api/age-transform-face] fal ${model} 실패 attempt=${attempt + 1}: ${response.status}`, JSON.stringify(data.detail ?? "").slice(0, 200));
         continue;
       }
-      const image = await fetchImageDataUrl(data.images[0].url);
+      let image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
+      // 60·70대 흰머리: kontext 패스로 머리색만 바꾸되, 결과 위에 노화본의
+      // 얼굴 타원을 다시 얹어 얼굴/쌍꺼풀 변형을 원천 차단한다.
+      if (decade >= 60) {
+        try {
+          const hairPrompt = decade === 60
+            ? "Change only the scalp hair color to natural salt-and-pepper, about half gray strands mixed with black. Keep the exact same hair shape and volume. Do not change anything else."
+            : "Change only the scalp hair color to natural white-gray hair with realistic strand texture. Keep the exact same hair shape and volume, not a wig. Do not change anything else.";
+          const hairRes = await fetch("https://fal.run/fal-ai/flux-pro/kontext", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+            body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: decade === 60 ? 2.5 : 3, seed, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
+            signal: AbortSignal.timeout(45_000),
+          });
+          const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }> };
+          const hairImage = hairData.images?.[0]?.url ? await fetchImageDataUrl(hairData.images[0].url) : null;
+          if (hairImage) {
+            const base = Buffer.from(hairImage.split(",")[1], "base64");
+            const face = Buffer.from(image.split(",")[1], "base64");
+            const meta = await sharp(base).metadata();
+            const w = meta.width || 1024, h = meta.height || 1024;
+            const mask = Buffer.from(`<svg width="${w}" height="${h}"><ellipse cx="${w*0.5}" cy="${h*0.5}" rx="${w*0.3}" ry="${h*0.38}" fill="white"/></svg>`);
+            const faceMasked = await sharp(face).resize(w, h).ensureAlpha()
+              .composite([{ input: await sharp(mask).blur(18).toBuffer(), blend: "dest-in" }]).png().toBuffer();
+            const out = await sharp(base).composite([{ input: faceMasked }]).jpeg({ quality: 92 }).toBuffer();
+            image = `data:image/jpeg;base64,${out.toString("base64")}`;
+          }
+        } catch (e) { console.error("[age-transform] 흰머리 패스 실패, 노화본 사용", e); }
+      }
       return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
       console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
