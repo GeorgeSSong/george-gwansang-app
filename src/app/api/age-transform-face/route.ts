@@ -131,7 +131,7 @@ export async function POST(request: Request) {
     decade === 20
       ? female
         ? "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean style: soft layered volume with gentle natural waves, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
-        : "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean men's style: textured two-block cut with soft natural volume on top and neatly tapered sides, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
+        : "hair clearly fuller and thicker than in the photo with a youthful lower, fuller hairline and healthy shine, restyled only slightly into a trendy youthful Korean men's style: textured two-block cut with soft natural volume on top and neatly tapered sides, forehead mostly exposed like in the photo with no straight fringe or bangs covering the forehead, keeping a similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle"
       : decade === 30
         ? female
           ? "hair somewhat fuller and thicker than in the photo with a slightly fuller hairline and healthy shine, restyled only slightly into a neat trendy Korean style in her thirties: polished soft layers with gentle volume, similar length and part direction as the photo, natural dark color, no gray hair, not a wig"
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
   const ageCues =
     delta < 0
       ? decade === 20
-        ? "skin smooth, firm and fresh with almost no expression lines, under-eye area bright and full, cheeks naturally fuller and jawline clean, clearly in the twenties but still the same adult face, not a teenager and not a young model"
+        ? "skin smooth, firm and fresh with almost no expression lines, under-eye area bright and full, cheeks naturally fuller with the same face width and jawline clean, clearly in the twenties but still the same adult face, not a teenager and not a young model"
         : "skin smoother and firmer, expression lines and under-eye shadows clearly shallower, cheeks a bit fuller, visibly younger than the photo while remaining unmistakably the same adult face"
       : delta <= 6
         ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
@@ -157,8 +157,8 @@ export async function POST(request: Request) {
     `Edit @image1 into a realistic photo of the exact same person at age ${targetAge} (the person in @image1 is ${currentAge}). ` +
     `Keep the identical identity and face structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
     `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
-    `Healthy for age ${targetAge}, not frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
-  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/flux-2-pro/edit";
+    `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
+  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -166,11 +166,11 @@ export async function POST(request: Request) {
         prompt,
         image_urls: [photo],
         seed,
-        image_size: attempt === 0 ? "auto" : "portrait_4_3",
+        aspect_ratio: "auto",
+        resolution: "1K",
         num_images: 1,
         output_format: "jpeg",
         safety_tolerance: "5",
-        enable_safety_checker: true,
       };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
