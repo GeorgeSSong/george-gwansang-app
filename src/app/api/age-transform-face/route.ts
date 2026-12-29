@@ -140,7 +140,7 @@ export async function POST(request: Request) {
       ? "clearly deeper smile lines and forehead lines, gentle crow's feet, slightly softer jawline, less firm skin"
       : "deeper forehead lines, smile lines and crow's feet, softer jawline and cheeks, thinner less elastic skin, a few age spots";
   const prompt = aging
-    ? `Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${agingCues}, ${hair}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
+    ? `Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${hair}; ${agingCues}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
     : delta < 0
       ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
       : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} visual=${visualDelta} model=${model} strength=${strength} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
+      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: decade >= 60 ? 7 : aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
