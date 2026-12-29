@@ -162,6 +162,34 @@ export async function POST(request: Request) {
       }
       const image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
+      // 60·70대 흰머리 2차 패스: 1차 strength(0.55~0.58)는 얼굴 유지용이라
+      // 검은 두피 머리를 흰색으로 뒤집기엔 약하고, 시각 나이 축소(57/63세로
+      // 지시)와 흰머리 지시가 충돌해 모델이 머리색을 무시했다. 그래서 노화
+      // 결과 위에 머리색만 바꾸는 짧은 프롬프트로 한 번 더 돌린다.
+      if (decade >= 60) {
+        const hairPrompt = decade === 60
+          ? "Change only the color of the scalp hair: make it patchily white, about half the strands on top of the head and temples turned white, mixed with the remaining dark strands. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background. No beard, no facial hair."
+          : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background. No beard, no facial hair.";
+        for (let hairAttempt = 0; hairAttempt < 2; hairAttempt += 1) {
+          try {
+            const hairRes = await fetch(`https://fal.run/${model}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+              body: JSON.stringify({ prompt: hairPrompt, image_url: image, strength: decade === 60 ? 0.5 : 0.6, guidance_scale: 7.5, seed: seed + 1, num_images: 1, output_format: "jpeg", enable_safety_checker: true }),
+              signal: AbortSignal.timeout(45_000),
+            });
+            const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
+            if (!hairRes.ok || hairData.has_nsfw_concepts?.[0] || !hairData.images?.[0]?.url) continue;
+            const hairImage = await fetchImageDataUrl(hairData.images[0].url);
+            if (hairImage) {
+              return NextResponse.json({ image: hairImage, fallback: false, model: `fal:${model}+hair`, decade, targetAge, currentAge }, { headers: NO_STORE });
+            }
+          } catch (error) {
+            console.error(`[api/age-transform-face] 흰머리 2차 패스 오류 attempt=${hairAttempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
+          }
+        }
+        console.error("[api/age-transform-face] 흰머리 2차 패스 실패 — 1차 결과 반환");
+      }
       return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
       console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
