@@ -172,10 +172,10 @@ export async function POST(request: Request) {
           : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw.";
         for (let hairAttempt = 0; hairAttempt < 2; hairAttempt += 1) {
           try {
-            const hairRes = await fetch(`https://fal.run/${model}`, {
+            const hairRes = await fetch("https://fal.run/fal-ai/flux-pro/kontext", {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-              body: JSON.stringify({ prompt: hairPrompt, image_url: image, strength: 0.85, guidance_scale: 7.5, seed: seed + 1, num_images: 1, output_format: "jpeg", enable_safety_checker: true }),
+              body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: 3.5, seed: seed + 1, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
               signal: AbortSignal.timeout(45_000),
             });
             const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
