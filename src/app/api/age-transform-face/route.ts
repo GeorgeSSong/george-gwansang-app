@@ -110,30 +110,44 @@ export async function POST(request: Request) {
     );
   }
 
-  const targetAge = selfAgeForDecade(decade);
   const currentAge = sanitizeAge(body.currentAge) ?? 35;
+  // 목표는 인식 나이 기준 나이대 중간으로 이동 (50대가 현재보다 젊게 지시되는 구조 제거)
+  const targetAge = selfAgeForDecade(decade, currentAge);
   const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
   const delta = targetAge - currentAge;
   const abs = Math.abs(delta);
-  // 2026-12-29 모델 교체: FLUX.2 Pro Edit는 새로 그리는 모델이라 다른 인물이 됐다.
-  // 젊어지는 방향+차이 작은 방향은 dev image-to-image(strength로 원본 유지 강도 조절),
-  // 늙는 방향은 kontext(guidance 낮춰 과노화 억제). 짧은 프롬프트 사용.
+  // 2026-12-29 단계감 수정: kontext는 guidance를 1.2까지 낮춰도 노화가 과해
+  // 60대가 70대, 70대가 80대처럼 됐다. 전 방향 dev image-to-image로 통일하고
+  // (strength로 원본 픽셀 유지 강도 조절 = 정체성 보장), 늙는 방향은 strength를
+  // 차이만큼 단계적으로 올리며 노화 단서를 구체적으로 지시한다. dev는 노화
+  // 표현이 약하므로 프롬프트의 겉보기 나이 차이는 실제 차이의 60%로 축소해
+  // 단계감(50대 조금, 60대 그보다 조금 더, 70대 그보다 조금 더)을 만든다.
   const aging = delta > 2;
-  const strength = abs <= 3 ? 0.2 : abs <= 8 ? 0.28 : abs <= 14 ? 0.32 : 0.35;
-  const guidance = delta <= 8 ? 1.2 : delta <= 14 ? 1.5 : 1.8;
-  const hair = decade <= 50 ? "dark hair, no gray hair" : decade === 60 ? "mostly dark hair, a little gray at the temples" : "dark hair mixed with natural gray, never fully white";
+  const strength = aging
+    ? delta <= 6 ? 0.42 : delta <= 12 ? 0.5 : delta <= 20 ? 0.58 : 0.65
+    : abs <= 3 ? 0.2 : abs <= 8 ? 0.28 : abs <= 14 ? 0.32 : 0.35;
+  const visualDelta = aging ? Math.max(3, Math.round(delta * 0.6)) : delta;
+  const visualAge = currentAge + visualDelta;
+  const hair = decade <= 50
+    ? "hair still fully dark, no gray hair at all"
+    : decade === 60
+      ? "mostly dark hair with a little natural gray at the temples, hair volume only slightly reduced"
+      : "dark hair mixed with natural gray, never fully white, hair volume a little more reduced but still a full head of hair";
+  const agingCues = delta <= 6
+    ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
+    : delta <= 12
+      ? "clearly deeper smile lines and forehead lines, gentle crow's feet, slightly softer jawline, less firm skin"
+      : "deeper forehead lines, smile lines and crow's feet, softer jawline and cheeks, thinner less elastic skin, a few age spots";
   const prompt = aging
-    ? `Same person, same photo, ${delta} years older (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only slightly deeper smile lines and forehead lines, slightly less firm skin, ${hair}. Very subtle natural aging, barely older, not elderly, no deep wrinkles.`
+    ? `Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${agingCues}, ${hair}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
     : delta < 0
       ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
       : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
-  const model = aging ? "fal-ai/flux-pro/kontext" : "fal-ai/flux/dev/image-to-image";
-  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} ${aging ? `guidance=${guidance}` : `strength=${strength}`} seed=${seed}`);
+  const model = "fal-ai/flux/dev/image-to-image";
+  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} visual=${visualDelta} model=${model} strength=${strength} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = aging
-        ? { prompt, image_url: photo, guidance_scale: guidance, seed, num_images: 1, output_format: "jpeg", safety_tolerance: "5", enable_safety_checker: true }
-        : { prompt, image_url: photo, strength, guidance_scale: 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
+      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
@@ -159,7 +173,7 @@ export async function POST(request: Request) {
     const res = await fetch(`https://fal.run/${ageModel}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-      body: JSON.stringify({ image_url: photo, target_age: targetAge, preserve_identity: true }),
+      body: JSON.stringify({ image_url: photo, target_age: visualAge, preserve_identity: true }),
       signal: AbortSignal.timeout(28_000),
     });
     const data = (await res.json().catch(() => ({}))) as {
