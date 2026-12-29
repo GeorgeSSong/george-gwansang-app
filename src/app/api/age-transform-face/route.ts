@@ -124,9 +124,10 @@ export async function POST(request: Request) {
   // 단계감(50대 조금, 60대 그보다 조금 더, 70대 그보다 조금 더)을 만든다.
   const aging = delta > 2;
   const strength = aging
-    ? delta <= 6 ? 0.42 : delta <= 12 ? 0.5 : delta <= 20 ? 0.58 : 0.65
+    ? delta <= 6 ? 0.45 : delta <= 12 ? 0.55 : delta <= 20 ? 0.58 : 0.65
     : abs <= 3 ? 0.2 : abs <= 8 ? 0.28 : abs <= 14 ? 0.32 : 0.35;
-  const visualDelta = aging ? Math.max(3, Math.round(delta * 0.6)) : delta;
+  // 가까운 미래(50대 등)는 축소를 덜 해야 단계감이 보인다: +9년이면 +7년으로 지시
+  const visualDelta = aging ? Math.max(3, Math.round(delta * (delta <= 12 ? 0.75 : 0.6))) : delta;
   const visualAge = currentAge + visualDelta;
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
