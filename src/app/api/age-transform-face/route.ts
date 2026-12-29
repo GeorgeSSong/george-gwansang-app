@@ -120,10 +120,10 @@ export async function POST(request: Request) {
   // 늙는 방향은 kontext(guidance 낮춰 과노화 억제). 짧은 프롬프트 사용.
   const aging = delta > 2;
   const strength = abs <= 3 ? 0.2 : abs <= 8 ? 0.28 : abs <= 14 ? 0.32 : 0.35;
-  const guidance = delta <= 8 ? 1.8 : delta <= 14 ? 2.2 : 2.5;
+  const guidance = delta <= 8 ? 1.2 : delta <= 14 ? 1.5 : 1.8;
   const hair = decade <= 50 ? "dark hair, no gray hair" : decade === 60 ? "mostly dark hair, a little gray at the temples" : "dark hair mixed with natural gray, never fully white";
   const prompt = aging
-    ? `Same person, same photo, ${delta} years older (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only slightly deeper smile lines and forehead lines, slightly less firm skin, ${hair}. Subtle natural aging, not elderly.`
+    ? `Same person, same photo, ${delta} years older (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only slightly deeper smile lines and forehead lines, slightly less firm skin, ${hair}. Very subtle natural aging, barely older, not elderly, no deep wrinkles.`
     : delta < 0
       ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
       : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
