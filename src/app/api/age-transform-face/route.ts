@@ -3,7 +3,6 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import {
   sanitizeAge,
   sanitizeSelfAgeDecade,
-  selfAgeRelativeEn,
   selfAgeForDecade,
   type SelfAgeDecade,
 } from "@/lib/soulmate-age";
@@ -44,14 +43,6 @@ function clientIp(request: Request): string {
  * 사진은 변환 요청 시에만 fal.ai로 전송되고, 이 서버에는 저장하지 않는다.
  * 실패하면 image: null 을 반환하고, 클라이언트는 권리를 차감하지 않는다.
  */
-
-function hairRuleEn(decade: SelfAgeDecade): string {
-  const shape =
-    "hairstyle, hairline, parting and hair volume stay pixel-identical to @image1 — never thinner, never receded, never restyled";
-  if (decade <= 50) return `${shape}; hair color unchanged dark, absolutely no gray or white hair`;
-  if (decade === 60) return `${shape}; only the hair color gains a little natural gray at the temples`;
-  return `${shape}; only the hair color gains more natural gray mixed with dark, never fully white`;
-}
 
 /**
  * seed는 결과 ID 기반 고정 — 재압축·재접속으로 입력 바이트가 달라져도
@@ -120,73 +111,45 @@ export async function POST(request: Request) {
   }
 
   const targetAge = selfAgeForDecade(decade);
-  // 현재 나이 기준 상대 변화: 사주 만 나이(예: 46세)가 오면 그 차이만큼만
-  // 젊게/늙게 지시한다. 미상이면 30대 중반 기본값으로 둔다.
   const currentAge = sanitizeAge(body.currentAge) ?? 35;
-  const gender = body.gender === "female" ? "female" : "male";
   const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
-  // 상대 변화 지시: 현재 나이 대비 차이만큼만, 피부·주름·머리색만 바꾼다.
-  // 절대 나이 지시는 그 나이의 새 인물을 그려 다른 사람이 됐다(2026-12-29).
-  void gender;
-  const prompt =
-    `Edit @image1 as the exact same photograph of the exact same person, taken at a different age. The person in @image1 is ${currentAge} years old. ` +
-    `LOCKED — do not change any of these at all: face shape, skull and bone structure, forehead proportions, cheekbones, jawline, chin, eye spacing, eye size and shape, eyebrows, nose shape and size, lips, ears, glasses frame and position, hairstyle, hairline, parting, hair volume, facial expression, head pose, clothing, background, lighting and framing. The result must overlay @image1 feature for feature; a family member must recognize them instantly. Not a different person, not a lookalike, not a new portrait. ` +
-    `${selfAgeRelativeEn(currentAge, targetAge, decade)} ` +
-    `The ONLY permitted changes are skin smoothness and firmness, wrinkle depth, and hair color. Everything else stays identical. ` +
-    `Hair: ${hairRuleEn(decade)}. ` +
-    `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a cartoon, not a beauty-filter illustration.`;
-  console.log(
-    `[api/age-transform-face] 나이 변환: 현재 ${currentAge}세 → 선택 ${decade}대 목표 ${targetAge}세 (차이 ${targetAge - currentAge}세) seed=${seed}`,
-  );
-
-  // 1순위: FLUX.2 Pro Edit (인연 얼굴 FLUX.2 Pro와 같은 계열, 프롬프트+seed 제어 가능)
-  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/flux-2-pro/edit";
+  const delta = targetAge - currentAge;
+  const abs = Math.abs(delta);
+  // 2026-12-29 모델 교체: FLUX.2 Pro Edit는 새로 그리는 모델이라 다른 인물이 됐다.
+  // 젊어지는 방향+차이 작은 방향은 dev image-to-image(strength로 원본 유지 강도 조절),
+  // 늙는 방향은 kontext(guidance 낮춰 과노화 억제). 짧은 프롬프트 사용.
+  const aging = delta > 2;
+  const strength = abs <= 3 ? 0.2 : abs <= 8 ? 0.28 : abs <= 14 ? 0.32 : 0.35;
+  const guidance = delta <= 8 ? 1.8 : delta <= 14 ? 2.2 : 2.5;
+  const hair = decade <= 50 ? "dark hair, no gray hair" : decade === 60 ? "mostly dark hair, a little gray at the temples" : "dark hair mixed with natural gray, never fully white";
+  const prompt = aging
+    ? `Same person, same photo, ${delta} years older (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only slightly deeper smile lines and forehead lines, slightly less firm skin, ${hair}. Subtle natural aging, not elderly.`
+    : delta < 0
+      ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
+      : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
+  const model = aging ? "fal-ai/flux-pro/kontext" : "fal-ai/flux/dev/image-to-image";
+  console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} ${aging ? `guidance=${guidance}` : `strength=${strength}`} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      const payload: Record<string, unknown> = aging
+        ? { prompt, image_url: photo, guidance_scale: guidance, seed, num_images: 1, output_format: "jpeg", safety_tolerance: "5", enable_safety_checker: true }
+        : { prompt, image_url: photo, strength, guidance_scale: 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Key ${falKey}`,
-        },
-        body: JSON.stringify({
-          prompt,
-          image_urls: [photo],
-          seed,
-          image_size: attempt === 0 ? "auto" : "portrait_4_3",
-          num_images: 1,
-          output_format: "jpeg",
-          safety_tolerance: "5",
-          enable_safety_checker: true,
-        }),
-        signal: AbortSignal.timeout(28_000),
+        headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45_000),
       });
-      const data = (await response.json().catch(() => ({}))) as {
-        images?: Array<{ url?: string; width?: number; height?: number }>;
-        has_nsfw_concepts?: boolean[];
-        detail?: unknown;
-      };
+      const data = (await response.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[]; detail?: unknown };
       if (!response.ok || data.has_nsfw_concepts?.[0] || !data.images?.[0]?.url) {
-        console.error(
-          `[api/age-transform-face] fal ${model} 실패 attempt=${attempt + 1}: ${response.status}`,
-          JSON.stringify(data.detail ?? "").slice(0, 200),
-        );
+        console.error(`[api/age-transform-face] fal ${model} 실패 attempt=${attempt + 1}: ${response.status}`, JSON.stringify(data.detail ?? "").slice(0, 200));
         continue;
       }
       const image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
-      console.log(
-        `[api/age-transform-face] 성공: fal ${model} target_age=${targetAge} seed=${seed} attempt=${attempt + 1}`,
-      );
-      return NextResponse.json(
-        { image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge },
-        { headers: NO_STORE },
-      );
+      return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
-      console.error(
-        `[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`,
-        error instanceof Error ? error.message.slice(0, 200) : "unknown",
-      );
+      console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
     }
   }
 
