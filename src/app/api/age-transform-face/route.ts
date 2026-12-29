@@ -157,10 +157,22 @@ export async function POST(request: Request) {
   // "subtle" 지시를 빼서 40대와 한눈에 구분되게 한다. 얼굴 정체성은 유지.
   const promptAge = delta < 0 && decade === 20 ? Math.min(targetAge, 24) : delta < 0 && decade === 30 ? Math.min(targetAge, 32) : targetAge;
   const youngBand = delta < 0 && decade <= 30;
+  // 현재 나이 기준 젊어지는 단계 수만큼 가중치 단계 적용:
+  // 현재 40대면 30대=1단계, 20대=2단계. 단계가 클수록 피부·살 빠짐·
+  // 머리숱·트렌디 헤어 변화를 비례해서 강하게, 정체성은 항상 최우선.
+  const youngSteps = delta < 0 ? Math.max(1, Math.floor(currentAge / 10) * 10 / 10 - decade / 10) : 0;
+  const youngIntensity =
+    youngSteps >= 3
+      ? `Apply the youth changes at strength level ${youngSteps} of 3 (three or more decades younger than the photo): maximum youthful skin, slimming, hair density and trendy styling within the same identity. `
+      : youngSteps === 2
+        ? `Apply the youth changes at strength level 2 of 3 (two decades younger than the photo): clearly stronger youthful skin, slimming, hair density and trendy styling than one decade younger, within the same identity. `
+        : youngSteps === 1
+          ? `Apply the youth changes at strength level 1 of 3 (one decade younger than the photo): clearly visible but gentler youthful skin, slimming, hair density and trendy styling than two decades younger, within the same identity. `
+          : "";
   const prompt =
     `Edit @image1 into a realistic photo of the exact same person at age ${promptAge} (the person in @image1 is ${currentAge}). ` +
     `TOP PRIORITY: never a different person. Keep the identical identity and bone structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
-    `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
+    `Change only what age changes, all together in one coherent pass: ${youngIntensity}${ageCues}; ${hair}. ` +
     (youngBand
       ? `The age difference from @image1 must be obvious at a glance: this must clearly read as age ${promptAge}, never as a person in their forties and never almost identical to @image1. Healthy and fresh, photorealistic, natural skin texture, sharp focus on eyes.`
       : `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`);
