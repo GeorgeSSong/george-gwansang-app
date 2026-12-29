@@ -132,8 +132,8 @@ export async function POST(request: Request) {
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
     : decade === 60
-      ? "salt-and-pepper scalp hair recolored from the original: black scalp hair with many clearly visible white-gray strands woven through the top and temples, about 30% of the scalp hair strands gray, face clean-shaven exactly as in the original with no beard, no mustache and no stubble, hair volume only slightly reduced"
-      : "salt-and-pepper scalp hair recolored from the original, noticeably grayer than in the sixties: black scalp hair with many clearly visible white-gray strands woven throughout the top, sides and temples, about 50% of the scalp hair strands gray with substantial black remaining, never fully white or silver, face clean-shaven exactly as in the original with no beard, no mustache and no stubble, hair volume a little more reduced but still a full head of hair";
+      ? "scalp hair on top of the head patchily white: scattered white patches mixed with the original dark hair across the top and temples, clearly visible white hair on the scalp only. No beard, no mustache, clean-shaven jaw and chin. The white turtleneck collar around the neck is clothing, keep it exactly as clothing, never turn it into facial hair"
+      : "scalp hair on top of the head fully white: all the hair on the scalp recolored white, top sides and temples entirely white hair. No beard, no mustache, clean-shaven jaw and chin. The white turtleneck collar around the neck is clothing, keep it exactly as clothing, never turn it into facial hair";
   const agingCues = delta <= 6
     ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
     : delta <= 12
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} visual=${visualDelta} model=${model} strength=${strength} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: decade >= 60 ? 7 : aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
+      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
