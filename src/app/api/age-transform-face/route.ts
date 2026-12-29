@@ -168,14 +168,14 @@ export async function POST(request: Request) {
       // 결과 위에 머리색만 바꾸는 짧은 프롬프트로 한 번 더 돌린다.
       if (decade >= 60) {
         const hairPrompt = decade === 60
-          ? "Change only the color of the scalp hair: make it patchily white, about half the strands on top of the head and temples turned white, mixed with the remaining dark strands. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background. No beard, no facial hair."
-          : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background. No beard, no facial hair.";
+          ? "Change only the color of the scalp hair: make it patchily white, about half the strands on top of the head and temples turned white, mixed with the remaining dark strands. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw."
+          : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw.";
         for (let hairAttempt = 0; hairAttempt < 2; hairAttempt += 1) {
           try {
             const hairRes = await fetch(`https://fal.run/${model}`, {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-              body: JSON.stringify({ prompt: hairPrompt, image_url: image, strength: decade === 60 ? 0.5 : 0.6, guidance_scale: 7.5, seed: seed + 1, num_images: 1, output_format: "jpeg", enable_safety_checker: true }),
+              body: JSON.stringify({ prompt: hairPrompt, image_url: image, strength: 0.85, guidance_scale: 7.5, seed: seed + 1, num_images: 1, output_format: "jpeg", enable_safety_checker: true }),
               signal: AbortSignal.timeout(45_000),
             });
             const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
