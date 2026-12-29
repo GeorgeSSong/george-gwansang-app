@@ -178,20 +178,35 @@ export async function POST(request: Request) {
     (youngBand
       ? `The age difference from @image1 must be obvious at a glance: this must clearly read as age ${promptAge}, never as a person in their forties and never almost identical to @image1. Healthy and fresh, photorealistic, natural skin texture, sharp focus on eyes.`
       : `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`);
-  const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
+  // nano-banana-pro는 늙히는 건 강하지만 젊히는 변화가 거의 없어
+  // 젊은 나이대만 kontext로 바꾼다(정체성 지시 최우선, guidance는 중간).
+  const model = youngBand
+    ? process.env.FAL_AGE_YOUNG_MODEL || "fal-ai/flux-pro/kontext"
+    : process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
+  const modelPrompt = youngBand ? prompt.replaceAll("@image1", "the input photo") : prompt;
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = {
-        prompt,
-        image_urls: [photo],
-        seed,
-        aspect_ratio: "auto",
-        resolution: "1K",
-        num_images: 1,
-        output_format: "jpeg",
-        safety_tolerance: "5",
-      };
+      const payload: Record<string, unknown> = youngBand
+        ? {
+            prompt: modelPrompt,
+            image_url: photo,
+            seed,
+            guidance_scale: 3,
+            num_images: 1,
+            output_format: "jpeg",
+            safety_tolerance: "5",
+          }
+        : {
+            prompt,
+            image_urls: [photo],
+            seed,
+            aspect_ratio: "auto",
+            resolution: "1K",
+            num_images: 1,
+            output_format: "jpeg",
+            safety_tolerance: "5",
+          };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
