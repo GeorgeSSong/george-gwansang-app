@@ -132,15 +132,15 @@ export async function POST(request: Request) {
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
     : decade === 60
-      ? "the hair on his head is patchily white, white patches scattered through the dark hair on top of his head and temples. Clean-shaven face, smooth jaw and chin with no facial hair at all. Clothes unchanged"
-      : "the hair on his head is completely white, every strand of hair on top of his head and temples is white. Clean-shaven face, smooth jaw and chin with no facial hair at all. Clothes unchanged";
+      ? "mostly dark hair with a little natural gray at the temples, hair volume only slightly reduced"
+      : "dark hair mixed with natural gray, never fully white, hair volume a little more reduced but still a full head of hair";
   const agingCues = delta <= 6
     ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
     : delta <= 12
       ? "clearly deeper smile lines and forehead lines, gentle crow's feet, slightly softer jawline, less firm skin"
       : "deeper forehead lines, smile lines and crow's feet, softer jawline and cheeks, thinner less elastic skin, a few age spots";
   const prompt = aging
-    ? `${decade >= 60 ? `White hair on his head: ${hair}. ` : ""}Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${hair}; ${agingCues}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
+    ? `Same person, same photo, looking about ${visualDelta} years older (around age ${visualAge}). Keep the identical face shape, eyes, nose, mouth, glasses, hairstyle, expression, clothes and background. Age only through: ${agingCues}, ${hair}. Natural healthy aging, still clearly the same person, not frail, not elderly-looking beyond that age.`
     : delta < 0
       ? `Same person, same photo, ${abs} years younger (age ${targetAge}). Keep identical face, glasses, hairstyle, expression, clothes and background. Only smoother firmer skin, shallower lines, ${hair}.`
       : `Same person, same photo, almost unchanged at age ${targetAge}. Keep identical face, glasses, hairstyle, expression, clothes and background, ${hair}.`;
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} visual=${visualDelta} model=${model} strength=${strength} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: decade >= 60 ? 7 : aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
+      const payload: Record<string, unknown> = { prompt, image_url: photo, strength, guidance_scale: aging ? 4.5 : 3.5, seed, num_images: 1, output_format: "jpeg", enable_safety_checker: true };
       const response = await fetch(`https://fal.run/${model}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
@@ -162,34 +162,6 @@ export async function POST(request: Request) {
       }
       const image = await fetchImageDataUrl(data.images[0].url);
       if (!image) continue;
-      // 60·70대 흰머리 2차 패스: 1차 strength(0.55~0.58)는 얼굴 유지용이라
-      // 검은 두피 머리를 흰색으로 뒤집기엔 약하고, 시각 나이 축소(57/63세로
-      // 지시)와 흰머리 지시가 충돌해 모델이 머리색을 무시했다. 그래서 노화
-      // 결과 위에 머리색만 바꾸는 짧은 프롬프트로 한 번 더 돌린다.
-      if (decade >= 60) {
-        const hairPrompt = decade === 60
-          ? "Change only the color of the scalp hair: make it salt-and-pepper: roughly half black strands and half white strands mixed together on top of the head and temples, clearly not all white, plenty of black hair still visible. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw."
-          : "Change only the color of the scalp hair: make every strand of hair on top of the head and temples completely white. Keep the exact same face, skin, wrinkles, glasses, expression, hairstyle shape, clothes and background, clean-shaven smooth jaw.";
-        for (let hairAttempt = 0; hairAttempt < 2; hairAttempt += 1) {
-          try {
-            const hairRes = await fetch("https://fal.run/fal-ai/flux-pro/kontext", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
-              body: JSON.stringify({ prompt: hairPrompt, image_url: image, guidance_scale: decade === 60 ? 2.5 : 3.5, seed: seed + 1, num_images: 1, output_format: "jpeg", safety_tolerance: "5" }),
-              signal: AbortSignal.timeout(45_000),
-            });
-            const hairData = (await hairRes.json().catch(() => ({}))) as { images?: Array<{ url?: string }>; has_nsfw_concepts?: boolean[] };
-            if (!hairRes.ok || hairData.has_nsfw_concepts?.[0] || !hairData.images?.[0]?.url) continue;
-            const hairImage = await fetchImageDataUrl(hairData.images[0].url);
-            if (hairImage) {
-              return NextResponse.json({ image: hairImage, fallback: false, model: `fal:${model}+hair`, decade, targetAge, currentAge }, { headers: NO_STORE });
-            }
-          } catch (error) {
-            console.error(`[api/age-transform-face] 흰머리 2차 패스 오류 attempt=${hairAttempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
-          }
-        }
-        console.error("[api/age-transform-face] 흰머리 2차 패스 실패 — 1차 결과 반환");
-      }
       return NextResponse.json({ image, fallback: false, model: `fal:${model}`, decade, targetAge, currentAge }, { headers: NO_STORE });
     } catch (error) {
       console.error(`[api/age-transform-face] fal ${model} 오류 attempt=${attempt + 1}:`, error instanceof Error ? error.message.slice(0, 200) : "unknown");
