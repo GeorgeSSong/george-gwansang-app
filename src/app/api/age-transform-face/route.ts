@@ -132,8 +132,8 @@ export async function POST(request: Request) {
   const hair = decade <= 50
     ? "hair still fully dark, no gray hair at all"
     : decade === 60
-      ? "mostly dark hair with a little natural gray at the temples, hair volume only slightly reduced"
-      : "dark hair mixed with natural gray, never fully white, hair volume a little more reduced but still a full head of hair";
+      ? "mostly dark hair with clearly visible natural gray strands at the temples and sideburns, about 20-30% gray mixed into the dark hair, hair volume only slightly reduced"
+      : "noticeably more gray than in the sixties, about 40-50% natural gray strands mixed throughout still-dark hair, substantial black hair remaining, never fully white or silver, hair volume a little more reduced but still a full head of hair";
   const agingCues = delta <= 6
     ? "slightly deeper smile lines, faint forehead lines, skin a little less firm"
     : delta <= 12
