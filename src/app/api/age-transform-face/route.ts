@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
-  ageLookEn,
   sanitizeSelfAgeDecade,
+  selfAgeLookEn,
   selfAgeForDecade,
   type SelfAgeDecade,
 } from "@/lib/soulmate-age";
@@ -54,12 +54,17 @@ function hairRuleEn(decade: SelfAgeDecade): string {
   return "keep the same hairstyle as @image1, hair dark mixed with more natural gray than at 60, hair volume moderately reduced with a slightly receded hairline at the temples, still a full head of hair overall, not bald";
 }
 
-/** 같은 사진 → 같은 seed. 나이대만 바꿔 다시 그려도 무작위 흔들림을 줄인다. */
-function seedForPhoto(photo: string): number {
+/**
+ * seed는 결과 ID 기반 고정 — 재압축·재접속으로 입력 바이트가 달라져도
+ * 같은 결과에서는 나이대 간 seed가 같아 순서 흔들림을 줄인다.
+ * 결과 ID가 없을 때만 사진 해시로 폴백한다.
+ */
+function seedForResult(resultKey: string, photo: string): number {
+  const basis = resultKey || photo;
   let hash = 2166136261;
-  const step = Math.max(1, Math.floor(photo.length / 4096));
-  for (let i = 0; i < photo.length; i += step) {
-    hash ^= photo.charCodeAt(i);
+  const step = Math.max(1, Math.floor(basis.length / 4096));
+  for (let i = 0; i < basis.length; i += step) {
+    hash ^= basis.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0) % 2147483647;
@@ -97,6 +102,8 @@ export async function POST(request: Request) {
     /** 고른 본인 나이대 (20/30/40/50/60/70) */
     decade?: number | null;
     gender?: string;
+    /** 결과 식별자 — seed 고정용 */
+    resultKey?: string;
   };
   const decade = sanitizeSelfAgeDecade(body.decade);
   const photo = typeof body.photoDataUrl === "string" ? body.photoDataUrl : "";
@@ -113,12 +120,14 @@ export async function POST(request: Request) {
 
   const targetAge = selfAgeForDecade(decade);
   const gender = body.gender === "female" ? "female" : "male";
-  const seed = seedForPhoto(photo);
-  // 인연 얼굴과 같은 ageLookEn 나이 지시를 본인 얼굴 편집에 얹는다.
+  const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
+  // 정체성 지시를 맨 앞에, 나이 지시는 본인 전용 약한 문구로 뒤에 붙인다.
+  // (인연용 ageLookEn의 강한 젊음 지시는 20·30대에서 다른 인물을 만들었다.)
+  void gender;
   const prompt =
-    `Edit @image1 into a photorealistic portrait of the exact same person, now ${ageLookEn(targetAge, gender)}. ` +
-    `Keep the same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, the exact same facial expression, pose, framing, clothing and background as @image1 — a family member must recognize them instantly, not a different person and not a lookalike. ` +
-    `Change only the age cues to match age ${targetAge}: skin texture and firmness, natural expression lines and facial fullness appropriate for a well-kept Korean person of ${targetAge}, gradually and naturally, never a caricature of old age and never a youthful model. ` +
+    `Edit @image1 minimally: keep the exact same person with the same face shape, bone structure, eyes, nose, mouth, jawline, eyebrows, ears, glasses if present, the exact same facial expression, pose, framing, clothing and background as @image1 — a family member must recognize them instantly, not a different person and not a lookalike. ` +
+    `Only adjust the age cues so this same person looks like ${selfAgeLookEn(decade, targetAge)}. ` +
+    `Change nothing else: skin texture and firmness, natural expression lines and facial fullness only, gradually and naturally, never a caricature of old age and never a youthful model. ` +
     `Hair: ${hairRuleEn(decade)}. ` +
     `One person only, looking at camera, sharp focus on eyes, realistic real photo with natural skin texture, not a cartoon, not a beauty-filter illustration.`;
   console.log(

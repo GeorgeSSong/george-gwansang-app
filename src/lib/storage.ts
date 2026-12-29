@@ -40,10 +40,11 @@ function newestRaw(key: string): string | null {
   };
   return candidates.sort((a, b) => savedAt(b) - savedAt(a))[0];
 }
-function clearAll(): void { [KEY, PHOTO_KEY, BEAUTY_KEY].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k);}); }
+function clearAll(): void { [KEY, PHOTO_KEY, BEAUTY_KEY, AGE_PHOTO_KEY].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k);}); }
 const KEY = "gwansang:last-result:v1";
 const PHOTO_KEY = "gwansang:last-photo:v1";
 const BEAUTY_KEY = "gwansang:last-beauty:v1";
+const AGE_PHOTO_KEY = "gwansang:age-photo:v1";
 
 /** 결과 1건을 구분하는 식별자 — 새 촬영 결과와 이전 결과를 섞지 않기 위함 */
 export function resultIdentity(result: AnalysisResult): string {
@@ -171,4 +172,34 @@ export function clearLastBeautyMode(): void {
   } catch {
     // ignore
   }
+}
+
+/** 나이 변환 전용 입력본(얼굴 중심 정사각·1024px 고품질) — 분석용 768px 압축본과 별도 보관 */
+export function saveAgePhoto(dataUrl: string | null): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (!dataUrl) { localStorage.removeItem(AGE_PHOTO_KEY); sessionStorage.removeItem(AGE_PHOTO_KEY); return; }
+    const raw = wrap(dataUrl);
+    try { localStorage.removeItem(AGE_PHOTO_KEY); } catch {}
+    try { sessionStorage.removeItem(AGE_PHOTO_KEY); } catch {}
+    try { localStorage.setItem(AGE_PHOTO_KEY, raw); }
+    catch { try { sessionStorage.setItem(AGE_PHOTO_KEY, raw); } catch {} }
+  } catch { /* 용량 부족 시 조용히 무시 — 변환 시 압축본 폴백 */ }
+}
+
+export function loadAgePhoto(): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = newestRaw(AGE_PHOTO_KEY);
+    if (!raw) return null;
+    const value = raw.startsWith("data:image/") ? raw : unwrap<string>(raw);
+    return value && value.startsWith("data:image/") ? value : null;
+  } catch { return null; }
+}
+
+export function clearAgePhoto(): void {
+  try {
+    if (typeof window === "undefined") return;
+    localStorage.removeItem(AGE_PHOTO_KEY); sessionStorage.removeItem(AGE_PHOTO_KEY);
+  } catch { /* ignore */ }
 }

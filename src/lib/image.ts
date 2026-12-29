@@ -346,3 +346,60 @@ export function makeDemoPlaceholderImage(): string {
   ctx.fillText("sample", 100, 142);
   return canvas.toDataURL("image/jpeg", 0.7);
 }
+
+/**
+ * 나이 변환 전용 입력본 — 얼굴 중심 정사각 크롭 + 최대 1024px 고품질.
+ * 분석용 768px 압축본을 그대로 보내면 얼굴 디테일이 적어 FLUX Edit가
+ * 얼굴을 새로 그리는 비중이 커지고 다른 인물이 되기 쉽다(2026-12-29 조사).
+ * 촬영 원본 파일에서 따로 만들어 보관한다.
+ */
+export async function prepareAgeTransformImage(file: File): Promise<PreparedImage | null> {
+  try {
+    if (!file.type.startsWith("image/") || file.size > MAX_INPUT_BYTES) return null;
+    const { canvas, width, height } = await decodeDownscaledCanvas(file, 1024);
+    try {
+      // 얼굴 중심 추정: FaceDetector가 있으면 bbox 중심, 없으면 셀카 관례(가로 중앙·세로 42%)
+      let cx = width / 2;
+      let cy = height * 0.42;
+      const Ctor = (window as unknown as { FaceDetector?: new (o?: object) => { detect: (s: CanvasImageSource) => Promise<Array<{ boundingBox?: { x: number; y: number; width: number; height: number } }>> } }).FaceDetector;
+      if (Ctor) {
+        try {
+          const faces = await Promise.race([
+            new Ctor({ fastMode: true, maxDetectedFaces: 1 }).detect(canvas),
+            new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("timeout")), 2000)),
+          ]);
+          const box = faces?.[0]?.boundingBox;
+          if (box && box.width > 0) {
+            cx = box.x + box.width / 2;
+            cy = box.y + box.height / 2;
+          }
+        } catch { /* 휴리스틱 사용 */ }
+      }
+      const side = Math.min(width, height);
+      const sx = Math.max(0, Math.min(width - side, Math.round(cx - side / 2)));
+      const sy = Math.max(0, Math.min(height - side, Math.round(cy - side / 2)));
+      const out = document.createElement("canvas");
+      out.width = side;
+      out.height = side;
+      const ctx = out.getContext("2d");
+      if (!ctx) return null;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(canvas, sx, sy, side, side, 0, 0, side, side);
+      if (isBlankCanvas(out)) { out.width = 0; out.height = 0; return null; }
+      for (const quality of [0.9, 0.82, 0.74]) {
+        const { dataUrl, bytes } = await encodeJpegDataUrl(out, quality);
+        if (bytes <= 900 * 1024 || quality === 0.74) {
+          out.width = 0; out.height = 0;
+          return { dataUrl, width: side, height: side, bytes };
+        }
+      }
+      return null;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } catch {
+    return null;
+  }
+}

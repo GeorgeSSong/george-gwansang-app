@@ -38,7 +38,7 @@ import {
   savePendingSoulmateDraw,
   soulmateCreditsLeft,
 } from "@/lib/soulmate";
-import { resultIdentity } from "@/lib/storage";
+import { loadAgePhoto, resultIdentity } from "@/lib/storage";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 import {
   AGE_DECADES,
@@ -369,7 +369,11 @@ async function shrinkForStorage(dataUrl: string): Promise<string> {
   }
 }
 
-/** 나이 변환 API로 보낼 본인 사진 — 최대 변 1024px JPEG로 줄여 전송량을 제한한다. */
+/**
+ * 나이 변환 API로 보낼 본인 사진 — 얼굴 중심 정사각 크롭 + 최대 1024px 고품질.
+ * 전용 보관본(촬영 원본에서 만든 1024px 정사각)이 있으면 그걸 쓰고,
+ * 없으면(예전 결과) 압축본이라도 같은 정사각 크롭 조건으로 맞춘다.
+ */
 async function preparePhotoForAgeTransform(dataUrl: string): Promise<string> {
   try {
     const img = new Image();
@@ -378,15 +382,22 @@ async function preparePhotoForAgeTransform(dataUrl: string): Promise<string> {
       img.onerror = () => reject(new Error("image load failed"));
       img.src = dataUrl;
     });
-    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale >= 1 && dataUrl.length < 700_000) return dataUrl;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return dataUrl;
+    const side = Math.min(w, h);
+    const sx = Math.max(0, Math.min(w - side, Math.round(w / 2 - side / 2)));
+    const sy = Math.max(0, Math.min(h - side, Math.round(h * 0.42 - side / 2)));
+    const outSide = Math.min(1024, side);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.width = outSide;
+    canvas.height = outSide;
     const ctx = canvas.getContext("2d");
     if (!ctx) return dataUrl;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.88);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, outSide, outSide);
+    return canvas.toDataURL("image/jpeg", 0.9);
   } catch {
     return dataUrl;
   }
@@ -667,11 +678,11 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       setAgeFailed(false);
       setAgeExpanded(true);
       try {
-        const prepared = await preparePhotoForAgeTransform(photo);
+        const prepared = await preparePhotoForAgeTransform(loadAgePhoto() ?? photo);
         const res = await fetch("/api/age-transform-face", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender }),
+          body: JSON.stringify({ photoDataUrl: prepared, decade, gender: myGender, resultKey }),
         });
         const data = (await res.json().catch(() => ({}))) as { image?: string | null };
         if (!data.image) {

@@ -164,3 +164,27 @@ export function selfAgeForDecade(decade: SelfAgeDecade): number {
 export function partnerDecadeForSelfDecade(decade: SelfAgeDecade): AgeDecade {
   return decade === 70 ? 60 : decade;
 }
+
+/**
+ * 본인 나이 변환 전용 외모 지시문 (2026-12-29).
+ * 인연용 ageLookEn은 "젊고 매력적인 새 인물" 지시가 강해 본인 얼굴 편집에
+ * 쓰면 20·30대에서 다른 인물이 되고, 60대 문구("숱 감소 금지")가 머리 규칙과
+ * 모순이며 70대 전용 문구가 없어 흰머리가 과해졌다. 본인용은 약하게,
+ * 정체성 지시 뒤에 붙는 보조 지시로만 쓴다. 목표 27/32/34/45/54/63세 유지.
+ */
+export function selfAgeLookEn(decade: SelfAgeDecade, age: number): string {
+  switch (decade) {
+    case 20:
+      return `the same person a little younger, around age ${age}: slightly smoother skin and a bit more facial fullness than now, subtle and natural, still unmistakably the same adult face, not a teenager and not a different young model`;
+    case 30:
+      return `the same person slightly younger, around age ${age}: skin a little firmer and fresher than now, only a subtle difference, still unmistakably the same adult face`;
+    case 40:
+      return `the same person around age ${age}, only very slightly older than in their thirties: skin still firm and healthy, at most the faintest natural expression lines, well-kept and fresh`;
+    case 50:
+      return `the same person around age ${age}: a little more mature than in their forties, gentle natural expression lines, healthy firm skin, well-kept, hair still fully dark with no gray`;
+    case 60:
+      return `the same person around age ${age}: clearly a bit older than in their fifties, natural expression lines, healthy skin, hair mostly dark with a little natural gray at the temples and volume only slightly reduced`;
+    case 70:
+      return `the same person around age ${age}: a bit older than in their sixties, gentle natural wrinkles, healthy and dignified, hair dark mixed with natural gray (never fully white), volume a little more reduced but still a full head of hair, never frail and never looking eighty`;
+  }
+}

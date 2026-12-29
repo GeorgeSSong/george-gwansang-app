@@ -12,6 +12,7 @@ import {
   formatBytes,
   ImagePrepError,
   makeDemoPlaceholderImage,
+  prepareAgeTransformImage,
   prepareFaceImage,
   type PreparedImage,
 } from "@/lib/image";
@@ -39,11 +40,13 @@ import { clearCounselDraft } from "@/lib/counsel";
 import { clearPaidSoulmateImage } from "@/lib/soulmate";
 import { clearAgeTransformImage, clearPendingAgeTransformDraw } from "@/lib/age-transform";
 import {
+  clearAgePhoto,
   clearLastPhoto,
   clearLastResult,
   resultIdentity,
   loadLastBeautyMode,
   saveLastBeautyMode,
+  saveAgePhoto,
   saveLastPhoto,
   saveLastResult,
 } from "@/lib/storage";
@@ -105,6 +108,8 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
   );
   /** 다시 찍기/삭제 시 이전 백그라운드 작업 결과를 버리기 위한 세대 번호 */
   const prepGenRef = useRef(0);
+  // 나이 변환 전용 입력본(얼굴 중심 정사각·1024px) — 분석용 압축본과 별도 보관
+  const agePhotoRef = useRef<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   /** 사람 얼굴이 아니라는 1차(클라이언트)·2차(서버 AI) 반려 안내 */
@@ -329,6 +334,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
     beautyCacheRef.current = null;
     setBeautyPreview(null);
     setBeautyBusy(false);
+    agePhotoRef.current = null;
     setPhoto(null);
 
     // 1) 풀해상도 원본은 화면에 올리지 않습니다. 어두운 자리표시자를 띄우고
@@ -385,6 +391,12 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
           }
         }
 
+        // 나이 변환 전용 고품질본은 원본 파일에서 따로 만든다 (실패해도 분석은 계속).
+        try {
+          const ageImg = await prepareAgeTransformImage(file);
+          if (gen === prepGenRef.current) agePhotoRef.current = ageImg?.dataUrl ?? null;
+        } catch { /* 폴백: 변환 시 압축본 사용 */ }
+
         return { photo: prepared, rejected: false };
       } catch (error) {
         if (gen === prepGenRef.current) {
@@ -422,6 +434,7 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
     setFaceRejection(null);
     setRetryPhoto(null);
     beautyCacheRef.current = null;
+    agePhotoRef.current = null;
     setPhotoPending(false);
   }
 
@@ -546,6 +559,8 @@ export function ReadingForm({ demoMode, autoRetake = false }: { demoMode: boolea
       saveLastBeautyMode(beautyMode);
       if (currentPhoto) saveLastPhoto(currentPhoto.dataUrl);
       else clearLastPhoto();
+      if (currentPhoto && agePhotoRef.current) saveAgePhoto(agePhotoRef.current);
+      else clearAgePhoto();
       saveLastResult(data.result);
       gaEvent("free_analysis_complete", {
         has_birth_date: false,
