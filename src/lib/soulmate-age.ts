@@ -118,11 +118,21 @@ export function partnerAgeForDecade(decade: AgeDecade): number {
   return { 20: 27, 30: 32, 40: 38, 50: 45, 60: 54 }[decade];
 }
 
-/** 내 과거·미래 모습으로 고를 수 있는 본인 나이대 (20~70대) */
+/** 내 미래 모습으로 고를 수 있는 본인 나이대 (20~70대 중 현재 나이대 이상만 노출) */
 export type SelfAgeDecade = 20 | 30 | 40 | 50 | 60 | 70;
 export const SELF_AGE_DECADES: SelfAgeDecade[] = [20, 30, 40, 50, 60, 70];
 
 /** 현재 사진으로 인식한 나이 → 본인 기본 선택 나이대. 미상이면 30대. */
+/**
+ * 현재 인식 나이대부터 70대까지만 노출한다 (과거 나이대 제거, 2026-12-29).
+ * 현재 40대 → 40·50·60·70대, 현재 30대 → 30~70대, 현재 20대 → 20~70대.
+ * 나이 미상 기본값은 selfDecadeForAge와 같은 30대.
+ */
+export function selfAgeDecadesFromAge(myAge: unknown): SelfAgeDecade[] {
+  const recognized = selfDecadeForAge(myAge);
+  return SELF_AGE_DECADES.filter((d) => d >= recognized);
+}
+
 export function selfDecadeForAge(myAge: unknown): SelfAgeDecade {
   const mine = sanitizeAge(myAge);
   if (mine === null) return 30;
@@ -154,82 +164,18 @@ export function selfAgeForDecade(decade: SelfAgeDecade, currentAge?: number | nu
   // 2026-12-29 단계감 수정: 고정 목표표(27/32/34/45/54/63세)는 현재 46세인
   // 사용자에게 50대 목표 45세로 "1년 젊게" 지시돼 50대가 안 늙어 보였다.
   // 목표는 인식한 현재 나이 기준으로 선택 나이대의 중간(decade+5)으로 이동하되,
-  // 현재 나이대보다 위를 고르면 최소 현재+4세, 아래를 고르면 최대 현재-4세를
-  // 보장해 방향이 뒤집히지 않게 한다. 현재 나이대 자체는 현재 나이 그대로
-  // (UI에서는 필터 셀카를 무료로 보여주고 생성하지 않는다).
+  // 과거 나이대는 제거됐다. 현재 나이대보다 위를 고르면 최소 현재+4세를
+  // 보장해 방향이 뒤집히지 않게 한다. 현재 나이대 이하를 고르면 현재 나이
+  // 그대로 (UI에서는 필터 셀카를 무료로 보여주고, 서버는 과거를 거부한다).
   const current = sanitizeAge(currentAge);
   if (current === null) return decade + 5;
   const currentDecade = Math.floor(current / 10) * 10;
-  if (decade === currentDecade) return current;
-  const mid = decade + 5;
-  const target = decade > currentDecade ? Math.max(mid, current + 4) : Math.min(mid, current - 4);
+  if (decade <= currentDecade) return current;
+  const target = Math.max(decade + 5, current + 4);
   return Math.max(22, Math.min(78, target));
 }
 
 /** 본인 나이대 → 함께 그릴 인연 나이대 (인연은 60대까지) */
 export function partnerDecadeForSelfDecade(decade: SelfAgeDecade): AgeDecade {
   return decade === 70 ? 60 : decade;
-}
-
-/**
- * 본인 나이 변환 전용 외모 지시문 (2026-12-29).
- * 인연용 ageLookEn은 "젊고 매력적인 새 인물" 지시가 강해 본인 얼굴 편집에
- * 쓰면 20·30대에서 다른 인물이 되고, 60대 문구("숱 감소 금지")가 머리 규칙과
- * 모순이며 70대 전용 문구가 없어 흰머리가 과해졌다. 본인용은 약하게,
- * 정체성 지시 뒤에 붙는 보조 지시로만 쓴다. 목표 27/32/34/45/54/63세 유지.
- */
-export function selfAgeLookEn(decade: SelfAgeDecade, age: number): string {
-  switch (decade) {
-    case 20:
-      return `the same person a little younger, around age ${age}: slightly smoother skin and a bit more facial fullness than now, subtle and natural, still unmistakably the same adult face, not a teenager and not a different young model`;
-    case 30:
-      return `the same person slightly younger, around age ${age}: skin a little firmer and fresher than now, only a subtle difference, still unmistakably the same adult face`;
-    case 40:
-      return `the same person around age ${age}, only very slightly older than in their thirties: skin still firm and healthy, at most the faintest natural expression lines, well-kept and fresh`;
-    case 50:
-      return `the same person around age ${age}: a little more mature than in their forties, gentle natural expression lines, healthy firm skin, well-kept, hair still fully dark with no gray`;
-    case 60:
-      return `the same person around age ${age}: clearly a bit older than in their fifties, natural expression lines, healthy skin, hair mostly dark with a little natural gray at the temples and volume only slightly reduced`;
-    case 70:
-      return `the same person around age ${age}: a bit older than in their sixties, gentle natural wrinkles, healthy and dignified, hair dark mixed with natural gray (never fully white), volume a little more reduced but still a full head of hair, never frail and never looking eighty`;
-  }
-}
-
-/**
- * 상대 변화 지시문 (2026-12-29 재작성).
- * 절대 나이("27세처럼")로 지시하면 모델이 그 나이의 새 인물을 그려 다른
- * 사람이 됐다. 대신 현재 나이(사주 만 나이 우선, 예: 46세) 대비 차이만큼만
- * 젊게/늙게 지시하고, 바꿀 수 있는 것은 피부·주름·머리색뿐으로 제한한다.
- * 얼굴 구조·이목구비·머리 모양/숱·안경은 절대 유지가 전제다.
- */
-export function selfAgeRelativeEn(currentAge: number, targetAge: number, decade: SelfAgeDecade): string {
-  const delta = targetAge - currentAge;
-  const abs = Math.abs(delta);
-  const direction =
-    delta === 0
-      ? `the same age as in the photo (age ${currentAge}), with no visible age change at all`
-      : delta < 0
-        ? `exactly ${abs} years younger than in the photo — as if this same photo had been taken at age ${targetAge} instead of age ${currentAge}`
-        : `exactly ${abs} years older than in the photo — as if this same photo had been taken at age ${targetAge} instead of age ${currentAge}`;
-  const magnitude =
-    abs <= 3
-      ? "The difference must be barely noticeable, almost the same photo."
-      : abs <= 8
-        ? "The difference must be subtle and gradual, clearly the same face at a slightly different age."
-        : abs <= 14
-          ? "The difference should be clearly visible in skin and lines, but the face itself must remain unmistakably identical."
-          : "The difference should be clearly visible in skin, lines and hair color only, but the face itself must remain unmistakably identical — never a different person.";
-  const skin =
-    delta < 0
-      ? "Only soften the skin: a little smoother and firmer, expression lines and under-eye shadows shallower in proportion to the years removed, a bit more natural facial fullness. Do not slim, narrow, lengthen or reshape the face, and do not make the person look like a young model or a teenager."
-      : delta > 0
-        ? "Only age the skin: expression lines, forehead lines, crow's feet and smile lines a little deeper in proportion to the years added, skin slightly less firm, never deep carved wrinkles, never sagging jowls, never age spots or a frail elderly caricature."
-        : "Keep the skin exactly as in the photo.";
-  const hair =
-    decade <= 50
-      ? "Hair color stays exactly the same dark color as in the photo, with absolutely no gray or white hair."
-      : decade === 60
-        ? "Hair color only: mostly the same dark color with a little natural gray at the temples."
-        : "Hair color only: dark hair mixed with more natural gray than at 60, never fully white.";
-  return `Make this same person look ${direction}. ${magnitude} ${skin} ${hair}`;
 }

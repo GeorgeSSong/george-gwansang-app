@@ -22,7 +22,7 @@ function clientIp(request: Request): string {
 }
 
 /**
- * 내 과거·미래 모습 보기 — 본인 셀카를 선택한 나이대(20~70대)로 변환한다.
+ * 내 미래 모습 보기 — 본인 셀카를 선택한 나이대(20~70대)로 변환한다.
  *
  * 2026-12-29 알고리즘 수정 (인연 얼굴 방식에 맞춤):
  * - 인연 얼굴이 나이대대로 자연스러웠던 이유는 FLUX.2 Pro 텍스트 생성 +
@@ -109,75 +109,45 @@ export async function POST(request: Request) {
   }
 
   const currentAge = sanitizeAge(body.currentAge) ?? 35;
+  // 과거 나이대는 제거됐다 — 현재 인식 나이대보다 젊은 선택은 받지 않는다.
+  // (현재 나이대 자체는 UI에서 필터 셀카 원본을 무료로 보여준다.)
+  const currentDecade = Math.floor(currentAge / 10) * 10;
+  if (decade < currentDecade) {
+    return NextResponse.json(
+      { image: null, error: "지금 나이대부터의 미래 모습만 볼 수 있어요." },
+      { status: 400, headers: NO_STORE },
+    );
+  }
   // 목표는 인식 나이 기준 나이대 중간으로 이동 (50대가 현재보다 젊게 지시되는 구조 제거)
   const targetAge = selfAgeForDecade(decade, currentAge);
   const seed = seedForResult(typeof body.resultKey === "string" ? body.resultKey.slice(0, 200) : "", photo);
   const delta = targetAge - currentAge;
-  // 2026-12-29 단일 패스: 얼굴을 얼리고 머리만 따로 바꾸는 2차 패스/
-  // 로컬 색칠/얼굴 합성은 제거했다(쌍꺼풀 변형·가발·색칠 번짐의 원인).
-  // 한 번의 편집 호출 안에서 정체성을 지키며 주름·눈꺼풀·얼굴살·
-  // 머리숱·흰머리를 나이대에 맞게 함께 바꾼다.
-  // 젊은 나이대는 지금과 너무 비슷하다는 피드백으로, 얼굴은 그대로 두고
-  // 머리만 단계적으로 바꾼다: 20대 숱이 확연히 많고 트렌디한 스타일,
-  // 30대 숱이 조금 많고 단정하게 트렌디한 스타일, 40대부터는 기존 유지.
-  // 스타일이 확 틀어지면 다른 사람이 되므로 같은 가르마 방향·길이 범위
-  // 안에서 볼륨과 질감만 젊게 바꾼다.
-  const female = body.gender === "female";
+  // 2026-12-29: 과거 나이대는 제거하고 미래만 남긴다. 단일 패스 —
+  // 얼굴을 얼리고 머리만 따로 바꾸는 2차 패스/로컬 색칠/얼굴 합성 금지
+  // (쌍꺼풀 변형·가발·색칠 번짐의 원인). 한 번의 편집 호출 안에서
+  // 정체성을 지키며 주름·눈꺼풀·얼굴살·머리숱·흰머리를 함께 바꾼다.
+  // 50대까지 흰머리 없음, 60대 듬성듬성 회색, 70대 전체 자연스러운 흰회색.
   const hair =
-    decade === 20
-      ? female
-        ? "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean style: soft layered volume with gentle natural waves and a fresh youthful silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob keeping similar forehead exposure, do not add new bangs covering the forehead; medium: hush cut, C/S-curl layers with a soft curtain part, do not add new bangs covering the forehead; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
-        : "hair much denser and thicker than in the photo with a clearly lower, fuller youthful hairline, no thinning at the temples, healthy shine, restyled into a trendy youthful Korean men's comma / soft garma style: high soft textured volume on top sweeping naturally to the side, clean tapered two-block sides, a few natural strands falling at the forehead edge but no straight fringe or bangs covering the forehead, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig, not an extreme idol hairstyle. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: two-block/textured crop; medium: comma hair, garma/curtain parted perm, dandy cut, shadow perm; long: leaf/flow cut, layered curtain) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
-      : decade === 30
-        ? female
-          ? "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean style in her early thirties: polished soft layers with lively volume and a fresh silhouette, similar length and part direction as the photo, natural dark color, no gray hair, not a wig. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: C-curl layered bob keeping similar forehead exposure, do not add new bangs covering the forehead; medium: hush cut, C/S-curl layers with a soft curtain part, do not add new bangs covering the forehead; long: long hush/layered cut with face-framing layers and loose waves) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
-          : "hair clearly fuller and thicker than in the photo with a fuller youthful hairline and healthy shine, restyled into a neat trendy Korean men's style in his early thirties: clean two-block soft parted perm with lively natural top volume and tidy tapered sides, similar part direction and length range as the photo, natural dark color, no gray hair, not a wig. Choose the exact style from current Korean trends matching the hair length visible in the photo (short: two-block/textured crop; medium: comma hair, garma/curtain parted perm, dandy cut, shadow perm; long: leaf/flow cut, layered curtain) without changing the length category. Hair color stays a dark natural base with only a subtle sheen matched to the skin undertone visible in the photo (warm undertone: chocolate/copper-brown sheen; cool undertone: ash/blue-black sheen; neutral/olive: mocha/olive-brown sheen), never bleached or blonde."
-        : decade <= 50
-          ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
-          : decade === 60
-            ? "same hairstyle and part, hair slightly thinner with a slightly higher hairline, naturally salt-and-pepper: individual gray and white strands mixed sparsely through still mostly dark hair, more at the temples, realistic strand texture and shadows, not painted, not a wig, no white beard"
-            : "same hairstyle and part, hair noticeably thinner with a higher hairline and mostly natural white-gray individual strands with some darker strands remaining, realistic strand texture, slight scalp show-through and shadows, not painted, not a wig, no white beard";
+    decade <= 50
+      ? "scalp hair still fully dark with no gray strands, same hairstyle and hair volume as the photo"
+      : decade === 60
+        ? "same hairstyle and part, hair slightly thinner with a slightly higher hairline, naturally salt-and-pepper: individual gray and white strands mixed sparsely through still mostly dark hair, more at the temples, realistic strand texture and shadows, not painted, not a wig, no white beard"
+        : "same hairstyle and part, hair noticeably thinner with a higher hairline and mostly natural white-gray individual strands with some darker strands remaining, realistic strand texture, slight scalp show-through and shadows, not painted, not a wig, no white beard";
   const ageCues =
-    delta < 0
-      ? decade === 20
-        ? "visibly much younger than the photo, clearly early twenties: completely smooth firm fresh skin with no forehead lines, no crow's feet, no nasolabial folds, no under-eye bags or dark shadows, no age spots, fine pores, bright clear eyes with tight youthful upper eyelids keeping the original eyelid type exactly, cheeks lifted and firm, face visibly slimmer as if leaner in youth: cheeks less puffy, lower face and jawline noticeably tighter and leaner, neck slimmer and firm, narrower lower face and a more defined jawline, still the same recognizable person, completely clean-shaven with no stubble or facial-hair shadow, same bone structure and same adult face, not a teenager and not a young model"
-        : "visibly younger than the photo, clearly early thirties and clearly younger than a person in their forties: smooth firm fresh skin, forehead lines and crow's feet almost gone, nasolabial folds very shallow, under-eye area bright and full with no bags, age spots removed, bright clear eyes with firm upper eyelids keeping the original eyelid type exactly, face visibly slimmer as if leaner in youth: cheeks less puffy and lifted, jawline and neck tighter and leaner, narrower lower face and a more defined jawline, still the same recognizable person, completely clean-shaven with no stubble or facial-hair shadow, remaining unmistakably the same adult face"
-      : delta <= 6
-        ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
-        : delta <= 12
-          ? "clearly deeper forehead lines, crow's feet and nasolabial folds, slight under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin"
-          : decade >= 70
-            ? "deep forehead lines, crow's feet, nasolabial and marionette lines, under-eye softness, upper eyelids drooping slightly while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks slightly hollowed and jawline softer from age-related facial fat loss and sagging, thinner less elastic skin with a few faint age spots"
-            : "deeper forehead lines, crow's feet and nasolabial folds, under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin, a few faint age spots";
-  // 젊은 나이대만 목표를 초반으로 당기고(20대 24세·30대 32세 상한),
-  // "subtle" 지시를 빼서 40대와 한눈에 구분되게 한다. 얼굴 정체성은 유지.
-  const promptAge = delta < 0 && decade === 20 ? Math.min(targetAge, 24) : delta < 0 && decade === 30 ? Math.min(targetAge, 32) : targetAge;
-  const youngBand = delta < 0 && decade <= 30;
-  // 현재 나이 기준 젊어지는 단계 수만큼 가중치 단계 적용:
-  // 현재 40대면 30대=1단계, 20대=2단계. 단계가 클수록 피부·살 빠짐·
-  // 머리숱·트렌디 헤어 변화를 비례해서 강하게, 정체성은 항상 최우선.
-  const youngSteps = delta < 0 ? Math.max(1, Math.floor(currentAge / 10) * 10 / 10 - decade / 10) : 0;
-  const youngIntensity =
-    youngSteps >= 3
-      ? `Apply the youth changes at strength level ${youngSteps} of 3 (three or more decades younger than the photo): maximum youthful skin, slimming, hair density and trendy styling within the same identity. `
-      : youngSteps === 2
-        ? `Apply the youth changes at strength level 2 of 3 (two decades younger than the photo): clearly stronger youthful skin, slimming, hair density and trendy styling than one decade younger, within the same identity. `
-        : youngSteps === 1
-          ? `Apply the youth changes at strength level 1 of 3 (one decade younger than the photo): clearly visible but gentler youthful skin, slimming, hair density and trendy styling than two decades younger, within the same identity. `
-          : "";
+    delta <= 6
+      ? "slightly deeper forehead and smile lines, faint crow's feet, skin a little less firm, cheeks and jawline very slightly softer"
+      : delta <= 12
+        ? "clearly deeper forehead lines, crow's feet and nasolabial folds, slight under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin"
+        : decade >= 70
+          ? "deep forehead lines, crow's feet, nasolabial and marionette lines, under-eye softness, upper eyelids drooping slightly while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks slightly hollowed and jawline softer from age-related facial fat loss and sagging, thinner less elastic skin with a few faint age spots"
+          : "deeper forehead lines, crow's feet and nasolabial folds, under-eye softness, upper eyelids slightly heavier while keeping the original eye shape and eyelid type exactly (never add or remove an eyelid crease), cheeks and jawline softer with subtle age-related facial fat redistribution, thinner less elastic skin, a few faint age spots";
   const prompt =
-    `Edit @image1 into a realistic photo of the exact same person at age ${promptAge} (the person in @image1 is ${currentAge}). ` +
-    (youngBand
-      ? `TOP PRIORITY: never a different person — the same recognizable face, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same nose and mouth shape, same glasses, expression, pose, clothes, background and framing. Within that identity, do NOT keep the current face shape or skin: make the face itself younger and slimmer. `
-      : `TOP PRIORITY: never a different person. Keep the identical identity and bone structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. `) +
-    `Change only what age changes, all together in one coherent pass: ${youngIntensity}${ageCues}; ${hair}. ` +
-    (youngBand
-      ? `The age difference from @image1 must be obvious at a glance: this must clearly read as age ${promptAge}, never as a person in their forties and never almost identical to @image1. Healthy and fresh, photorealistic, natural skin texture, sharp focus on eyes.`
-      : `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`);
-  // 2026-12-29: 젊은 나이대만 flux-pro/kontext로 바꿨더니 20/30대가
-  // 완전 다른 사람이 돼 거부됨. 전 나이대 동일 모델
-  // fal-ai/nano-banana-pro/edit 단일 패스로 되돌린다(본인 얼굴 유지가
-  // 확인된 v22/v23 방식). 로컬 색칠·얼굴 합성·2차 패스 재도입 금지.
+    `Edit @image1 into a realistic photo of the exact same person at age ${targetAge} (the person in @image1 is ${currentAge}). ` +
+    `TOP PRIORITY: never a different person. Keep the identical identity and bone structure, same eyes with the original eyelid type unchanged (never add or remove an eyelid crease), same eyebrows, nose, mouth, ears, glasses, expression, pose, clothes, background, lighting and framing. Not a different person, not a lookalike. ` +
+    `Change only what age changes, all together in one coherent pass: ${ageCues}; ${hair}. ` +
+    `Healthy and well-kept for age ${targetAge}, subtle and gradual, never deep carved wrinkles, never frail, not older or younger than ${targetAge}. Photorealistic, natural skin texture, sharp focus on eyes.`;
+  // 미래 나이대는 본인 얼굴 유지가 확인된 fal-ai/nano-banana-pro/edit
+  // 단일 패스만 쓴다. 로컬 색칠·얼굴 합성·흰머리 2차 패스 재도입 금지.
   const model = process.env.FAL_AGE_EDIT_MODEL || "fal-ai/nano-banana-pro/edit";
   console.log(`[api/age-transform-face] 현재 ${currentAge}세 → ${decade}대 목표 ${targetAge}세 delta=${delta} model=${model} seed=${seed}`);
   for (let attempt = 0; attempt < 2; attempt += 1) {

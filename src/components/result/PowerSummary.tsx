@@ -42,7 +42,7 @@ import { loadAgePhoto, resultIdentity } from "@/lib/storage";
 import { soulmateSampleSrc } from "@/lib/soulmate-samples";
 import {
   AGE_DECADES,
-  SELF_AGE_DECADES,
+  selfAgeDecadesFromAge,
   decadeForAge,
   partnerDecadeForSelfDecade,
   sanitizeAgeDecade,
@@ -430,8 +430,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const myAge = result.saju?.age ?? result.profile?.estimatedAge ?? null;
   const [ageDecade, setAgeDecade] = useState<AgeDecade>(() => decadeForAge(myAge));
   const [regenFailed, setRegenFailed] = useState(false);
-  // 내 과거·미래 모습 보기 — 현재 인식 나이대를 먼저 선택된 상태로 보여준다
+  // 내 미래 모습 보기 — 과거 나이대는 제거, 현재 인식 나이대부터 70대까지만 노출
   const recognizedDecade = selfDecadeForAge(myAge);
+  const availableSelfDecades = selfAgeDecadesFromAge(myAge);
   const [ageExpanded, setAgeExpanded] = useState(false);
   const [selfDecade, setSelfDecade] = useState<SelfAgeDecade>(recognizedDecade);
   const [selfImage, setSelfImage] = useState<string | null>(null);
@@ -467,7 +468,8 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
     const savedAge = loadAgeTransformImage(resultKey);
     if (savedAge) {
       const decade = sanitizeSelfAgeDecade(savedAge.decade);
-      if (decade) {
+      // 과거 나이대로 그린 옛 이미지는 더 이상 보여주지 않는다
+      if (decade && decade >= recognizedDecade) {
         setSelfImage(savedAge.image);
         setSelfImageDecade(decade);
         setSelfDecade(decade);
@@ -659,7 +661,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
   const freeRegenAvailable = state === "done" && !freeRegenUsed && !pendingPartner;
 
   /**
-   * 내 과거·미래 모습 생성 — 본인 이미지를 먼저 그리고, 성공하면 같은 나이대
+   * 내 미래 모습 생성 — 본인 이미지를 먼저 그리고, 성공하면 같은 나이대
    * 인연 얼굴(60대까지)도 함께 재생성한다. 둘 다 성공해야 권리를 차감한다.
    * entitlement "paid": 성공 시 내모습보기 크레딧 차감 + 무료 재생성 1회 새로 지급.
    * entitlement "free": 성공 시 무료 재생성 1회 차감으로 표시.
@@ -672,6 +674,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       opts?: { scrollY?: number },
     ): Promise<boolean> => {
       if (!photo || ageBusy) return false;
+      if (decade < recognizedDecade) return false; // 과거 나이대 제거
       const savedScrollY = opts?.scrollY ?? (typeof window !== "undefined" ? window.scrollY : 0);
       const partnerDecade = partnerDecadeForSelfDecade(decade);
       setAgeBusy(true);
@@ -769,6 +772,17 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       if (!pending) return;
       const decade = sanitizeSelfAgeDecade(pending.decade);
       if (!decade) return;
+      if (decade < recognizedDecade) {
+        // 과거 나이대로 결제해둔 경우: 자동 생성하지 않고, 결제분은
+        // 미래 나이대를 골라 쓸 수 있게 남긴 채 선택 화면만 연다.
+        url.searchParams.delete("autoAgeTransform");
+        window.history.replaceState(null, "", url.toString());
+        clearPendingAgeTransformDraw();
+        autoAgeStarted.current = true;
+        setAgeExpanded(true);
+        restoreScrollAfterPayment(pending.scrollY, "age-transform-section");
+        return;
+      }
       url.searchParams.delete("autoAgeTransform");
       window.history.replaceState(null, "", url.toString());
       clearPendingAgeTransformDraw();
@@ -853,14 +867,14 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Bundle: match face + 1 worry, 10 exchanges"
       : locale === "ja" ? "セット：運命の顔＋悩み1つ、10回やり取り"
       : "套装：缘分脸＋1个烦恼，交流10次",
-    ageTitle: locale === "ko" ? "🕰️ 나의 과거·미래 모습 보기"
-      : locale === "en" ? "🕰️ See my past & future self"
-      : locale === "ja" ? "🕰️ 私の過去・未来の姿を見る"
-      : "🕰️ 看看我的过去与未来模样",
-    ageDesc: locale === "ko" ? "내 사진으로 20대부터 70대까지 모습을 그려드려요. 같은 나이대 인연 얼굴(60대까지)도 함께 다시 그려요."
-      : locale === "en" ? "We draw you from your photo at any age from your 20s to 70s, and redraw your match face in the same age range (up to the 60s)."
-      : locale === "ja" ? "あなたの写真から20代〜70代の姿を描きます。同じ年代の運命の顔（60代まで）も一緒に描き直します。"
-      : "用你的照片绘制20多岁到70多岁的模样，并按同一年龄段（到60多岁）重绘缘分脸。",
+    ageTitle: locale === "ko" ? "🕰️ 나의 미래 모습 보기"
+      : locale === "en" ? "🕰️ See my future self"
+      : locale === "ja" ? "🕰️ 私の未来の姿を見る"
+      : "🕰️ 看看我的未来模样",
+    ageDesc: locale === "ko" ? "내 사진으로 지금 나이대부터 70대까지 미래 모습을 그려드려요. 같은 나이대 인연 얼굴(60대까지)도 함께 다시 그려요."
+      : locale === "en" ? "We draw your future self from your photo, from your current age range up to your 70s, and redraw your match face in the same age range (up to the 60s)."
+      : locale === "ja" ? "あなたの写真から今の年代〜70代の未来の姿を描きます。同じ年代の運命の顔（60代まで）も一緒に描き直します。"
+      : "用你的照片绘制从当前年龄段到70多岁的未来模样，并按同一年龄段（到60多岁）重绘缘分脸。",
     ageRecognized: (d: number) => locale === "ko" ? `지금 사진은 ${d}대로 인식했어요. 아래에서 먼저 골라뒀어요.`
       : locale === "en" ? `This photo reads as your ${d}s, so we pre-selected it below.`
       : locale === "ja" ? `今の写真は${d}代と認識しました。下で先に選んであります。`
@@ -869,10 +883,10 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       : locale === "en" ? "Age was hard to read, so we pre-selected your 30s."
       : locale === "ja" ? "年齢判定が難しかったため、30代を選んであります。"
       : "年龄较难判断，已预先选择30多岁。",
-    ageOpen: locale === "ko" ? "나의 과거·미래 모습 보기"
-      : locale === "en" ? "See my past & future self"
-      : locale === "ja" ? "私の過去・未来の姿を見る"
-      : "看看我的过去与未来模样",
+    ageOpen: locale === "ko" ? "나의 미래 모습 보기"
+      : locale === "en" ? "See my future self"
+      : locale === "ja" ? "私の未来の姿を見る"
+      : "看看我的未来模样",
     agePickLabel: locale === "ko" ? "보고 싶은 나이대를 골라주세요"
       : locale === "en" ? "Pick the age range you want to see"
       : locale === "ja" ? "見たい年代を選んでください"
@@ -955,7 +969,7 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
 
   return (
     <>
-    {/* 내 과거·미래 모습 보기 — 현재 인식 나이대 먼저 선택, 버튼 → 나이대 선택 → 보기 */}
+    {/* 내 미래 모습 보기 — 현재 인식 나이대부터 70대까지만, 버튼 → 나이대 선택 → 보기 */}
     <div id="age-transform-section" className="mt-2.5 scroll-mt-20 rounded-2xl border border-violet-300/40 bg-violet-500/10 p-3.5">
       <p className="text-[13px] font-extrabold leading-snug text-violet-100">{L.ageTitle}</p>
       <p className="mt-1 text-[11.5px] leading-relaxed text-white/70">{L.ageDesc}</p>
@@ -965,8 +979,8 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       {ageExpanded ? (
         <p className="mt-2 text-[12px] font-extrabold text-white/85">{L.agePickLabel}</p>
       ) : null}
-      <div className="mt-1.5 grid grid-cols-6 gap-1.5" role="radiogroup" aria-label={L.agePickLabel}>
-        {SELF_AGE_DECADES.map((d) => (
+      <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${availableSelfDecades.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label={L.agePickLabel}>
+        {availableSelfDecades.map((d) => (
           <button key={d} type="button" role="radio" aria-checked={selfDecade === d}
             disabled={!ageExpanded || ageBusy}
             onClick={() => setSelfDecade(d)}
@@ -984,9 +998,9 @@ function SoulmateFace({ result, loveScore, photo }: { result: AnalysisResult; lo
       {selfImage && selfImageDecade ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={selfImage} alt="my past and future self" onClick={() => setAgeZoom(true)}
+          <img src={selfImage} alt="my future self" onClick={() => setAgeZoom(true)}
             className="mt-3 aspect-square w-full cursor-zoom-in rounded-xl object-cover" />
-          {ageZoom ? <Lightbox src={selfImage} alt="my past and future self" onClose={() => setAgeZoom(false)} /> : null}
+          {ageZoom ? <Lightbox src={selfImage} alt="my future self" onClose={() => setAgeZoom(false)} /> : null}
           <p className="mt-1.5 text-center text-[11.5px] font-extrabold text-violet-100">
             {L.ageView(selfImageDecade)}
           </p>
@@ -1368,7 +1382,7 @@ function AgeTransformPayModal({ pendingDraw, onClose, onPaid }: {
 
   const packLabel = (id: AgeTransformPackId) =>
     id === "single"
-      ? (locale === "ko" ? "나의 과거·미래 모습 보기" : locale === "en" ? "See my past & future self" : locale === "ja" ? "私の過去・未来の姿を見る" : "看看我的过去与未来模样")
+      ? (locale === "ko" ? "나의 미래 모습 보기" : locale === "en" ? "See my future self" : locale === "ja" ? "私の未来の姿を見る" : "看看我的未来模样")
       : (locale === "ko" ? "내모습보기 + 고민 1개, 10번 주고받기" : locale === "en" ? "My other-age self + 1 worry, 10 exchanges" : locale === "ja" ? "自分の姿＋悩み1つ、10回やり取り" : "我的模样＋1个烦恼，交流10次");
   const freeRegenIncluded = locale === "ko" ? "1회 무료 재생성 포함 · 같은 나이대 인연 얼굴 재생성도 함께 해드려요"
     : locale === "en" ? "Includes 1 free redo · same-age match face redraw included"
